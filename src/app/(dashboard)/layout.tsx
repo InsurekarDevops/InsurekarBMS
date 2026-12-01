@@ -12,7 +12,8 @@ export default async function DashboardLayout({
   let session;
   try {
     session = await requireSession();
-  } catch {
+  } catch (err) {
+    console.error("[DashboardLayout] requireSession failed:", err);
     redirect("/sign-in");
   }
 

@@ -7,11 +7,33 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Shield, ArrowLeft } from "lucide-react";
+import { Shield, ArrowLeft, Eye, EyeOff } from "lucide-react";
 
 function getClerkErrorMessage(err: unknown, fallback: string): string {
   const clerkErr = err as { errors?: Array<{ longMessage?: string }> };
   return clerkErr.errors?.[0]?.longMessage || fallback;
+}
+
+function PasswordInput(props: React.ComponentProps<typeof Input>) {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <div className="relative">
+      <Input
+        {...props}
+        type={visible ? "text" : "password"}
+        className="pr-10"
+      />
+      <button
+        type="button"
+        onClick={() => setVisible((v) => !v)}
+        aria-label={visible ? "Hide password" : "Show password"}
+        className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+      >
+        {visible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -47,6 +69,11 @@ export default function SignInPage() {
         );
       }
     } catch (err: unknown) {
+      const clerkErr = err as { errors?: Array<{ code?: string }> };
+      if (clerkErr.errors?.[0]?.code === "session_exists") {
+        router.push("/dashboard");
+        return;
+      }
       toast.error(getClerkErrorMessage(err, "Invalid email or password."));
     } finally {
       setBusy(false);
@@ -176,9 +203,8 @@ export default function SignInPage() {
                       Forgot password?
                     </button>
                   </div>
-                  <Input
+                  <PasswordInput
                     id="password"
-                    type="password"
                     required
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -262,9 +288,8 @@ export default function SignInPage() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="new-password">New password</Label>
-                  <Input
+                  <PasswordInput
                     id="new-password"
-                    type="password"
                     required
                     minLength={8}
                     value={newPassword}
