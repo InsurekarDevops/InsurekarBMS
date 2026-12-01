@@ -1,0 +1,58 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+node_modules
+dist
+dist-ssr
+.output
+.vinxi
+.tanstack/**
+.nitro
+.next
+
+# Local-only / machine-specific files (e.g. *.local overrides)
+*.local
+
+# ---------------------------------------------------------------------------
+# Environment files
+# ---------------------------------------------------------------------------
+# `.env` is TRACKED on purpose (public URL + anon/publishable key + project id).
+# Lovable builds inline VITE_* from the working-tree `.env`; gitignoring it
+# breaks staging previews. See https://docs.lovable.dev/features/secrets
+#
+# Secrets and personal overrides go in `.env.local` (wins over `.env`).
+# Also covered by `*.local` above; listed explicitly for clarity.
+# ---------------------------------------------------------------------------
+.env.local
+.env.*.local
+.env.new
+.env.nextjs
+.env.production
+
+# Wrangler / Cloudflare
+.wrangler/
+# Cloudflare Workers local secrets file (never commit)
+.dev.vars
+
+# Supabase CLI local link/cache (project-ref, versions) — never commit
+supabase/.temp/
+
+# Cursor IDE (plans, local agent state) — not application source
+.cursor/
+
+# Editor directories and files
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
