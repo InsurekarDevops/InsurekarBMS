@@ -9,6 +9,11 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Shield, ArrowLeft } from "lucide-react";
 
+function getClerkErrorMessage(err: unknown, fallback: string): string {
+  const clerkErr = err as { errors?: Array<{ longMessage?: string }> };
+  return clerkErr.errors?.[0]?.longMessage || fallback;
+}
+
 /**
  * Pixel-identical custom login UI (preserving src/routes/auth.tsx)
  * powered by Clerk's Headless / Custom Flow API on the Free Tier.
@@ -16,9 +21,11 @@ import { Shield, ArrowLeft } from "lucide-react";
 export default function SignInPage() {
   const { isLoaded, signIn, setActive } = useSignIn();
   const router = useRouter();
-  const [mode, setMode] = useState<"signin" | "forgot">("signin");
+  const [mode, setMode] = useState<"signin" | "forgot" | "reset">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
   const handleSignIn = async (e: React.FormEvent) => {
@@ -40,10 +47,7 @@ export default function SignInPage() {
         );
       }
     } catch (err: unknown) {
-      const clerkErr = err as { errors?: Array<{ longMessage?: string }> };
-      toast.error(
-        clerkErr.errors?.[0]?.longMessage || "Invalid email or password.",
-      );
+      toast.error(getClerkErrorMessage(err, "Invalid email or password."));
     } finally {
       setBusy(false);
     }
@@ -58,12 +62,40 @@ export default function SignInPage() {
         strategy: "reset_password_email_code",
         identifier: email,
       });
-      toast.success("Reset link sent. Check your email.");
-      setMode("signin");
+      toast.success("Reset code sent. Check your email.");
+      setResetCode("");
+      setNewPassword("");
+      setMode("reset");
     } catch (err: unknown) {
-      const clerkErr = err as { errors?: Array<{ longMessage?: string }> };
+      toast.error(getClerkErrorMessage(err, "Unable to send reset code."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isLoaded) return;
+    setBusy(true);
+    try {
+      const result = await signIn.attemptFirstFactor({
+        strategy: "reset_password_email_code",
+        code: resetCode.trim(),
+        password: newPassword,
+      });
+
+      if (result.status === "complete") {
+        await setActive({ session: result.createdSessionId });
+        toast.success("Password updated. Signing you in...");
+        router.push("/dashboard");
+      } else {
+        toast.error(
+          "Additional verification required. Please contact administrator.",
+        );
+      }
+    } catch (err: unknown) {
       toast.error(
-        clerkErr.errors?.[0]?.longMessage || "Unable to send reset code.",
+        getClerkErrorMessage(err, "Invalid reset code or password."),
       );
     } finally {
       setBusy(false);
@@ -158,9 +190,10 @@ export default function SignInPage() {
                 </Button>
               </form>
             </>
-          ) : (
+          ) : mode === "forgot" ? (
             <>
               <button
+                type="button"
                 onClick={() => setMode("signin")}
                 className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-4"
               >
@@ -170,7 +203,7 @@ export default function SignInPage() {
                 Reset password
               </h1>
               <p className="text-sm text-muted-foreground mt-1">
-                Enter your work email and we&apos;ll send a reset link.
+                Enter your work email and we&apos;ll send a 6-digit reset code.
               </p>
               <form onSubmit={handleForgot} className="mt-6 space-y-4">
                 <div className="space-y-1.5">
@@ -185,7 +218,62 @@ export default function SignInPage() {
                   />
                 </div>
                 <Button type="submit" className="w-full" disabled={busy}>
-                  {busy ? "Sending..." : "Send reset link"}
+                  {busy ? "Sending..." : "Send reset code"}
+                </Button>
+              </form>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => setMode("signin")}
+                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-4"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Back to sign in
+              </button>
+              <h1 className="text-2xl font-semibold tracking-tight">
+                Enter reset code
+              </h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                Enter the 6-digit code sent to <span className="font-medium text-foreground">{email}</span> and choose a new password.
+              </p>
+              <form onSubmit={handleResetPassword} className="mt-6 space-y-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="reset-code">Verification code</Label>
+                    <button
+                      type="button"
+                      onClick={() => setMode("forgot")}
+                      className="text-xs text-primary hover:underline"
+                    >
+                      Resend / change email
+                    </button>
+                  </div>
+                  <Input
+                    id="reset-code"
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    placeholder="6-digit code"
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                    autoComplete="one-time-code"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="new-password">New password</Label>
+                  <Input
+                    id="new-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    autoComplete="new-password"
+                  />
+                </div>
+                <Button type="submit" className="w-full" disabled={busy}>
+                  {busy ? "Updating password..." : "Set new password"}
                 </Button>
               </form>
             </>
