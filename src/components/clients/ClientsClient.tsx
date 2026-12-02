@@ -1,7 +1,21 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Plus } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { createClientAction } from "@/actions/clients.actions";
 import {
   Table,
   TableBody,
@@ -29,9 +43,88 @@ export interface ClientListItem {
 type SortKey = "name" | "createdAt";
 
 export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
+  const router = useRouter();
   const [search, setSearch] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | "corporate" | "individual">("all");
   const [sortKey, setSortKey] = useState<SortKey>("createdAt");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
+
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [clientType, setClientType] = useState<"corporate" | "individual">("corporate");
+  const [companyName, setCompanyName] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [industry, setIndustry] = useState("");
+  const [city, setCity] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [ntn, setNtn] = useState("");
+  const [cnic, setCnic] = useState("");
+  const [address, setAddress] = useState("");
+  const [notes, setNotes] = useState("");
+
+  const corporateCount = useMemo(
+    () => clients.filter((c) => c.clientType === "corporate").length,
+    [clients],
+  );
+  const individualCount = useMemo(
+    () => clients.filter((c) => c.clientType === "individual").length,
+    [clients],
+  );
+
+  const resetForm = () => {
+    setCompanyName("");
+    setFullName("");
+    setIndustry("");
+    setCity("");
+    setPhone("");
+    setEmail("");
+    setNtn("");
+    setCnic("");
+    setAddress("");
+    setNotes("");
+  };
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy) return;
+    const primaryName =
+      clientType === "corporate" ? companyName.trim() : fullName.trim();
+    if (!primaryName) {
+      toast.error(
+        clientType === "corporate"
+          ? "Company Name is required."
+          : "Full Name is required.",
+      );
+      return;
+    }
+
+    setBusy(true);
+    const res = await createClientAction({
+      clientType,
+      companyName: primaryName,
+      fullName: clientType === "individual" ? fullName.trim() : null,
+      industry: clientType === "corporate" ? industry.trim() || null : null,
+      ntn: clientType === "corporate" ? ntn.trim() || null : null,
+      cnic: clientType === "individual" ? cnic.trim() || null : null,
+      phone: phone.trim() || null,
+      email: email.trim() || null,
+      city: city.trim() || null,
+      address: address.trim() || null,
+      notes: notes.trim() || null,
+    });
+    setBusy(false);
+
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+
+    toast.success("Client created successfully.");
+    resetForm();
+    setOpen(false);
+    router.refresh();
+  };
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) {
@@ -44,15 +137,16 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    const list = q
-      ? clients.filter(
-          (c) =>
-            c.companyName.toLowerCase().includes(q) ||
-            (c.fullName && c.fullName.toLowerCase().includes(q)) ||
-            (c.phone && c.phone.toLowerCase().includes(q)) ||
-            (c.cnic && c.cnic.toLowerCase().includes(q)),
-        )
-      : clients;
+    const list = clients.filter((c) => {
+      if (typeFilter !== "all" && c.clientType !== typeFilter) return false;
+      if (!q) return true;
+      return (
+        c.companyName.toLowerCase().includes(q) ||
+        (c.fullName && c.fullName.toLowerCase().includes(q)) ||
+        (c.phone && c.phone.toLowerCase().includes(q)) ||
+        (c.cnic && c.cnic.toLowerCase().includes(q))
+      );
+    });
 
     return [...list].sort((a, b) => {
       const factor = sortDir === "asc" ? 1 : -1;
@@ -63,7 +157,7 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
       }
       return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * factor;
     });
-  }, [clients, search, sortKey, sortDir]);
+  }, [clients, search, typeFilter, sortKey, sortDir]);
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
@@ -74,12 +168,198 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
             {filtered.length} client profiles in your authorized scope.
           </p>
         </div>
-        <SearchInput
-          value={search}
-          onChange={setSearch}
-          placeholder="Search client name, phone, or CNIC..."
-        />
+        <div className="flex items-center gap-3">
+          <SearchInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Search client name, phone, or CNIC..."
+          />
+          <Button size="sm" onClick={() => setOpen(true)}>
+            <Plus className="mr-1.5 h-4 w-4" />
+            New Client
+          </Button>
+        </div>
       </div>
+
+      <Tabs
+        value={typeFilter}
+        onValueChange={(v) =>
+          setTypeFilter(v as "all" | "corporate" | "individual")
+        }
+      >
+        <TabsList>
+          <TabsTrigger value="all">All ({clients.length})</TabsTrigger>
+          <TabsTrigger value="corporate">
+            Corporate ({corporateCount})
+          </TabsTrigger>
+          <TabsTrigger value="individual">
+            Individual ({individualCount})
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-[600px]">
+          <DialogHeader>
+            <DialogTitle>New Client</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label>Client Type</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant={clientType === "corporate" ? "default" : "outline"}
+                  onClick={() => setClientType("corporate")}
+                >
+                  Corporate
+                </Button>
+                <Button
+                  type="button"
+                  variant={clientType === "individual" ? "default" : "outline"}
+                  onClick={() => setClientType("individual")}
+                >
+                  Individual
+                </Button>
+              </div>
+            </div>
+
+            {clientType === "corporate" ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-company">Company Name *</Label>
+                  <Input
+                    id="c-company"
+                    value={companyName}
+                    onChange={(e) => setCompanyName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-industry">Industry</Label>
+                  <Input
+                    id="c-industry"
+                    value={industry}
+                    onChange={(e) => setIndustry(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-phone">Phone *</Label>
+                  <Input
+                    id="c-phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+92 3XX XXXXXXX"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-email">Email</Label>
+                  <Input
+                    id="c-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-city">City *</Label>
+                  <Input
+                    id="c-city"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-ntn">NTN (Optional)</Label>
+                  <Input
+                    id="c-ntn"
+                    value={ntn}
+                    onChange={(e) => setNtn(e.target.value)}
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="i-name">Full Name *</Label>
+                  <Input
+                    id="i-name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="i-cnic">CNIC (Optional)</Label>
+                  <Input
+                    id="i-cnic"
+                    value={cnic}
+                    onChange={(e) => setCnic(e.target.value)}
+                    placeholder="12345-1234567-1"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="i-phone">Phone *</Label>
+                  <Input
+                    id="i-phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="+92 3XX XXXXXXX"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="i-email">Email</Label>
+                  <Input
+                    id="i-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="i-city">City *</Label>
+                  <Input
+                    id="i-city"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cl-address">Address</Label>
+              <Input
+                id="cl-address"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cl-notes">Notes</Label>
+              <Input
+                id="cl-notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Creating..." : "Create"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Card>
         <CardContent className="p-0">

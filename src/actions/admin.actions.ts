@@ -1,0 +1,145 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { db } from "@/db";
+import { appSettings, profiles, teams, userRoles } from "@/db/schema";
+import { assertAdmin } from "@/lib/rbac";
+import { safeActionHandler } from "@/lib/safe-action";
+
+const CreateTeamSchema = z.object({
+  name: z.string().trim().min(1, "Validation: Team name is required"),
+  location: z.string().trim().optional().nullable(),
+  leadId: z.string().uuid().optional().nullable(),
+});
+
+export async function createTeamAction(
+  input: z.infer<typeof CreateTeamSchema>,
+) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = CreateTeamSchema.parse(input);
+    const [created] = await db
+      .insert(teams)
+      .values({
+        name: parsed.name,
+        location: parsed.location ?? undefined,
+        leadId: parsed.leadId ?? null,
+      })
+      .returning({ id: teams.id });
+    revalidatePath("/teams");
+    return created;
+  });
+}
+
+export async function updateTeamLeadAction(input: {
+  teamId: string;
+  leadId: string | null;
+}) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const teamId = z.string().uuid().parse(input.teamId);
+    const leadId = input.leadId ? z.string().uuid().parse(input.leadId) : null;
+    await db
+      .update(teams)
+      .set({ leadId, updatedAt: new Date() })
+      .where(eq(teams.id, teamId));
+    revalidatePath("/teams");
+    return { updated: true };
+  });
+}
+
+export async function deleteTeamAction(teamId: string) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const id = z.string().uuid().parse(teamId);
+    await db.delete(teams).where(eq(teams.id, id));
+    revalidatePath("/teams");
+    return { deleted: true };
+  });
+}
+
+const CreateUserSchema = z.object({
+  fullName: z.string().trim().min(1, "Validation: Full name is required"),
+  email: z.string().trim().email("Validation: Valid email is required"),
+  phone: z.string().trim().optional().nullable(),
+  designation: z.string().trim().optional().nullable(),
+  role: z.enum(["admin", "management", "team_lead", "do"]).default("do"),
+  teamId: z.string().uuid().optional().nullable(),
+});
+
+export async function createUserAction(
+  input: z.infer<typeof CreateUserSchema>,
+) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = CreateUserSchema.parse(input);
+    const newId = crypto.randomUUID();
+    await db.insert(profiles).values({
+      id: newId,
+      email: parsed.email,
+      fullName: parsed.fullName,
+      phone: parsed.phone ?? null,
+      designation: parsed.designation ?? null,
+      teamId: parsed.teamId ?? null,
+    });
+    await db.insert(userRoles).values({
+      userId: newId,
+      role: parsed.role,
+    });
+    revalidatePath("/users");
+    revalidatePath("/teams");
+    return { id: newId };
+  });
+}
+
+export async function updateUserAction(input: {
+  userId: string;
+  role?: "admin" | "management" | "team_lead" | "do";
+  teamId?: string | null;
+  isLocked?: boolean;
+}) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const userId = z.string().uuid().parse(input.userId);
+    if (input.teamId !== undefined || input.isLocked !== undefined) {
+      await db
+        .update(profiles)
+        .set({
+          ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
+          ...(input.isLocked !== undefined ? { isLocked: input.isLocked } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(profiles.id, userId));
+    }
+    if (input.role !== undefined) {
+      await db
+        .insert(userRoles)
+        .values({ userId, role: input.role })
+        .onConflictDoUpdate({
+          target: userRoles.userId,
+          set: { role: input.role },
+        });
+    }
+    revalidatePath("/users");
+    revalidatePath("/teams");
+    return { updated: true };
+  });
+}
+
+
+export async function saveAssetsRegisterAction(assetsJson: string) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    await db
+      .insert(appSettings)
+      .values({ key: "company_assets_register", value: assetsJson })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: { value: assetsJson, updatedAt: new Date() },
+      });
+    revalidatePath("/assets");
+    return { saved: true };
+  });
+}

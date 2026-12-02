@@ -6,7 +6,7 @@ import Decimal from "decimal.js";
 import { z } from "zod";
 import { db } from "@/db";
 import { appSettings, deals, profiles, dealInstallments } from "@/db/schema";
-import { getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import { assertAdmin, getServerVisibilityScope, requireSession } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import {
   generatePaymentSchedule,
@@ -329,5 +329,31 @@ export async function updateDealStageAction(
     revalidatePath("/deals");
     revalidatePath("/dashboard");
     return updated;
+  });
+}
+
+
+const AssignDealOwnerSchema = z.object({
+  dealId: z.string().uuid("Validation: Invalid deal ID"),
+  field: z.enum(["assignedDoId", "teamLeadId"]),
+  userId: z.string().uuid("Validation: Select a valid user"),
+});
+
+export async function assignDealOwnerAction(
+  input: z.infer<typeof AssignDealOwnerSchema>,
+) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const { dealId, field, userId } = AssignDealOwnerSchema.parse(input);
+    await db
+      .update(deals)
+      .set({
+        [field]: userId,
+        updatedAt: new Date(),
+      })
+      .where(eq(deals.id, dealId));
+    revalidatePath("/leads/unassigned");
+    revalidatePath("/deals");
+    return { updated: true };
   });
 }

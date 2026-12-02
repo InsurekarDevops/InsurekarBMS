@@ -14,6 +14,8 @@ const CreateTaskSchema = z.object({
   priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
   dueDate: z.string().optional(),
   assignedTo: z.string().uuid().optional(),
+  dealId: z.string().uuid().optional(),
+  clientId: z.string().uuid().optional(),
 });
 
 const UpdateTaskStatusSchema = z.object({
@@ -42,6 +44,8 @@ export async function createTaskAction(input: z.infer<typeof CreateTaskSchema>) 
         description: parsed.description ?? null,
         priority: parsed.priority,
         dueDate: parsed.dueDate || null,
+        dealId: parsed.dealId ?? null,
+        clientId: parsed.clientId ?? null,
         assignedTo: parsed.assignedTo || session.profileId,
         createdBy: session.profileId,
       })
@@ -101,5 +105,16 @@ export async function createTicketAction(input: z.infer<typeof CreateTicketSchem
     revalidatePath("/tickets");
     revalidatePath("/tickets/all");
     return created;
+  });
+}
+
+
+export async function deleteTaskAction(id: string) {
+  return safeActionHandler(async () => {
+    await requireSession();
+    const taskId = z.string().uuid().parse(id);
+    await db.delete(tasks).where(eq(tasks.id, taskId));
+    revalidatePath("/tasks");
+    return { deleted: true };
   });
 }

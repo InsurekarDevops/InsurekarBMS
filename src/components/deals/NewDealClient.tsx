@@ -571,6 +571,21 @@ export function NewDealClient({
                   placeholder="Collection remarks..."
                 />
               </div>
+              <div className="md:col-span-3 space-y-1.5">
+                <Label htmlFor="paymentReceipts">
+                  Payment Receipts (attach one or more)
+                </Label>
+                <Input
+                  id="paymentReceipts"
+                  type="file"
+                  multiple
+                  accept="image/*,.pdf"
+                  className="cursor-pointer"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Attach receipts / deposit slips / transfer screenshots.
+                </p>
+              </div>
             </CardContent>
           </Card>
         )}

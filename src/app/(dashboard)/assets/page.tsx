@@ -1,6 +1,9 @@
 import { redirect } from "next/navigation";
+import { asc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { appSettings, profiles } from "@/db/schema";
 import { assertManagementOrAdmin } from "@/lib/rbac";
-import { Card, CardContent } from "@/components/ui/card";
+import { AssetsClient, type AssetItem } from "@/components/admin/AssetsClient";
 
 export const dynamic = "force-dynamic";
 
@@ -10,19 +13,38 @@ export default async function AssetsPage() {
   } catch {
     redirect("/dashboard");
   }
+
+  const [settingRow, staffRows] = await Promise.all([
+    db.query.appSettings.findFirst({
+      where: eq(appSettings.key, "company_assets_register"),
+    }),
+    db
+      .select({
+        id: profiles.id,
+        fullName: profiles.fullName,
+        email: profiles.email,
+      })
+      .from(profiles)
+      .orderBy(asc(profiles.fullName)),
+  ]);
+
+  let initialAssets: AssetItem[] = [];
+  if (settingRow?.value) {
+    try {
+      initialAssets = JSON.parse(settingRow.value);
+    } catch {
+      initialAssets = [];
+    }
+  }
+
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Company Assets</h1>
-        <p className="text-sm text-muted-foreground">
-          Asset inventory and staff allocations.
-        </p>
-      </div>
-      <Card>
-        <CardContent className="py-12 text-center text-sm text-muted-foreground">
-          Assets module active (Management/Admin).
-        </CardContent>
-      </Card>
-    </div>
+    <AssetsClient
+      initialAssets={initialAssets}
+      staffOptions={staffRows.map((p) => ({
+        value: p.id,
+        label: p.fullName || p.email,
+        sublabel: p.email,
+      }))}
+    />
   );
 }

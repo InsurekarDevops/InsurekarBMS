@@ -86,7 +86,8 @@ export async function getPermissionsOverview() {
         level: userPermissions.level,
       })
       .from(userPermissions)
-      .orderBy(userPermissions.permKey),
+      .orderBy(userPermissions.permKey)
+      .catch(() => []),
     db
       .select({
         id: permissionAuditLog.id,
@@ -96,7 +97,8 @@ export async function getPermissionsOverview() {
       })
       .from(permissionAuditLog)
       .orderBy(desc(permissionAuditLog.createdAt))
-      .limit(30),
+      .limit(30)
+      .catch(() => []),
   ]);
 
   const users = rawUsers.map((u) => ({

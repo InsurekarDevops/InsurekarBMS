@@ -1,0 +1,533 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import Decimal from "decimal.js";
+import { toast } from "sonner";
+import { Plus, Trash2 } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import {
+  SearchableSelect,
+  type SearchableOption,
+} from "@/components/shared/SearchableSelect";
+import { StatusBadge } from "@/components/shared/StatusBadge";
+import { saveAssetsRegisterAction } from "@/actions/admin.actions";
+import { fmtDate, fmtPKR } from "@/lib/format";
+
+export interface AssetItem {
+  id: string;
+  name: string;
+  category: string;
+  serialNumber: string;
+  purchaseDate: string;
+  purchaseCost: string;
+  salvageValue: string;
+  usefulLifeYears: string;
+  assignedToId: string;
+  assignedToName: string;
+  location: string;
+  status: string;
+  notes: string;
+}
+
+const CATEGORIES: SearchableOption[] = [
+  { value: "IT Equipment", label: "IT Equipment" },
+  { value: "Furniture & Fixtures", label: "Furniture & Fixtures" },
+  { value: "Vehicle", label: "Vehicle" },
+  { value: "Office Equipment", label: "Office Equipment" },
+  { value: "Building", label: "Building" },
+  { value: "Software", label: "Software" },
+  { value: "Other", label: "Other" },
+];
+
+const STATUSES: SearchableOption[] = [
+  { value: "Active", label: "Active" },
+  { value: "In Maintenance", label: "In Maintenance" },
+  { value: "Disposed", label: "Disposed" },
+];
+
+function computeDepreciation(a: AssetItem) {
+  const cost = new Decimal(a.purchaseCost || 0);
+  const salvage = new Decimal(a.salvageValue || 0);
+  const life = new Decimal(a.usefulLifeYears || 1);
+  const depreciable = Decimal.max(0, cost.minus(salvage));
+  const yearly = life.gt(0) ? depreciable.div(life) : new Decimal(0);
+  const monthly = yearly.div(12);
+
+  let monthsElapsed = 0;
+  if (a.purchaseDate) {
+    const start = new Date(a.purchaseDate);
+    const now = new Date();
+    monthsElapsed = Math.max(
+      0,
+      (now.getFullYear() - start.getFullYear()) * 12 +
+        (now.getMonth() - start.getMonth()),
+    );
+  }
+  const maxMonths = life.times(12).toNumber();
+  const effectiveMonths = Math.min(monthsElapsed, maxMonths);
+  const accumulated = Decimal.min(
+    depreciable,
+    monthly.times(effectiveMonths),
+  );
+  const bookValue = Decimal.max(salvage, cost.minus(accumulated));
+
+  return {
+    cost: cost.toNumber(),
+    salvage: salvage.toNumber(),
+    yearly: yearly.toNumber(),
+    monthly: monthly.toNumber(),
+    accumulated: accumulated.toNumber(),
+    bookValue: bookValue.toNumber(),
+  };
+}
+
+export function AssetsClient({
+  initialAssets,
+  staffOptions,
+}: {
+  initialAssets: AssetItem[];
+  staffOptions: SearchableOption[];
+}) {
+  const router = useRouter();
+  const [assets, setAssets] = useState<AssetItem[]>(initialAssets);
+  const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const [name, setName] = useState("");
+  const [category, setCategory] = useState("IT Equipment");
+  const [serialNumber, setSerialNumber] = useState("");
+  const [purchaseDate, setPurchaseDate] = useState(
+    new Date().toISOString().slice(0, 10),
+  );
+  const [purchaseCost, setPurchaseCost] = useState("");
+  const [salvageValue, setSalvageValue] = useState("0");
+  const [usefulLifeYears, setUsefulLifeYears] = useState("5");
+  const [assignedToId, setAssignedToId] = useState("");
+  const [location, setLocation] = useState("");
+  const [status, setStatus] = useState("Active");
+  const [notes, setNotes] = useState("");
+
+  const enriched = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return assets
+      .filter(
+        (a) =>
+          !q ||
+          a.name.toLowerCase().includes(q) ||
+          a.serialNumber.toLowerCase().includes(q) ||
+          a.category.toLowerCase().includes(q),
+      )
+      .map((a) => ({ ...a, dep: computeDepreciation(a) }));
+  }, [assets, search]);
+
+  const totals = useMemo(() => {
+    let cost = new Decimal(0);
+    let acc = new Decimal(0);
+    let book = new Decimal(0);
+    for (const a of assets) {
+      const d = computeDepreciation(a);
+      cost = cost.plus(d.cost);
+      acc = acc.plus(d.accumulated);
+      book = book.plus(d.bookValue);
+    }
+    return {
+      cost: cost.toNumber(),
+      acc: acc.toNumber(),
+      book: book.toNumber(),
+    };
+  }, [assets]);
+
+  const persist = async (next: AssetItem[]) => {
+    setBusy(true);
+    const res = await saveAssetsRegisterAction(JSON.stringify(next));
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return false;
+    }
+    setAssets(next);
+    router.refresh();
+    return true;
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
+    const assignedOpt = staffOptions.find((s) => s.value === assignedToId);
+    const newItem: AssetItem = {
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      category,
+      serialNumber: serialNumber.trim(),
+      purchaseDate,
+      purchaseCost: purchaseCost || "0",
+      salvageValue: salvageValue || "0",
+      usefulLifeYears: usefulLifeYears || "5",
+      assignedToId,
+      assignedToName: assignedOpt?.label ?? "Unassigned",
+      location: location.trim(),
+      status,
+      notes: notes.trim(),
+    };
+    const ok = await persist([newItem, ...assets]);
+    if (ok) {
+      toast.success("Asset saved.");
+      setName("");
+      setSerialNumber("");
+      setPurchaseCost("");
+      setSalvageValue("0");
+      setNotes("");
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Assets</h1>
+          <p className="text-sm text-muted-foreground">
+            Company asset register with purchase cost, depreciation and current
+            book value.
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setOpen(true)}>
+          <Plus className="mr-1.5 h-4 w-4" />
+          New Asset
+        </Button>
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Assets</p>
+            <p className="text-2xl font-bold mt-1">{assets.length}</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">
+              Total Purchase Value
+            </p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">
+              {fmtPKR(totals.cost)}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">
+              Accumulated Depreciation
+            </p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">
+              {fmtPKR(totals.acc)}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-4">
+            <p className="text-xs text-muted-foreground">Current Book Value</p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">
+              {fmtPKR(totals.book)}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+
+      <Tabs defaultValue="register" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="register">Asset Register</TabsTrigger>
+          <TabsTrigger value="depreciation">Depreciation Schedule</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="register">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-4 pb-3">
+              <CardTitle className="text-base">Asset Register</CardTitle>
+              <Input
+                placeholder="Search assets..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-64"
+              />
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="text-left px-4 py-3">Asset</th>
+                    <th className="text-left px-4 py-3">Category</th>
+                    <th className="text-left px-4 py-3">Serial / Tag</th>
+                    <th className="text-left px-4 py-3">Assigned To</th>
+                    <th className="text-left px-4 py-3">Purchase Date</th>
+                    <th className="text-right px-4 py-3">Purchase Value</th>
+                    <th className="text-right px-4 py-3">Book Value</th>
+                    <th className="text-left px-4 py-3">Status</th>
+                    <th className="text-right px-4 py-3">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {enriched.map((a) => (
+                    <tr key={a.id} className="hover:bg-muted/30">
+                      <td className="px-4 py-3 font-medium">{a.name}</td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {a.category}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {a.serialNumber || "—"}
+                      </td>
+                      <td className="px-4 py-3">{a.assignedToName}</td>
+                      <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                        {a.purchaseDate ? fmtDate(a.purchaseDate) : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {fmtPKR(a.dep.cost)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {fmtPKR(a.dep.bookValue)}
+                      </td>
+                      <td className="px-4 py-3">
+                        <StatusBadge status={a.status.toLowerCase()} />
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="text-rose-600"
+                          onClick={async () => {
+                            const ok = await persist(
+                              assets.filter((x) => x.id !== a.id),
+                            );
+                            if (ok) toast.success("Asset removed.");
+                          }}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                  {enriched.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={9}
+                        className="px-4 py-10 text-center text-muted-foreground"
+                      >
+                        No assets recorded yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="depreciation">
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-4 pb-3">
+              <CardTitle className="text-base">Depreciation Schedule</CardTitle>
+              <Input
+                placeholder="Search assets..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-64"
+              />
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="text-left px-4 py-3">Asset</th>
+                    <th className="text-left px-4 py-3">Purchase Date</th>
+                    <th className="text-right px-4 py-3">Cost</th>
+                    <th className="text-right px-4 py-3">Salvage</th>
+                    <th className="text-right px-4 py-3">Life (yrs)</th>
+                    <th className="text-right px-4 py-3">Yearly</th>
+                    <th className="text-right px-4 py-3">Monthly</th>
+                    <th className="text-right px-4 py-3">Accumulated</th>
+                    <th className="text-right px-4 py-3">Book Value</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {enriched.map((a) => (
+                    <tr key={a.id} className="hover:bg-muted/30">
+                      <td className="px-4 py-3 font-medium">{a.name}</td>
+                      <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                        {a.purchaseDate ? fmtDate(a.purchaseDate) : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {fmtPKR(a.dep.cost)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {fmtPKR(a.dep.salvage)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {a.usefulLifeYears}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {fmtPKR(a.dep.yearly)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {fmtPKR(a.dep.monthly)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">
+                        {fmtPKR(a.dep.accumulated)}
+                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums font-semibold">
+                        {fmtPKR(a.dep.bookValue)}
+                      </td>
+                    </tr>
+                  ))}
+                  {enriched.length === 0 && (
+                    <tr>
+                      <td
+                        colSpan={9}
+                        className="px-4 py-10 text-center text-muted-foreground"
+                      >
+                        No assets recorded yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="sm:max-w-[580px]">
+          <DialogHeader>
+            <DialogTitle>New Asset</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSave} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="a-name">Asset Name *</Label>
+              <Input
+                id="a-name"
+                placeholder="Dell Latitude 5540"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+              />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Category</Label>
+                <SearchableSelect
+                  options={CATEGORIES}
+                  value={category}
+                  onValueChange={setCategory}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-serial">Serial / Tag No.</Label>
+                <Input
+                  id="a-serial"
+                  value={serialNumber}
+                  onChange={(e) => setSerialNumber(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-date">Purchase Date</Label>
+                <Input
+                  id="a-date"
+                  type="date"
+                  value={purchaseDate}
+                  onChange={(e) => setPurchaseDate(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-cost">Purchase Cost (PKR)</Label>
+                <Input
+                  id="a-cost"
+                  type="number"
+                  value={purchaseCost}
+                  onChange={(e) => setPurchaseCost(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-salvage">Salvage Value (PKR)</Label>
+                <Input
+                  id="a-salvage"
+                  type="number"
+                  value={salvageValue}
+                  onChange={(e) => setSalvageValue(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-life">Useful Life (years)</Label>
+                <Input
+                  id="a-life"
+                  type="number"
+                  value={usefulLifeYears}
+                  onChange={(e) => setUsefulLifeYears(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Assigned To</Label>
+                <SearchableSelect
+                  options={[
+                    { value: "", label: "Unassigned" },
+                    ...staffOptions,
+                  ]}
+                  value={assignedToId}
+                  onValueChange={setAssignedToId}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-loc">Location</Label>
+                <Input
+                  id="a-loc"
+                  placeholder="Head Office — Karachi"
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Status</Label>
+                <SearchableSelect
+                  options={STATUSES}
+                  value={status}
+                  onValueChange={setStatus}
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="a-notes">Notes</Label>
+              <Input
+                id="a-notes"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Saving..." : "Save Asset"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

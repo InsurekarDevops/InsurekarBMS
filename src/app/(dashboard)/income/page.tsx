@@ -4,6 +4,7 @@ import { db } from "@/db";
 import { dealStages, deals, insuranceCompanies } from "@/db/schema";
 import { assertManagementOrAdmin } from "@/lib/rbac";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { IncomeCharts } from "@/components/operations/IncomeCharts";
 import { fmtPKR } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +57,35 @@ export default async function IncomePage() {
       };
     })
     .filter((x) => x.count > 0);
+
+  const monthlyMap = new Map<string, Decimal>();
+  for (const d of wonDeals) {
+    const dt = new Date(d.createdAt);
+    const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+    monthlyMap.set(
+      key,
+      (monthlyMap.get(key) ?? new Decimal(0)).plus(
+        new Decimal(d.totalIncome || 0),
+      ),
+    );
+  }
+  const monthlyRevenue = Array.from(monthlyMap.entries())
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .slice(-12)
+    .map(([name, val]) => ({ name, value: Number(val.toFixed(2)) }));
+
+  const companyIncome = companies
+    .map((c) => {
+      const inc = wonDeals
+        .filter((d) => d.insuranceCompanyId === c.id)
+        .reduce(
+          (acc, d) => acc.plus(new Decimal(d.totalIncome || 0)),
+          new Decimal(0),
+        );
+      return { name: c.name, value: Number(inc.toFixed(2)) };
+    })
+    .filter((x) => x.value > 0)
+    .sort((a, b) => b.value - a.value);
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
@@ -111,6 +141,11 @@ export default async function IncomePage() {
           </CardContent>
         </Card>
       </div>
+
+      <IncomeCharts
+        monthlyRevenue={monthlyRevenue}
+        companyIncome={companyIncome}
+      />
 
       <Card>
         <CardHeader>
