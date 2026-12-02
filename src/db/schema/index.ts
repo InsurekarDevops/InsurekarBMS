@@ -7,4 +7,5 @@ export * from "./leads";
 export * from "./accounts";
 export * from "./operations";
 export * from "./support";
+export * from "./underwriting";
 export * from "./relations";
