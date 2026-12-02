@@ -9,4 +9,5 @@ export * from "./operations";
 export * from "./support";
 export * from "./underwriting";
 export * from "./tickets";
+export * from "./travel";
 export * from "./relations";
