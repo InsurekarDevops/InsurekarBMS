@@ -1,7 +1,8 @@
 import { redirect } from "next/navigation";
-import { asc } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  appSettings,
   dealStages,
   insuranceCompanies,
   insuranceTypes,
@@ -19,12 +20,28 @@ export default async function MasterDataPage() {
     redirect("/dashboard");
   }
 
-  const [companies, types, stages, sources] = await Promise.all([
-    db.select().from(insuranceCompanies).orderBy(asc(insuranceCompanies.name)),
-    db.select().from(insuranceTypes).orderBy(asc(insuranceTypes.name)),
-    db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
-    db.select().from(leadSources).orderBy(asc(leadSources.name)),
-  ]);
+  const [companies, types, stages, sources, baseSetting, matrixSetting] =
+    await Promise.all([
+      db.select().from(insuranceCompanies).orderBy(asc(insuranceCompanies.name)),
+      db.select().from(insuranceTypes).orderBy(asc(insuranceTypes.name)),
+      db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
+      db.select().from(leadSources).orderBy(asc(leadSources.name)),
+      db.query.appSettings.findFirst({
+        where: eq(appSettings.key, "tagged_premium_base_percentage"),
+      }),
+      db.query.appSettings.findFirst({
+        where: eq(appSettings.key, "company_commission_matrix"),
+      }),
+    ]);
+
+  let commissionMatrix: Record<string, Record<string, string>> = {};
+  if (matrixSetting?.value) {
+    try {
+      commissionMatrix = JSON.parse(matrixSetting.value);
+    } catch {
+      commissionMatrix = {};
+    }
+  }
 
   return (
     <MasterDataClient
@@ -32,6 +49,8 @@ export default async function MasterDataPage() {
       types={types}
       stages={stages}
       sources={sources}
+      taggedBasePercentage={baseSetting?.value ?? "13"}
+      commissionMatrix={commissionMatrix}
     />
   );
 }

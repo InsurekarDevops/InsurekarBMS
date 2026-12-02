@@ -21,6 +21,7 @@ interface NewDealClientProps {
   role: "admin" | "management" | "team_lead" | "do";
   currentUserId: string;
   defaultBasePercentage: string;
+  commissionMatrix?: Record<string, Record<string, string>>;
   clientOptions: SearchableOption[];
   companyOptions: SearchableOption[];
   typeOptions: SearchableOption[];
@@ -33,6 +34,7 @@ export function NewDealClient({
   role,
   currentUserId,
   defaultBasePercentage,
+  commissionMatrix = {},
   clientOptions,
   companyOptions,
   typeOptions,
@@ -58,13 +60,39 @@ export function NewDealClient({
   const [commissionPct, setCommissionPct] = useState("0");
   const [marketingPct, setMarketingPct] = useState("0");
   const [policyNumber, setPolicyNumber] = useState("");
+  const [coverNoteNumber, setCoverNoteNumber] = useState("");
+  const [policyType, setPolicyType] = useState<"single" | "bulk">("single");
+  const [policyStartDate, setPolicyStartDate] = useState("");
+  const [policyEndDate, setPolicyEndDate] = useState("");
+  const [paymentSchedule, setPaymentSchedule] = useState("Annually");
+  const [loadingAmount, setLoadingAmount] = useState("0");
+  const [paymentDestination, setPaymentDestination] = useState<
+    "company" | "insurance_company"
+  >("company");
+  const [paymentMethod, setPaymentMethod] = useState("");
+  const [paymentReceiveDate, setPaymentReceiveDate] = useState("");
+  const [transactionRef, setTransactionRef] = useState("");
+  const [paymentRemarks, setPaymentRemarks] = useState("");
+  const [b2bTakerName, setB2bTakerName] = useState("");
+  const [b2bCommissionType, setB2bCommissionType] = useState<
+    "fixed" | "percentage"
+  >("fixed");
+  const [b2bCommission, setB2bCommission] = useState("0");
   const [notes, setNotes] = useState("");
+
+  const lockedCommissionRate = useMemo(() => {
+    if (!companyId || !typeId) return null;
+    const rate = commissionMatrix[companyId]?.[typeId];
+    return rate && rate.trim() !== "" ? rate : null;
+  }, [companyId, typeId, commissionMatrix]);
+
+  const effectiveCommissionPct = lockedCommissionRate ?? commissionPct;
 
   const liveCalc = useMemo(() => {
     try {
       const gross = new Decimal(grossPremium || 0);
       const net = new Decimal(netPremium || 0);
-      const commPct = new Decimal(commissionPct || 0).div(100);
+      const commPct = new Decimal(effectiveCommissionPct || 0).div(100);
       const mktgPct = new Decimal(marketingPct || 0).div(100);
       const basePct = new Decimal(defaultBasePercentage || 13);
 
@@ -76,7 +104,16 @@ export function NewDealClient({
       const mktgTax = mktgBeforeTax.times(0.09);
       const mktgAfterTax = mktgBeforeTax.minus(mktgTax);
 
-      const totalIncome = commAfterTax.plus(mktgAfterTax);
+      const loading = new Decimal(loadingAmount || 0);
+      const b2bVal =
+        b2bCommissionType === "percentage"
+          ? net.times(new Decimal(b2bCommission || 0).div(100))
+          : new Decimal(b2bCommission || 0);
+
+      const totalIncome = commAfterTax
+        .plus(mktgAfterTax)
+        .plus(loading)
+        .minus(b2bVal);
       const incomePct = net.gt(0)
         ? totalIncome.div(net).times(100)
         : new Decimal(0);
@@ -112,7 +149,16 @@ export function NewDealClient({
         tagged: 0,
       };
     }
-  }, [grossPremium, netPremium, commissionPct, marketingPct, defaultBasePercentage]);
+  }, [
+    grossPremium,
+    netPremium,
+    effectiveCommissionPct,
+    marketingPct,
+    loadingAmount,
+    b2bCommission,
+    b2bCommissionType,
+    defaultBasePercentage,
+  ]);
 
   const taggedPreview = liveCalc.tagged.toFixed(2);
 
@@ -136,9 +182,22 @@ export function NewDealClient({
       assignedDoId: assignedDoId || null,
       grossPremium,
       netPremium,
-      commissionPercentage: commissionPct,
+      commissionPercentage: effectiveCommissionPct,
       marketingBudgetPercentage: marketingPct,
       policyNumber: policyNumber || null,
+      coverNoteNumber: coverNoteNumber || null,
+      policyType,
+      policyStartDate: policyStartDate || null,
+      policyEndDate: policyEndDate || null,
+      paymentSchedule: paymentSchedule as "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom",
+      loading: loadingAmount || "0",
+      paymentDestination,
+      paymentMode: paymentMethod || null,
+      paymentReceiveDate: paymentReceiveDate || null,
+      transactionReference: transactionRef || null,
+      paymentRemarks: paymentRemarks || null,
+      b2bCommissionType,
+      b2bCommission: b2bCommission || "0",
       notes: notes || null,
     });
     setBusy(false);
@@ -266,6 +325,74 @@ export function NewDealClient({
                 placeholder="Optional policy #..."
               />
             </div>
+
+            <div className="space-y-1.5">
+              <Label>Policy Type *</Label>
+              <SearchableSelect
+                options={[
+                  { value: "single", label: "Single Policy" },
+                  { value: "bulk", label: "Bulk Policy" },
+                ]}
+                value={policyType}
+                onValueChange={(v) => setPolicyType(v as "single" | "bulk")}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="coverNoteNumber">Cover Note Number</Label>
+              <Input
+                id="coverNoteNumber"
+                value={coverNoteNumber}
+                onChange={(e) => setCoverNoteNumber(e.target.value)}
+                placeholder="Optional cover note #..."
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="policyStartDate">Policy Start</Label>
+              <Input
+                id="policyStartDate"
+                type="date"
+                value={policyStartDate}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setPolicyStartDate(val);
+                  if (val) {
+                    const d = new Date(val);
+                    d.setFullYear(d.getFullYear() + 1);
+                    d.setDate(d.getDate() - 1);
+                    setPolicyEndDate(d.toISOString().slice(0, 10));
+                  }
+                }}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="policyEndDate">
+                Policy End (auto +1 solar year)
+              </Label>
+              <Input
+                id="policyEndDate"
+                type="date"
+                value={policyEndDate}
+                onChange={(e) => setPolicyEndDate(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Payment Mode / Schedule</Label>
+              <SearchableSelect
+                options={[
+                  { value: "Annually", label: "Annually (Full)" },
+                  { value: "Monthly", label: "Monthly" },
+                  { value: "Quarterly", label: "Quarterly" },
+                  { value: "Bi-Annually", label: "Bi-Annually" },
+                  { value: "Custom", label: "Custom" },
+                ]}
+                value={paymentSchedule}
+                onValueChange={setPaymentSchedule}
+              />
+            </div>
           </CardContent>
         </Card>
 
@@ -301,13 +428,30 @@ export function NewDealClient({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="commPct">Commission %</Label>
+              <Label htmlFor="commPct">
+                Commission %{" "}
+                {lockedCommissionRate !== null && (
+                  <span className="text-[11px] font-normal text-blue-600">
+                    (Locked from Master Data)
+                  </span>
+                )}
+              </Label>
               <Input
                 id="commPct"
                 type="text"
                 inputMode="decimal"
-                value={commissionPct}
-                onChange={(e) => setCommissionPct(e.target.value)}
+                value={effectiveCommissionPct}
+                readOnly={lockedCommissionRate !== null}
+                className={
+                  lockedCommissionRate !== null
+                    ? "bg-muted text-muted-foreground cursor-not-allowed"
+                    : undefined
+                }
+                onChange={(e) => {
+                  if (lockedCommissionRate === null) {
+                    setCommissionPct(e.target.value);
+                  }
+                }}
               />
             </div>
 
@@ -319,6 +463,39 @@ export function NewDealClient({
                 inputMode="decimal"
                 value={marketingPct}
                 onChange={(e) => setMarketingPct(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="loadingAmount">Loading (PKR)</Label>
+              <Input
+                id="loadingAmount"
+                type="text"
+                inputMode="decimal"
+                value={loadingAmount}
+                onChange={(e) => setLoadingAmount(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Payment Destination</Label>
+              <SearchableSelect
+                options={[
+                  {
+                    value: "company",
+                    label: "Paid to Company (receivable)",
+                  },
+                  {
+                    value: "insurance_company",
+                    label: "Paid directly to Insurance Company",
+                  },
+                ]}
+                value={paymentDestination}
+                onValueChange={(v) =>
+                  setPaymentDestination(
+                    v as "company" | "insurance_company",
+                  )
+                }
               />
             </div>
 
@@ -338,6 +515,107 @@ export function NewDealClient({
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Optional deal remarks..."
+              />
+            </div>
+          </CardContent>
+        </Card>
+
+        {paymentDestination === "company" && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">
+                Payment to Company — Collection Details
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <Label>Payment Method</Label>
+                <SearchableSelect
+                  options={[
+                    { value: "bank_transfer", label: "Bank Transfer" },
+                    { value: "cheque", label: "Cheque" },
+                    { value: "cash", label: "Cash" },
+                    { value: "online", label: "Online / Card" },
+                  ]}
+                  value={paymentMethod}
+                  onValueChange={setPaymentMethod}
+                  placeholder="Select method..."
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="paymentReceiveDate">Payment Receive Date</Label>
+                <Input
+                  id="paymentReceiveDate"
+                  type="date"
+                  value={paymentReceiveDate}
+                  onChange={(e) => setPaymentReceiveDate(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="transactionRef">
+                  Transaction / Cheque Reference
+                </Label>
+                <Input
+                  id="transactionRef"
+                  value={transactionRef}
+                  onChange={(e) => setTransactionRef(e.target.value)}
+                  placeholder="TID / Cheque no."
+                />
+              </div>
+              <div className="md:col-span-3 space-y-1.5">
+                <Label htmlFor="paymentRemarks">Payment Remarks</Label>
+                <Input
+                  id="paymentRemarks"
+                  value={paymentRemarks}
+                  onChange={(e) => setPaymentRemarks(e.target.value)}
+                  placeholder="Collection remarks..."
+                />
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">B2B Commission</CardTitle>
+          </CardHeader>
+          <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="b2bTakerName">
+                Name of B2B Commission Taker
+              </Label>
+              <Input
+                id="b2bTakerName"
+                value={b2bTakerName}
+                onChange={(e) => setB2bTakerName(e.target.value)}
+                placeholder="Optional taker name..."
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>B2B Commission Type</Label>
+              <SearchableSelect
+                options={[
+                  { value: "fixed", label: "Fixed Amount" },
+                  { value: "percentage", label: "Percentage (%)" },
+                ]}
+                value={b2bCommissionType}
+                onValueChange={(v) =>
+                  setB2bCommissionType(v as "fixed" | "percentage")
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="b2bCommission">
+                {b2bCommissionType === "percentage"
+                  ? "B2B Commission (%)"
+                  : "B2B Commission (PKR)"}
+              </Label>
+              <Input
+                id="b2bCommission"
+                type="text"
+                inputMode="decimal"
+                value={b2bCommission}
+                onChange={(e) => setB2bCommission(e.target.value)}
               />
             </div>
           </CardContent>

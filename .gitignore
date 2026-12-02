@@ -17,6 +17,7 @@ dist-ssr
 .next
 .env
 .gitignore
+/Previous version
 
 # Local-only / machine-specific files (e.g. *.local overrides)
 *.local

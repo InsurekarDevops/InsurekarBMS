@@ -108,7 +108,7 @@ const UpdateDealStageSchema = z.object({
  * - Immutable base_percentage snapshotting (Bug #2 parity)
  */
 export async function createDealAction(
-  input: z.infer<typeof CreateDealSchema>,
+  input: z.input<typeof CreateDealSchema>,
 ) {
   return safeActionHandler(async () => {
     const session = await requireSession();
@@ -124,7 +124,7 @@ export async function createDealAction(
 
     // 2. Duplicate policy number detection (single deals)
     if (parsed.policyType === "single" && parsed.policyNumber) {
-      const conflict = await checkDealPolicyConflict(parsed.policyNumber, null);
+      const conflict = await checkDealPolicyConflict(parsed.policyNumber);
       if (conflict) {
         throw new Error(
           `Duplicate Policy: ${parsed.policyNumber} already exists in ${conflict.source} - ${conflict.dealNumber} (${conflict.clientName})`
@@ -139,19 +139,14 @@ export async function createDealAction(
       parsed.travelPolicies.length > 0
     ) {
       // Duplicate detection for all travel policies
-      const policyNumbers = parsed.travelPolicies
-        .map((p) => p.policyNumber)
-        .filter(Boolean);
-      const batchResult = await validatePolicyNumberBatch(
-        policyNumbers,
-        "travel",
-        null
-      );
+      const policyNumbers = parsed.travelPolicies.map((p, index) => ({
+        index,
+        policyNumber: p.policyNumber,
+      }));
+      const batchResult = await validatePolicyNumberBatch(policyNumbers);
       if (batchResult.length > 0) {
         const firstConflict = batchResult[0];
-        throw new Error(
-          `Duplicate Travel Policy: ${firstConflict.policyNumber} already exists`
-        );
+        throw new Error(`Duplicate Travel Policy: ${firstConflict.error}`);
       }
 
       // Validate transfer matching (if transfers provided)

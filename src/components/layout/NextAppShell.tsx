@@ -385,14 +385,6 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
       </aside>
 
       <div className="flex-1 min-w-0 flex flex-col">
-        <header className="h-14 border-b border-border bg-card/60 backdrop-blur px-6 flex items-center justify-between">
-          <div className="text-xs text-muted-foreground">
-            Insurekar Brokerage Management System
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <span>{session.email}</span>
-          </div>
-        </header>
         <main className="flex-1 min-w-0">{children}</main>
       </div>
     </div>

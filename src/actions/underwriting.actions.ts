@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, and, or, ilike, sql, desc } from "drizzle-orm";
+import { eq, and, or, ilike, desc } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { underwritingRequests, clients, profiles } from "@/db/schema";
@@ -171,15 +171,12 @@ export async function getUnderwritingRequests(filters?: {
         status: underwritingRequests.status,
         requestDate: underwritingRequests.requestDate,
         agentId: underwritingRequests.agentId,
-        agentName: sql<string>`agent.full_name`,
+        agentName: profiles.fullName,
         createdAt: underwritingRequests.createdAt,
       })
       .from(underwritingRequests)
       .leftJoin(clients, eq(underwritingRequests.clientId, clients.id))
-      .leftJoin(
-        profiles,
-        sql`${underwritingRequests.agentId} = agent.id`
-      )
+      .leftJoin(profiles, eq(underwritingRequests.agentId, profiles.id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(underwritingRequests.createdAt));
 

@@ -61,7 +61,7 @@ export const payableCategoryEnum = pgEnum("payable_category", [
 /** Mirrors existing PostgreSQL enum `policy_type_kind` */
 export const policyTypeKindEnum = pgEnum("policy_type_kind", [
   "single",
-  "multiple",
+  "bulk",
 ]);
 
 /** Status lifecycle for the new Referral Leads module */

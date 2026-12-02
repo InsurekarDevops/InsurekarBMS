@@ -1,4 +1,4 @@
-import { desc, eq, gt } from "drizzle-orm";
+import { desc, gt, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { deals, clients, profiles } from "@/db/schema";
 import { assertManagementOrAdmin } from "@/lib/rbac";
@@ -65,12 +65,7 @@ export default async function B2BCommissionPage() {
             fullName: clients.fullName,
           })
           .from(clients)
-          .where(
-            eq(
-              clients.id,
-              db.raw(`ANY(ARRAY[${clientIds.map((id) => `'${id}'`).join(",")}]::uuid[])`)
-            )
-          )
+          .where(inArray(clients.id, clientIds))
       : Promise.resolve([]),
     takerIds.length > 0
       ? db
@@ -79,12 +74,7 @@ export default async function B2BCommissionPage() {
             fullName: profiles.fullName,
           })
           .from(profiles)
-          .where(
-            eq(
-              profiles.id,
-              db.raw(`ANY(ARRAY[${takerIds.map((id) => `'${id}'`).join(",")}]::uuid[])`)
-            )
-          )
+          .where(inArray(profiles.id, takerIds))
       : Promise.resolve([]),
   ]);
 

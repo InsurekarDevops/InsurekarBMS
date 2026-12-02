@@ -3,6 +3,7 @@ import { profiles, teams, userRoles, userTargets } from "./auth";
 import { clients } from "./clients";
 import { deals, dealInstallments } from "./deals";
 import { leadBatches, referralLeads } from "./leads";
+import { underwritingRequests } from "./operations";
 import {
   dealStages,
   insuranceCompanies,
@@ -97,6 +98,16 @@ export const dealInstallmentsRelations = relations(
     deal: one(deals, {
       fields: [dealInstallments.dealId],
       references: [deals.id],
+    }),
+  }),
+);
+
+export const underwritingRequestsRelations = relations(
+  underwritingRequests,
+  ({ one }) => ({
+    client: one(clients, {
+      fields: [underwritingRequests.clientId],
+      references: [clients.id],
     }),
   }),
 );

@@ -37,6 +37,7 @@ export default async function NewDealPage() {
     sourceRows,
     staffRows,
     baseSetting,
+    matrixSetting,
   ] = await Promise.all([
     db.select().from(clients).where(clientWhere).orderBy(asc(clients.companyName)),
     db
@@ -67,13 +68,26 @@ export default async function NewDealPage() {
     db.query.appSettings.findFirst({
       where: eq(appSettings.key, "tagged_premium_base_percentage"),
     }),
+    db.query.appSettings.findFirst({
+      where: eq(appSettings.key, "company_commission_matrix"),
+    }),
   ]);
+
+  let commissionMatrix: Record<string, Record<string, string>> = {};
+  if (matrixSetting?.value) {
+    try {
+      commissionMatrix = JSON.parse(matrixSetting.value);
+    } catch {
+      commissionMatrix = {};
+    }
+  }
 
   return (
     <NewDealClient
       role={scope.role}
       currentUserId={scope.profileId}
       defaultBasePercentage={baseSetting?.value ?? "13"}
+      commissionMatrix={commissionMatrix}
       clientOptions={clientRows.map((c) => ({
         value: c.id,
         label: c.companyName || c.fullName || "Unnamed Client",

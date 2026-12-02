@@ -30,14 +30,15 @@ export async function checkDealPolicyConflict(
     sql`SELECT * FROM deal_policy_conflict(${policyNumber}, ${excludeDealId ?? null})`
   );
 
-  if (result.rows.length === 0) {
+  const row = result[0];
+  if (!row) {
     return null;
   }
 
   return {
-    source: result.rows[0].source,
-    dealNumber: result.rows[0].deal_number,
-    clientName: result.rows[0].client_name,
+    source: row.source,
+    dealNumber: row.deal_number,
+    clientName: row.client_name,
   };
 }
 
@@ -53,12 +54,13 @@ export async function checkTravelPolicyConflict(
     sql`SELECT * FROM travel_policy_conflict(${policyNumber}, ${excludePolicyId ?? null})`
   );
 
-  if (result.rows.length === 0) {
+  const row = result[0];
+  if (!row) {
     return null;
   }
 
   return {
-    reference: result.rows[0].reference,
+    reference: row.reference,
   };
 }
 

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,8 @@ import {
   Wallet,
   Bell,
   RotateCcw,
+  RefreshCw,
+  SlidersHorizontal,
 } from "lucide-react";
 
 export interface DashboardDealRow extends FinancialDealInput {
@@ -116,6 +119,7 @@ export function DashboardClient({
   staffOptions,
   defaultBasePercentage,
 }: DashboardClientProps) {
+  const router = useRouter();
   const [filterMode, setFilterMode] = useState<FilterMode>(
     role === "do" ? "my_personal" : "all",
   );
@@ -468,6 +472,24 @@ export function DashboardClient({
             Business overview across fresh business, renewals, and combined
             performance
           </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => router.refresh()}
+          >
+            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+            Refresh
+          </Button>
+          {(role === "admin" || role === "management") && (
+            <Button size="sm" asChild>
+              <Link href="/master">
+                <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
+                Setup pipelines
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
 

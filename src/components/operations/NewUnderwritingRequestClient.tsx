@@ -118,7 +118,7 @@ export function NewUnderwritingRequestClient() {
             <MoneyInput
               id="estimated-premium"
               value={estimatedPremium}
-              onChange={setEstimatedPremium}
+              onChange={(e) => setEstimatedPremium(e.target.value)}
               placeholder="0.00"
             />
           </div>
