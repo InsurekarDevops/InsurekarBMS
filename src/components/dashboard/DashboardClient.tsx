@@ -1,7 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
+import Decimal from "decimal.js";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { fmtPKR } from "@/lib/format";
 import {
   SearchableSelect,
@@ -17,6 +20,11 @@ import {
   type FinancialInstallmentInput,
 } from "@/lib/services/financial-metrics.service";
 import {
+  DashboardCharts,
+  type InsurerChartPoint,
+  type MonthlyChartPoint,
+} from "@/components/dashboard/DashboardCharts";
+import {
   Briefcase,
   CheckCircle2,
   XCircle,
@@ -24,14 +32,27 @@ import {
   BadgePercent,
   Coins,
   Wallet,
+  Bell,
+  RotateCcw,
 } from "lucide-react";
 
 export interface DashboardDealRow extends FinancialDealInput {
   dealNumber: string;
+  dealType: "fresh" | "renewal";
+  stageId: string | null;
+  insuranceCompanyName: string;
+  policyEndDate: string | null;
   assignedDoId: string | null;
   teamLeadId: string | null;
   teamId: string | null;
   createdAt: string;
+}
+
+export interface DashboardStageRow {
+  id: string;
+  name: string;
+  isWon: boolean;
+  isLost: boolean;
 }
 
 interface DashboardClientProps {
@@ -39,6 +60,7 @@ interface DashboardClientProps {
   currentUserId: string;
   currentTeamId: string | null;
   deals: DashboardDealRow[];
+  stages: DashboardStageRow[];
   installments: FinancialInstallmentInput[];
   staffOptions: SearchableOption[];
   defaultBasePercentage: string;
@@ -50,11 +72,46 @@ type FilterMode =
   | "team_do_rollup"
   | "specific_do";
 
+const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+function computeDealOutstanding(
+  deal: DashboardDealRow,
+  insts: FinancialInstallmentInput[],
+): Decimal {
+  if (deal.isLost) return new Decimal(0);
+  if (insts.length > 0) {
+    let sum = new Decimal(0);
+    for (const inst of insts) {
+      if (inst.paymentStatus === "paid") continue;
+      const due = new Decimal(inst.grossPremium ?? 0).minus(
+        new Decimal(inst.paidAmount ?? 0),
+      );
+      if (due.gt(0)) sum = sum.plus(due);
+    }
+    return sum;
+  }
+  return new Decimal(0);
+}
+
 export function DashboardClient({
   role,
   currentUserId,
   currentTeamId,
   deals,
+  stages,
   installments,
   staffOptions,
   defaultBasePercentage,
@@ -63,6 +120,8 @@ export function DashboardClient({
     role === "do" ? "my_personal" : "all",
   );
   const [selectedDoId, setSelectedDoId] = useState<string>("");
+  const [selectedYear, setSelectedYear] = useState<string>("all");
+  const [selectedMonth, setSelectedMonth] = useState<string>("all");
 
   const installmentsMap = useMemo(() => {
     const map = new Map<string, FinancialInstallmentInput[]>();
@@ -73,6 +132,29 @@ export function DashboardClient({
     }
     return map;
   }, [installments]);
+
+  const yearOptions = useMemo<SearchableOption[]>(() => {
+    const years = new Set<string>();
+    for (const d of deals) {
+      years.add(String(new Date(d.createdAt).getFullYear()));
+    }
+    return [
+      { value: "all", label: "All Years" },
+      ...Array.from(years)
+        .sort((a, b) => Number(b) - Number(a))
+        .map((y) => ({ value: y, label: y })),
+    ];
+  }, [deals]);
+
+  const monthOptions = useMemo<SearchableOption[]>(() => {
+    return [
+      { value: "all", label: "All 12 months" },
+      ...MONTH_NAMES.map((m, idx) => ({
+        value: String(idx),
+        label: m,
+      })),
+    ];
+  }, []);
 
   const productionScope = useMemo<ProductionScope>(() => {
     if (role === "do" || filterMode === "my_personal") {
@@ -93,10 +175,19 @@ export function DashboardClient({
     return { type: "all" };
   }, [role, filterMode, selectedDoId, currentUserId, currentTeamId]);
 
-  const filteredDeals = useMemo(
-    () => deals.filter((d) => matchesProductionScope(d, productionScope)),
-    [deals, productionScope],
-  );
+  const filteredDeals = useMemo(() => {
+    return deals.filter((d) => {
+      if (!matchesProductionScope(d, productionScope)) return false;
+      const dt = new Date(d.createdAt);
+      if (selectedYear !== "all" && String(dt.getFullYear()) !== selectedYear) {
+        return false;
+      }
+      if (selectedMonth !== "all" && String(dt.getMonth()) !== selectedMonth) {
+        return false;
+      }
+      return true;
+    });
+  }, [deals, productionScope, selectedYear, selectedMonth]);
 
   const metrics = useMemo(
     () =>
@@ -108,6 +199,185 @@ export function DashboardClient({
     [filteredDeals, installmentsMap, defaultBasePercentage],
   );
 
+  // Renewal pipeline (next 60 days)
+  const upcomingRenewalsCount = useMemo(() => {
+    const now = new Date();
+    const in60Days = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+    return deals.filter((d) => {
+      if (!matchesProductionScope(d, productionScope)) return false;
+      if (d.isLost || !d.policyEndDate) return false;
+      const end = new Date(d.policyEndDate);
+      return end >= now && end <= in60Days;
+    }).length;
+  }, [deals, productionScope]);
+
+  // Fresh / Renewal / Total stage breakdown with Decimal.js precision
+  const pipelineRows = useMemo(() => {
+    const buildRow = (
+      key: "fresh" | "renewal" | "total",
+      title: string,
+      subtitle: string,
+      dotColor: string,
+      subset: DashboardDealRow[],
+    ) => {
+      const stageStats = stages.map((st) => {
+        const matching = subset.filter((d) => d.stageId === st.id);
+        let sum = new Decimal(0);
+        for (const d of matching) {
+          sum = sum.plus(new Decimal(d.grossPremium ?? 0));
+        }
+        return {
+          ...st,
+          count: matching.length,
+          amount: sum.toNumber(),
+        };
+      });
+
+      let inProgressAmount = new Decimal(0);
+      let inProgressCount = 0;
+      let outstandingAmount = new Decimal(0);
+      let outstandingCount = 0;
+      let totalAmount = new Decimal(0);
+
+      for (const d of subset) {
+        if (!d.isLost) {
+          totalAmount = totalAmount.plus(new Decimal(d.grossPremium ?? 0));
+        }
+        if (!d.isWon && !d.isLost) {
+          inProgressCount += 1;
+          inProgressAmount = inProgressAmount.plus(
+            new Decimal(d.grossPremium ?? 0),
+          );
+        }
+        const out = computeDealOutstanding(
+          d,
+          installmentsMap.get(d.id) ?? [],
+        );
+        if (out.gt(0)) {
+          outstandingCount += 1;
+          outstandingAmount = outstandingAmount.plus(out);
+        }
+      }
+
+      return {
+        key,
+        title,
+        subtitle,
+        dotColor,
+        totalCount: subset.length,
+        totalAmount: totalAmount.toNumber(),
+        inProgressCount,
+        inProgressAmount: inProgressAmount.toNumber(),
+        outstandingCount,
+        outstandingAmount: outstandingAmount.toNumber(),
+        stageStats,
+      };
+    };
+
+    const freshDeals = filteredDeals.filter((d) => d.dealType === "fresh");
+    const renewalDeals = filteredDeals.filter((d) => d.dealType === "renewal");
+
+    return [
+      buildRow(
+        "fresh",
+        "Fresh",
+        "New business currently moving through the pipeline",
+        "bg-blue-600",
+        freshDeals,
+      ),
+      buildRow(
+        "renewal",
+        "Renewal",
+        "Renewal business currently moving through the pipeline",
+        "bg-amber-500",
+        renewalDeals,
+      ),
+      buildRow(
+        "total",
+        "Total",
+        "Combined fresh and renewal business",
+        "bg-emerald-600",
+        filteredDeals,
+      ),
+    ];
+  }, [filteredDeals, stages, installmentsMap]);
+
+  // Monthly Premium & Income chart data (excludes lost deals)
+  const monthlyChartData = useMemo<MonthlyChartPoint[]>(() => {
+    const buckets = new Map<
+      string,
+      { label: string; sortKey: number; deals: DashboardDealRow[] }
+    >();
+
+    for (const d of filteredDeals) {
+      if (d.isLost) continue;
+      const dt = new Date(d.createdAt);
+      const y = dt.getFullYear();
+      const m = dt.getMonth();
+      const key = `${y}-${String(m).padStart(2, "0")}`;
+      const label =
+        selectedYear === "all"
+          ? `${MONTH_NAMES[m]} ${String(y).slice(-2)}`
+          : MONTH_NAMES[m];
+      const existing = buckets.get(key);
+      if (existing) {
+        existing.deals.push(d);
+      } else {
+        buckets.set(key, { label, sortKey: y * 100 + m, deals: [d] });
+      }
+    }
+
+    return Array.from(buckets.values())
+      .sort((a, b) => a.sortKey - b.sortKey)
+      .map((b) => {
+        const mMetrics = computeUnifiedFinancialMetrics(
+          b.deals,
+          installmentsMap,
+          defaultBasePercentage,
+        );
+        return {
+          month: b.label,
+          premium: Number(mMetrics.wonGrossPremium),
+          income: b.deals
+            .reduce(
+              (acc, d) =>
+                acc.plus(
+                  new Decimal(d.netPremium ?? 0)
+                    .times(new Decimal(d.commissionPercentage ?? 0))
+                    .div(100),
+                ),
+              new Decimal(0),
+            )
+            .toNumber(),
+        };
+      });
+  }, [filteredDeals, installmentsMap, defaultBasePercentage, selectedYear]);
+
+  // Premium by Insurance Company chart data (excludes lost deals)
+  const insurerChartData = useMemo<InsurerChartPoint[]>(() => {
+    const map = new Map<string, Decimal>();
+    let grandTotal = new Decimal(0);
+
+    for (const d of filteredDeals) {
+      if (d.isLost) continue;
+      const gp = new Decimal(d.grossPremium ?? 0);
+      if (gp.lte(0)) continue;
+      grandTotal = grandTotal.plus(gp);
+      const prev = map.get(d.insuranceCompanyName) ?? new Decimal(0);
+      map.set(d.insuranceCompanyName, prev.plus(gp));
+    }
+
+    if (grandTotal.lte(0)) return [];
+
+    return Array.from(map.entries())
+      .map(([name, val]) => ({
+        name,
+        value: val.toNumber(),
+        pct: val.div(grandTotal).times(100).toNumber(),
+      }))
+      .sort((a, b) => b.value - a.value);
+  }, [filteredDeals]);
+
   const modeOptions: SearchableOption[] = useMemo(() => {
     const base: SearchableOption[] = [
       { value: "all", label: "All Authorized Business" },
@@ -118,160 +388,298 @@ export function DashboardClient({
         value: "team_do_rollup",
         label: "Team DO Production (Excludes Team Lead Direct)",
       });
-      base.push({ value: "specific_do", label: "Filter by Specific DO / Agent" });
+    }
+    if (role === "admin" || role === "management" || role === "team_lead") {
+      base.push({
+        value: "specific_do",
+        label: "Specific DO / Staff Member",
+      });
     }
     return base;
   }, [role]);
 
+  const totalIncome = useMemo(() => {
+    let sum = new Decimal(0);
+    for (const d of filteredDeals) {
+      if (d.isLost) continue;
+      sum = sum.plus(
+        new Decimal(d.netPremium ?? 0)
+          .times(new Decimal(d.commissionPercentage ?? 0))
+          .div(100),
+      );
+    }
+    return sum.toNumber();
+  }, [filteredDeals]);
+
+  const kpiCards = [
+    {
+      label: "Gross Premium",
+      value: fmtPKR(Number(metrics.wonGrossPremium)),
+      icon: Wallet,
+      color: "text-blue-600 bg-blue-50",
+    },
+    {
+      label: "Net Premium",
+      value: fmtPKR(Number(metrics.wonNetPremium)),
+      icon: Coins,
+      color: "text-sky-600 bg-sky-50",
+    },
+    {
+      label: "Tagged Premium",
+      value: fmtPKR(Number(metrics.wonTaggedPremium)),
+      icon: BadgePercent,
+      color: "text-amber-600 bg-amber-50",
+    },
+    {
+      label: "Total Income",
+      value: fmtPKR(totalIncome),
+      icon: Activity,
+      color: "text-emerald-600 bg-emerald-50",
+    },
+    {
+      label: "Total Deals",
+      value: String(filteredDeals.length),
+      icon: Briefcase,
+      color: "text-slate-600 bg-slate-100",
+    },
+    {
+      label: "Won",
+      value: String(metrics.wonCount),
+      icon: CheckCircle2,
+      color: "text-emerald-600 bg-emerald-50",
+    },
+    {
+      label: "Lost",
+      value: String(metrics.lostCount),
+      icon: XCircle,
+      color: "text-rose-600 bg-rose-50",
+    },
+  ];
+
+  const totalRow = pipelineRows[2];
+
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
           <p className="text-sm text-muted-foreground">
-            Business overview, won production &amp; tagged premium parity.
+            Business overview across fresh business, renewals, and combined
+            performance
           </p>
         </div>
+      </div>
 
-        {role !== "do" && (
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="w-64">
+      {/* Renewal pipeline (next 60 days) banner */}
+      <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900">
+        <Bell className="h-4 w-4 shrink-0 text-sky-600" />
+        <span>
+          <strong>Renewal pipeline (next 60 days):</strong>{" "}
+          <Link href="/renewals" className="underline hover:text-sky-700">
+            {upcomingRenewalsCount}{" "}
+            {upcomingRenewalsCount === 1 ? "policy" : "policies"}
+          </Link>{" "}
+          · Lost deals are excluded from all financial totals below
+        </span>
+      </div>
+
+      {/* Filter Bar */}
+      <Card>
+        <CardContent className="pt-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <SearchableSelect
+              options={yearOptions}
+              value={selectedYear}
+              onValueChange={setSelectedYear}
+              placeholder="Select year..."
+            />
+            <SearchableSelect
+              options={monthOptions}
+              value={selectedMonth}
+              onValueChange={setSelectedMonth}
+              placeholder="Select month..."
+            />
+            {role !== "do" && (
               <SearchableSelect
                 options={modeOptions}
                 value={filterMode}
                 onValueChange={(v) => setFilterMode(v as FilterMode)}
-                placeholder="Select attribution view..."
-                searchPlaceholder="Search filter mode..."
+                placeholder="Production scope..."
               />
-            </div>
-
-            {filterMode === "specific_do" && (
-              <div className="w-64">
-                <SearchableSelect
-                  options={staffOptions}
-                  value={selectedDoId}
-                  onValueChange={setSelectedDoId}
-                  placeholder="Select DO / Sales Agent..."
-                  searchPlaceholder="Search DO by name or email..."
-                />
-              </div>
             )}
+            {filterMode === "specific_do" && role !== "do" && (
+              <SearchableSelect
+                options={staffOptions}
+                value={selectedDoId}
+                onValueChange={setSelectedDoId}
+                placeholder="Select DO / Staff..."
+              />
+            )}
+            <div className="flex items-center">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSelectedYear("all");
+                  setSelectedMonth("all");
+                  setFilterMode(role === "do" ? "my_personal" : "all");
+                  setSelectedDoId("");
+                }}
+              >
+                <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
+                Reset
+              </Button>
+            </div>
           </div>
-        )}
+        </CardContent>
+      </Card>
+
+      {/* Fresh / Renewal / Total Pipeline Breakdown */}
+      <div className="space-y-3">
+        {pipelineRows.map((row) => (
+          <Card key={row.key}>
+            <CardContent className="p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-sm">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${row.dotColor}`}
+                  />
+                  <span className="font-semibold text-foreground">
+                    {row.title}
+                  </span>
+                  <span className="text-muted-foreground">
+                    {fmtPKR(row.inProgressAmount)} in progress ·{" "}
+                    {row.totalCount} deals
+                  </span>
+                </div>
+                {row.key === "total" && (
+                  <span className="text-xs font-medium text-muted-foreground">
+                    {fmtPKR(row.totalAmount)} · {row.totalCount} total deals
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-9">
+                {row.stageStats.map((st) => {
+                  const bgClass = st.isWon
+                    ? "bg-emerald-50/80 border-emerald-100"
+                    : st.isLost
+                      ? "bg-rose-50/80 border-rose-100"
+                      : "bg-slate-50/70 border-slate-100";
+                  const textClass = st.isWon
+                    ? "text-emerald-700"
+                    : st.isLost
+                      ? "text-rose-700"
+                      : "text-foreground";
+                  return (
+                    <div
+                      key={st.id}
+                      className={`rounded-md border p-2.5 ${bgClass}`}
+                    >
+                      <p className="truncate text-[11px] font-medium text-muted-foreground">
+                        {st.name}
+                      </p>
+                      <p
+                        className={`mt-1 text-sm font-bold tabular-nums ${textClass}`}
+                      >
+                        {fmtPKR(st.amount)}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        {st.count} deals
+                      </p>
+                    </div>
+                  );
+                })}
+                <div className="rounded-md border border-amber-100 bg-amber-50/80 p-2.5">
+                  <p className="truncate text-[11px] font-medium text-muted-foreground">
+                    Outstanding Premium
+                  </p>
+                  <p className="mt-1 text-sm font-bold tabular-nums text-amber-700">
+                    {fmtPKR(row.outstandingAmount)}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {row.outstandingCount} deals due
+                  </p>
+                </div>
+              </div>
+
+              <p className="mt-2 text-xs text-muted-foreground">
+                {row.subtitle}
+              </p>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
-      {/* Primary KPI Grid — Preserved Exact Card Layout */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground uppercase">
-              Total Deals
-            </CardTitle>
-            <Briefcase className="w-4 h-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{filteredDeals.length}</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {metrics.activeCount} active · {metrics.wonCount} won ·{" "}
-              {metrics.lostCount} lost
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground uppercase">
-              Won Gross Premium
-            </CardTitle>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {fmtPKR(Number(metrics.wonGrossPremium))}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Net Won: {fmtPKR(Number(metrics.wonNetPremium))}
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground uppercase">
-              Won Tagged Business
-            </CardTitle>
-            <BadgePercent className="w-4 h-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {fmtPKR(Number(metrics.wonTaggedPremium))}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Exact Net × Base % ({defaultBasePercentage}% default)
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-xs font-medium text-muted-foreground uppercase">
-              Active Pipeline Gross
-            </CardTitle>
-            <Wallet className="w-4 h-4 text-amber-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {fmtPKR(Number(metrics.activeGrossPremium))}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Tagged Pipeline: {fmtPKR(Number(metrics.activeTaggedPremium))}
-            </p>
-          </CardContent>
-        </Card>
+      {/* 7 KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+        {kpiCards.map((kpi) => {
+          const Icon = kpi.icon;
+          return (
+            <Card key={kpi.label}>
+              <CardContent className="p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      {kpi.label}
+                    </p>
+                    <p className="mt-1.5 text-lg font-bold tabular-nums">
+                      {kpi.value}
+                    </p>
+                  </div>
+                  <div className={`rounded-lg p-2 ${kpi.color}`}>
+                    <Icon className="h-4 w-4" />
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          );
+        })}
       </div>
 
-      {/* Stage Status Breakdown */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="pt-6 flex items-center justify-between">
-            <div>
-              <div className="text-xs uppercase text-muted-foreground">
-                Active Deals
+      {/* Recharts Graphs with Data Labels */}
+      <DashboardCharts
+        monthlyData={monthlyChartData}
+        insurerData={insurerChartData}
+      />
+
+      {/* Pipeline by Stage */}
+      <Card>
+        <CardHeader className="pb-2">
+          <div className="flex items-center justify-between">
+            <CardTitle className="text-base font-semibold">
+              Pipeline by Stage
+            </CardTitle>
+            <Link
+              href="/deals"
+              className="text-xs font-medium text-blue-600 hover:underline"
+            >
+              View all deals →
+            </Link>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7">
+            {totalRow.stageStats.map((st) => (
+              <div
+                key={st.id}
+                className="rounded-lg border bg-card p-3 shadow-xs"
+              >
+                <p className="truncate text-xs text-muted-foreground">
+                  {st.name}
+                </p>
+                <p className="mt-1 text-lg font-bold tabular-nums">
+                  {st.count}
+                </p>
+                <p className="text-xs tabular-nums text-muted-foreground">
+                  {fmtPKR(st.amount)}
+                </p>
               </div>
-              <div className="text-xl font-semibold mt-1">
-                {metrics.activeCount}
-              </div>
-            </div>
-            <Activity className="w-5 h-5 text-blue-500" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6 flex items-center justify-between">
-            <div>
-              <div className="text-xs uppercase text-muted-foreground">
-                Won Deals
-              </div>
-              <div className="text-xl font-semibold mt-1">
-                {metrics.wonCount}
-              </div>
-            </div>
-            <Coins className="w-5 h-5 text-emerald-500" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="pt-6 flex items-center justify-between">
-            <div>
-              <div className="text-xs uppercase text-muted-foreground">
-                Lost Deals
-              </div>
-              <div className="text-xl font-semibold mt-1">
-                {metrics.lostCount}
-              </div>
-            </div>
-            <XCircle className="w-5 h-5 text-rose-500" />
-          </CardContent>
-        </Card>
-      </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }
