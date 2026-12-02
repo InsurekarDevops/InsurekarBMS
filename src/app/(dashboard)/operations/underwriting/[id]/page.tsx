@@ -1,0 +1,48 @@
+import { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { FileSearch } from "lucide-react";
+import { requireSession } from "@/lib/rbac";
+import { getUnderwritingRequestById } from "@/actions/underwriting.actions";
+import { UnderwritingDetailClient } from "@/components/operations/UnderwritingDetailClient";
+
+export const metadata: Metadata = {
+  title: "Underwriting Request · Insurekar BMS",
+  description: "View underwriting request details",
+};
+
+interface PageProps {
+  params: Promise<{ id: string }>;
+}
+
+export default async function UnderwritingDetailPage({ params }: PageProps) {
+  await requireSession();
+  const { id } = await params;
+
+  const result = await getUnderwritingRequestById(id);
+  
+  if (result.error || !result.data) {
+    notFound();
+  }
+
+  const request = result.data;
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center gap-3">
+        <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
+          <FileSearch className="h-5 w-5 text-primary" />
+        </div>
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            {request.requestNo || "Underwriting Request"}
+          </h1>
+          <p className="text-sm text-muted-foreground">
+            {request.client?.fullName || "Unknown Client"}
+          </p>
+        </div>
+      </div>
+
+      <UnderwritingDetailClient request={request} />
+    </div>
+  );
+}

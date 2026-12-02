@@ -1,0 +1,240 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import { format } from "date-fns";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { updateUnderwritingStatusAction } from "@/actions/underwriting.actions";
+
+interface UnderwritingDetailClientProps {
+  request: {
+    id: string;
+    requestNo: string | null;
+    insuranceClass: string;
+    product: string | null;
+    estimatedPremium: string | null;
+    status: string;
+    requestDate: string;
+    client?: {
+      fullName: string | null;
+      companyName: string | null;
+    } | null;
+  };
+}
+
+export function UnderwritingDetailClient({
+  request,
+}: UnderwritingDetailClientProps) {
+  const [status, setStatus] = useState(request.status);
+  const [isPending, startTransition] = useTransition();
+
+  const handleStatusChange = (newStatus: string) => {
+    startTransition(async () => {
+      try {
+        const result = await updateUnderwritingStatusAction({
+          requestId: request.id,
+          status: newStatus as any,
+        });
+
+        if (result.error) {
+          throw new Error(result.error);
+        }
+
+        setStatus(newStatus);
+        toast.success("Status updated successfully");
+      } catch (error: any) {
+        toast.error(error.message || "Failed to update status");
+      }
+    });
+  };
+
+  const getStatusBadge = (status: string) => {
+    const variants: Record<string, { label: string; className: string }> = {
+      quotation_requested: {
+        label: "Quotation Requested",
+        className: "bg-amber-100 text-amber-700",
+      },
+      quotation_received: {
+        label: "Quotation Received",
+        className: "bg-blue-100 text-blue-700",
+      },
+      information_required: {
+        label: "Info Required",
+        className: "bg-orange-100 text-orange-700",
+      },
+      payment_pending: {
+        label: "Payment Pending",
+        className: "bg-purple-100 text-purple-700",
+      },
+      completed: {
+        label: "Completed",
+        className: "bg-teal-100 text-teal-700",
+      },
+      won: {
+        label: "Won",
+        className: "bg-emerald-100 text-emerald-700",
+      },
+      policy_issued: {
+        label: "Policy Issued",
+        className: "bg-green-100 text-green-700",
+      },
+    };
+
+    const config = variants[status] || {
+      label: status,
+      className: "bg-slate-100 text-slate-700",
+    };
+    return (
+      <Badge variant="secondary" className={config.className}>
+        {config.label}
+      </Badge>
+    );
+  };
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-3">
+      {/* Main Details */}
+      <div className="lg:col-span-2 space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Request Information</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <div className="text-sm text-muted-foreground">Request #</div>
+                <div className="mt-1 font-mono text-sm font-medium">
+                  {request.requestNo || "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-sm text-muted-foreground">
+                  Request Date
+                </div>
+                <div className="mt-1 text-sm tabular-nums">
+                  {format(new Date(request.requestDate), "dd MMM yyyy")}
+                </div>
+              </div>
+              <div>
+                <div className="text-sm text-muted-foreground">
+                  Insurance Class
+                </div>
+                <div className="mt-1 text-sm font-medium">
+                  {request.insuranceClass}
+                </div>
+              </div>
+              <div>
+                <div className="text-sm text-muted-foreground">Product</div>
+                <div className="mt-1 text-sm">{request.product || "—"}</div>
+              </div>
+              <div>
+                <div className="text-sm text-muted-foreground">
+                  Estimated Premium
+                </div>
+                <div className="mt-1 text-sm font-medium tabular-nums">
+                  {request.estimatedPremium
+                    ? parseFloat(request.estimatedPremium).toLocaleString(
+                        "en-PK",
+                        {
+                          style: "currency",
+                          currency: "PKR",
+                          maximumFractionDigits: 0,
+                        }
+                      )
+                    : "—"}
+                </div>
+              </div>
+              <div>
+                <div className="text-sm text-muted-foreground">
+                  Current Status
+                </div>
+                <div className="mt-1">{getStatusBadge(status)}</div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Client Information</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              <div className="font-medium">
+                {request.client?.fullName || "—"}
+              </div>
+              {request.client?.companyName && (
+                <div className="text-sm text-muted-foreground">
+                  {request.client.companyName}
+                </div>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Sidebar: Status Updates */}
+      <div className="space-y-6">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Update Status</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Select value={status} onValueChange={handleStatusChange}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="quotation_requested">
+                  Quotation Requested
+                </SelectItem>
+                <SelectItem value="quotation_received">
+                  Quotation Received
+                </SelectItem>
+                <SelectItem value="information_required">
+                  Info Required
+                </SelectItem>
+                <SelectItem value="payment_pending">
+                  Payment Pending
+                </SelectItem>
+                <SelectItem value="completed">Completed</SelectItem>
+                <SelectItem value="won">Won</SelectItem>
+                <SelectItem value="policy_issued">Policy Issued</SelectItem>
+              </SelectContent>
+            </Select>
+            {isPending && (
+              <p className="text-xs text-muted-foreground">Updating...</p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Actions</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            <Button
+              variant="outline"
+              className="w-full"
+              disabled={status !== "won"}
+            >
+              Convert to Deal
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Available when status is "Won"
+            </p>
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}
