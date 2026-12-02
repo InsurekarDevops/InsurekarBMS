@@ -1,37 +1,34 @@
--- Underwriting Requests Module
--- Tables for pre-deal underwriting request workflows
+-- Underwriting Requests Module - Extension
+-- Add missing fields to existing underwriting_requests table
 
--- Main underwriting requests table
-CREATE TABLE IF NOT EXISTS underwriting_requests (
-  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-  request_no TEXT NOT NULL UNIQUE,
-  client_id UUID NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
-  insurance_class TEXT NOT NULL,
-  variant TEXT,
-  insurer_id UUID REFERENCES insurance_companies(id) ON DELETE SET NULL,
-  product TEXT,
-  estimated_premium NUMERIC(15,2),
-  premium NUMERIC(15,2),
-  status TEXT NOT NULL DEFAULT 'pending',
-  agent_id UUID NOT NULL REFERENCES profiles(id) ON DELETE SET NULL,
-  submitted_at TIMESTAMPTZ,
-  approved_at TIMESTAMPTZ,
-  rejected_at TIMESTAMPTZ,
-  rejection_reason TEXT,
-  notes TEXT,
-  created_by UUID NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
+-- Table already exists in operations.ts, add missing columns if needed
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS variant TEXT;
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS insurer_id UUID REFERENCES insurance_companies(id) ON DELETE SET NULL;
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS premium NUMERIC(15,2);
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS submitted_at TIMESTAMPTZ;
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS rejected_at TIMESTAMPTZ;
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS rejection_reason TEXT;
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS notes TEXT;
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS created_by UUID;
+ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
--- Check constraints for insurance_class, variant, and status
+-- Check constraints for insurance_class and status
 ALTER TABLE underwriting_requests DROP CONSTRAINT IF EXISTS chk_underwriting_insurance_class;
 ALTER TABLE underwriting_requests ADD CONSTRAINT chk_underwriting_insurance_class
   CHECK (insurance_class IN ('motor', 'health', 'travel', 'property', 'marine', 'life', 'other'));
 
 ALTER TABLE underwriting_requests DROP CONSTRAINT IF EXISTS chk_underwriting_status;
 ALTER TABLE underwriting_requests ADD CONSTRAINT chk_underwriting_status
-  CHECK (status IN ('pending', 'submitted', 'under_review', 'approved', 'rejected', 'converted'));
+  CHECK (status IN ('draft', 'pending', 'submitted', 'under_review', 'approved', 'rejected', 'converted'));
+
+-- Indexes for performance (add if missing)
+CREATE INDEX IF NOT EXISTS idx_underwriting_request_no ON underwriting_requests(request_no);
+CREATE INDEX IF NOT EXISTS idx_underwriting_agent_status ON underwriting_requests(agent_id, status);
+CREATE INDEX IF NOT EXISTS idx_underwriting_client ON underwriting_requests(client_id);
+CREATE INDEX IF NOT EXISTS idx_underwriting_insurance_class ON underwriting_requests(insurance_class);
+CREATE INDEX IF NOT EXISTS idx_underwriting_active_requests ON underwriting_requests(status) 
+  WHERE status IN ('pending', 'submitted', 'under_review');
 
 -- Requirement templates (pre-configured checklists per insurance class)
 CREATE TABLE IF NOT EXISTS underwriting_requirement_templates (
@@ -59,15 +56,11 @@ CREATE TABLE IF NOT EXISTS underwriting_documents (
   uploaded_by UUID NOT NULL REFERENCES profiles(id) ON DELETE SET NULL
 );
 
--- Indexes for performance
-CREATE UNIQUE INDEX IF NOT EXISTS idx_underwriting_request_no ON underwriting_requests(request_no);
+-- Indexes for performance (add if missing)
+CREATE INDEX IF NOT EXISTS idx_underwriting_request_no ON underwriting_requests(request_no);
 CREATE INDEX IF NOT EXISTS idx_underwriting_agent_status ON underwriting_requests(agent_id, status);
 CREATE INDEX IF NOT EXISTS idx_underwriting_client ON underwriting_requests(client_id);
 CREATE INDEX IF NOT EXISTS idx_underwriting_insurance_class ON underwriting_requests(insurance_class);
-CREATE INDEX IF NOT EXISTS idx_underwriting_templates_class_variant ON underwriting_requirement_templates(insurance_class, variant);
-CREATE INDEX IF NOT EXISTS idx_underwriting_documents_request ON underwriting_documents(request_id);
-
--- Partial index for active requests
 CREATE INDEX IF NOT EXISTS idx_underwriting_active_requests ON underwriting_requests(status) 
   WHERE status IN ('pending', 'submitted', 'under_review');
 
@@ -76,7 +69,7 @@ COMMENT ON TABLE underwriting_requests IS 'Pre-deal underwriting request workflo
 COMMENT ON COLUMN underwriting_requests.request_no IS 'Human-readable unique request number';
 COMMENT ON COLUMN underwriting_requests.insurance_class IS 'Type of insurance: motor, health, travel, property, marine, life, other';
 COMMENT ON COLUMN underwriting_requests.variant IS 'Subtype within insurance class (e.g., comprehensive, third-party for motor)';
-COMMENT ON COLUMN underwriting_requests.status IS 'Workflow state: pending, submitted, under_review, approved, rejected, converted';
+COMMENT ON COLUMN underwriting_requests.status IS 'Workflow state: draft, pending, submitted, under_review, approved, rejected, converted';
 COMMENT ON COLUMN underwriting_requests.estimated_premium IS 'Initial premium estimate before underwriting';
 COMMENT ON COLUMN underwriting_requests.premium IS 'Final approved premium after underwriting';
 

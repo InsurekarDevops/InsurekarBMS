@@ -78,6 +78,48 @@
       "when": 1794413180516,
       "tag": "0010_travel_commission_above_45_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1794413180517,
+      "tag": "0011_add_payment_constraints",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794413180518,
+      "tag": "0012_add_installment_collection_fields",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1794413180519,
+      "tag": "0013_create_underwriting_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1794413180520,
+      "tag": "0014_create_tickets_tables",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1794413180521,
+      "tag": "0015_create_travel_transfers_table",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1794413180522,
+      "tag": "0016_create_policy_conflict_rpcs",
+      "breakpoints": true
     }
   ]
 }
