@@ -15,7 +15,7 @@ import { validateAndDeduplicateLeadRows } from "@/lib/services/referral-lead.ser
 
 const UploadBatchSchema = z.object({
   fileName: z.string().min(1),
-  rows: z.array(z.record(z.unknown())).min(1, "Validation: At least one row is required"),
+  rows: z.array(z.record(z.string(), z.unknown())).min(1, "Validation: At least one row is required"),
 });
 
 const AssignToTeamLeadSchema = z.object({
