@@ -233,6 +233,22 @@ export const dealInstallments = pgTable(
     transactionReference: text("transaction_reference"),
     taggedMonth: integer("tagged_month"),
     taggedYear: integer("tagged_year"),
+    collectionStatus: text("collection_status").notNull().default("due"),
+    paymentReference: text("payment_reference"),
+    marketingPercentage: numeric("marketing_percentage", {
+      precision: 7,
+      scale: 4,
+    })
+      .notNull()
+      .default("0"),
+    b2bCommissionType: text("b2b_commission_type").notNull().default("fixed"),
+    b2bCommissionPercentage: numeric("b2b_commission_percentage", {
+      precision: 7,
+      scale: 4,
+    })
+      .notNull()
+      .default("0"),
+    receiptUrl: text("receipt_url"),
     createdBy: uuid("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
