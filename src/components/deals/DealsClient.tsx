@@ -64,6 +64,7 @@ export function DealsClient({
   const [companyId, setCompanyId] = useState("all");
   const [stageId, setStageId] = useState("all");
   const [doId, setDoId] = useState("all");
+  const [monthFilter, setMonthFilter] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("createdAt");
   const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -84,6 +85,11 @@ export function DealsClient({
       if (companyId !== "all" && d.companyId !== companyId) return false;
       if (stageId !== "all" && d.stageId !== stageId) return false;
       if (doId !== "all" && d.assignedDoId !== doId) return false;
+      if (monthFilter) {
+        const dt = new Date(d.createdAt);
+        const ym = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
+        if (ym !== monthFilter) return false;
+      }
       if (
         q &&
         !d.dealNumber.toLowerCase().includes(q) &&
@@ -108,7 +114,7 @@ export function DealsClient({
       }
       return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * factor;
     });
-  }, [deals, search, clientId, companyId, stageId, doId, sortKey, sortDir]);
+  }, [deals, search, clientId, companyId, stageId, doId, monthFilter, sortKey, sortDir]);
 
   const allVisibleSelected = filtered.length > 0 && filtered.every((d) => selectedIds.has(d.id));
 
@@ -188,7 +194,7 @@ export function DealsClient({
             onChange={setSearch}
             placeholder="Search deal #, client name, or insurer..."
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 flex-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 flex-1">
             <SearchableSelect
               options={[{ value: "all", label: "All Clients" }, ...clientOptions]}
               value={clientId}
@@ -216,6 +222,13 @@ export function DealsClient({
               onValueChange={setDoId}
               placeholder="Filter by DO"
               searchPlaceholder="Search DO..."
+            />
+            <input
+              type="month"
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              aria-label="Filter by month and year"
+              className="h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             />
           </div>
         </div>

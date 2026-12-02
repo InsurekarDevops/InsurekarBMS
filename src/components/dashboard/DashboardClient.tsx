@@ -459,7 +459,7 @@ export function DashboardClient({
   const totalRow = pipelineRows[2];
 
   return (
-    <div className="space-y-5">
+    <div className="mx-auto max-w-[1440px] space-y-5 p-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
