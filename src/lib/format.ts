@@ -1,3 +1,5 @@
+import Decimal from "decimal.js";
+
 export const fmtPKR = (n: number | null | undefined) => {
   const v = Number(n ?? 0);
   return new Intl.NumberFormat("en-PK", {
@@ -16,6 +18,19 @@ export const fmtNum = (n: number | null | undefined, d = 2) => {
 };
 
 export const fmtPct = (n: number | null | undefined, d = 2) => `${fmtNum(n, d)}%`;
+
+/**
+ * Achievement % rounded to 2dp; a non-positive target yields 0 instead of
+ * Infinity. Decimal.js keeps the money math drift-free (AGENTS.md Bug #2).
+ */
+export function achievementPercent(
+  achieved: string | number | null,
+  target: string | number | null,
+): number {
+  const targetAmount = new Decimal(target ?? 0);
+  if (targetAmount.lte(0)) return 0;
+  return new Decimal(achieved ?? 0).div(targetAmount).times(100).toDecimalPlaces(2).toNumber();
+}
 
 export const fmtDate = (d: string | Date | null | undefined) => {
   if (!d) return "—";

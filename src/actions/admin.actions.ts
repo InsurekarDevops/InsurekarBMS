@@ -1,12 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { count, eq } from "drizzle-orm";
+import { clerkClient } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { appSettings, profiles, teams, userRoles } from "@/db/schema";
 import { assertAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
+import { assertUserDeletable } from "@/lib/services/user-lifecycle.service";
 
 const CreateTeamSchema = z.object({
   name: z.string().trim().min(1, "Validation: Team name is required"),
@@ -14,9 +16,7 @@ const CreateTeamSchema = z.object({
   leadId: z.string().uuid().optional().nullable(),
 });
 
-export async function createTeamAction(
-  input: z.infer<typeof CreateTeamSchema>,
-) {
+export async function createTeamAction(input: z.infer<typeof CreateTeamSchema>) {
   return safeActionHandler(async () => {
     await assertAdmin();
     const parsed = CreateTeamSchema.parse(input);
@@ -33,18 +33,12 @@ export async function createTeamAction(
   });
 }
 
-export async function updateTeamLeadAction(input: {
-  teamId: string;
-  leadId: string | null;
-}) {
+export async function updateTeamLeadAction(input: { teamId: string; leadId: string | null }) {
   return safeActionHandler(async () => {
     await assertAdmin();
     const teamId = z.string().uuid().parse(input.teamId);
     const leadId = input.leadId ? z.string().uuid().parse(input.leadId) : null;
-    await db
-      .update(teams)
-      .set({ leadId, updatedAt: new Date() })
-      .where(eq(teams.id, teamId));
+    await db.update(teams).set({ leadId, updatedAt: new Date() }).where(eq(teams.id, teamId));
     revalidatePath("/teams");
     return { updated: true };
   });
@@ -69,9 +63,7 @@ const CreateUserSchema = z.object({
   teamId: z.string().uuid().optional().nullable(),
 });
 
-export async function createUserAction(
-  input: z.infer<typeof CreateUserSchema>,
-) {
+export async function createUserAction(input: z.infer<typeof CreateUserSchema>) {
   return safeActionHandler(async () => {
     await assertAdmin();
     const parsed = CreateUserSchema.parse(input);
@@ -128,6 +120,65 @@ export async function updateUserAction(input: {
   });
 }
 
+/**
+ * Revokes a user's access ("delete" in this Clerk-backed architecture).
+ * Financial and audit history is intentionally retained: the profile is
+ * soft-disabled (isLocked + terminated) and the Clerk identity is removed.
+ * Mirrors the `user.deleted` webhook so behaviour is identical either way.
+ */
+export async function deleteUserAction(userId: string) {
+  return safeActionHandler(async () => {
+    const session = await assertAdmin();
+    const targetId = z.string().uuid().parse(userId);
+
+    const target = await db.query.profiles.findFirst({
+      where: eq(profiles.id, targetId),
+    });
+    if (!target) {
+      throw new Error("Validation: User not found.");
+    }
+
+    const [adminRow] = await db
+      .select({ total: count() })
+      .from(userRoles)
+      .where(eq(userRoles.role, "admin"));
+    const [targetAdminRow] = await db
+      .select({ total: count() })
+      .from(userRoles)
+      .where(eq(userRoles.userId, targetId));
+
+    assertUserDeletable({
+      actorProfileId: session.profileId,
+      targetProfileId: targetId,
+      targetIsAdmin: Number(targetAdminRow?.total ?? 0) > 0,
+      adminCount: Number(adminRow?.total ?? 0),
+    });
+
+    if (target.clerkUserId) {
+      try {
+        await (await clerkClient()).users.deleteUser(target.clerkUserId);
+      } catch (err) {
+        // Local lock below still revokes access if Clerk is unreachable.
+        console.error("[deleteUserAction] Clerk deletion failed:", err);
+      }
+    }
+
+    await db
+      .update(profiles)
+      .set({
+        isLocked: true,
+        employmentStatus: "terminated",
+        updatedAt: new Date(),
+      })
+      .where(eq(profiles.id, targetId));
+
+    revalidatePath("/users");
+    revalidatePath("/teams");
+    revalidatePath("/review");
+    revalidatePath("/targets");
+    return { deleted: true as const, userId: targetId };
+  });
+}
 
 export async function saveAssetsRegisterAction(assetsJson: string) {
   return safeActionHandler(async () => {

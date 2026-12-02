@@ -3,22 +3,14 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Lock, Plus, Unlock } from "lucide-react";
+import { Lock, Plus, Trash2, Unlock } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  SearchableSelect,
-  type SearchableOption,
-} from "@/components/shared/SearchableSelect";
-import { createUserAction, updateUserAction } from "@/actions/admin.actions";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
+import { createUserAction, deleteUserAction, updateUserAction } from "@/actions/admin.actions";
 
 export interface UserRowItem {
   id: string;
@@ -53,10 +45,25 @@ export function UsersClient({
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [designation, setDesignation] = useState("");
-  const [role, setRole] = useState<"admin" | "management" | "team_lead" | "do">(
-    "do",
-  );
+  const [role, setRole] = useState<"admin" | "management" | "team_lead" | "do">("do");
   const [teamId, setTeamId] = useState("");
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+
+  const deleteTarget = users.find((u) => u.id === deleteId) ?? null;
+
+  const handleDelete = async () => {
+    if (!deleteId || busy) return;
+    setBusy(true);
+    const res = await deleteUserAction(deleteId);
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("User deleted. Access revoked.");
+    setDeleteId(null);
+    router.refresh();
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,8 +99,8 @@ export function UsersClient({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
           <p className="text-sm text-muted-foreground">
-            Manage roles, teams and DO profiles. Create accounts for new
-            Development Officers and Team Leads.
+            Manage roles, teams and DO profiles. Create accounts for new Development Officers and
+            Team Leads.
           </p>
         </div>
         <Button size="sm" onClick={() => setOpen(true)}>
@@ -119,18 +126,12 @@ export function UsersClient({
             <tbody className="divide-y divide-border">
               {users.map((u) => (
                 <tr key={u.id} className="hover:bg-muted/30">
-                  <td className="px-4 py-3 font-medium whitespace-nowrap">
-                    {u.fullName}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {u.email}
-                  </td>
+                  <td className="px-4 py-3 font-medium whitespace-nowrap">{u.fullName}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{u.email}</td>
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                     {u.phone || "—"}
                   </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {u.designation || "—"}
-                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">{u.designation || "—"}</td>
                   <td className="px-4 py-3 min-w-[170px]">
                     <SearchableSelect
                       options={[{ value: "", label: "—" }, ...teamOptions]}
@@ -166,30 +167,39 @@ export function UsersClient({
                     />
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      title={u.isLocked ? "Unlock user" : "Lock user"}
-                      onClick={async () => {
-                        const res = await updateUserAction({
-                          userId: u.id,
-                          isLocked: !u.isLocked,
-                        });
-                        if (res.error) toast.error(res.error);
-                        else {
-                          toast.success(
-                            u.isLocked ? "User unlocked." : "User locked.",
-                          );
-                          router.refresh();
-                        }
-                      }}
-                    >
-                      {u.isLocked ? (
-                        <Lock className="h-4 w-4 text-rose-600" />
-                      ) : (
-                        <Unlock className="h-4 w-4 text-muted-foreground" />
-                      )}
-                    </Button>
+                    <div className="inline-flex items-center gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title={u.isLocked ? "Unlock user" : "Lock user"}
+                        onClick={async () => {
+                          const res = await updateUserAction({
+                            userId: u.id,
+                            isLocked: !u.isLocked,
+                          });
+                          if (res.error) toast.error(res.error);
+                          else {
+                            toast.success(u.isLocked ? "User unlocked." : "User locked.");
+                            router.refresh();
+                          }
+                        }}
+                      >
+                        {u.isLocked ? (
+                          <Lock className="h-4 w-4 text-rose-600" />
+                        ) : (
+                          <Unlock className="h-4 w-4 text-muted-foreground" />
+                        )}
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Delete user"
+                        aria-label={`Delete ${u.fullName}`}
+                        onClick={() => setDeleteId(u.id)}
+                      >
+                        <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -226,11 +236,7 @@ export function UsersClient({
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="u-phone">Phone</Label>
-                <Input
-                  id="u-phone"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                />
+                <Input id="u-phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <Label htmlFor="u-desig">Designation</Label>
@@ -258,11 +264,7 @@ export function UsersClient({
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={busy}>
@@ -270,6 +272,40 @@ export function UsersClient({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!deleteId}
+        onOpenChange={(value) => {
+          if (!value && !busy) setDeleteId(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>Delete User</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            This revokes{" "}
+            <span className="font-medium text-foreground">
+              {deleteTarget?.fullName ?? "this user"}
+            </span>
+            &apos;s sign-in access and deactivates the account. Financial, deal and audit history is
+            retained. This cannot be undone from the UI.
+          </p>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setDeleteId(null)}
+            >
+              Cancel
+            </Button>
+            <Button type="button" variant="destructive" disabled={busy} onClick={handleDelete}>
+              {busy ? "Deleting..." : "Delete"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

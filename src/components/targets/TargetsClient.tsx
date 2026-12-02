@@ -1,0 +1,173 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { toast } from "sonner";
+import { Trash2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
+import { MoneyInput } from "@/components/shared/MoneyInput";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
+import { fmtPKR, achievementPercent } from "@/lib/format";
+import { deleteTargetAction, upsertTargetAction } from "@/actions/targets.actions";
+
+export interface TargetRowData {
+  userId: string;
+  fullName: string;
+  roleLabel: "Team Lead" | "DO";
+  targetId: string | null;
+  targetAmount: string;
+  achieved: string;
+}
+
+function pctClass(pct: number): string {
+  if (pct >= 100) return "text-emerald-600";
+  if (pct >= 50) return "text-foreground";
+  return "text-destructive";
+}
+
+function TargetRow({ row, periodMonth }: { row: TargetRowData; periodMonth: string }) {
+  const router = useRouter();
+  const [amount, setAmount] = useState(row.targetAmount);
+  const [saving, setSaving] = useState(false);
+
+  const numericAmount = Number(amount);
+  const pct = achievementPercent(row.achieved, numericAmount);
+
+  const save = async () => {
+    if (!Number.isFinite(numericAmount) || numericAmount < 0) {
+      toast.error("Enter a valid target amount.");
+      return;
+    }
+    setSaving(true);
+    const res = await upsertTargetAction({
+      userId: row.userId,
+      periodMonth,
+      targetAmount: numericAmount,
+    });
+    setSaving(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Target saved.");
+    router.refresh();
+  };
+
+  const remove = async () => {
+    if (!row.targetId) return;
+    const res = await deleteTargetAction(row.targetId);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Target removed.");
+    router.refresh();
+  };
+
+  return (
+    <tr className="border-t hover:bg-muted/30">
+      <td className="px-4 py-2.5 font-medium">{row.fullName}</td>
+      <td className="px-4 py-2.5 text-muted-foreground">{row.roleLabel}</td>
+      <td className="px-4 py-2.5 text-right">
+        <div className="w-40 ml-auto">
+          <MoneyInput
+            value={amount}
+            showInWords={false}
+            onChange={(e) => setAmount(e.target.value)}
+            aria-label={`Target for ${row.fullName}`}
+          />
+        </div>
+      </td>
+      <td className="px-4 py-2.5 text-right tabular-nums">{fmtPKR(Number(row.achieved))}</td>
+      <td
+        className={`px-4 py-2.5 text-right tabular-nums ${pctClass(pct)}`}
+        title={Number(amount) > 0 ? `${pct}% of target` : "No target set"}
+      >
+        {Number(amount) > 0 ? `${pct}%` : "—"}
+      </td>
+      <td className="px-4 py-2.5">
+        <div className="flex items-center gap-1">
+          <Button size="sm" disabled={saving} onClick={save}>
+            Save
+          </Button>
+          {row.targetId && (
+            <Button
+              size="icon"
+              variant="ghost"
+              className="h-7 w-7 text-rose-600"
+              aria-label={`Remove target for ${row.fullName}`}
+              onClick={remove}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+export function TargetsClient({
+  rows,
+  months,
+  selectedMonth,
+}: {
+  rows: TargetRowData[];
+  months: SearchableOption[];
+  selectedMonth: string;
+}) {
+  const router = useRouter();
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <CardContent className="p-4 flex flex-wrap items-center gap-3">
+          <span className="text-sm text-muted-foreground">Select month:</span>
+          <div className="w-[220px]">
+            <SearchableSelect
+              options={months}
+              value={selectedMonth}
+              onValueChange={(value) => router.push(`/targets?month=${encodeURIComponent(value)}`)}
+              placeholder="Select month"
+              searchPlaceholder="Search month..."
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+              <tr>
+                <th className="text-left px-4 py-2.5">User</th>
+                <th className="text-left px-4 py-2.5">Role</th>
+                <th className="text-right px-4 py-2.5">Target (PKR)</th>
+                <th className="text-right px-4 py-2.5">Achieved this month</th>
+                <th className="text-right px-4 py-2.5">Achievement %</th>
+                <th className="text-left px-4 py-2.5">Save</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => (
+                <TargetRow
+                  key={`${selectedMonth}-${row.userId}`}
+                  row={row}
+                  periodMonth={selectedMonth}
+                />
+              ))}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={6} className="text-center py-12 text-muted-foreground">
+                    No Team Leads or DOs found.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
