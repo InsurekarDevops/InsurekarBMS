@@ -261,3 +261,41 @@ export const dealInstallments = pgTable(
     ),
   ],
 );
+
+export const dealStageHistory = pgTable(
+  "deal_stage_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dealId: uuid("deal_id")
+      .notNull()
+      .references(() => deals.id, { onDelete: "cascade" }),
+    fromStageId: uuid("from_stage_id"),
+    toStageId: uuid("to_stage_id").notNull(),
+    changedBy: uuid("changed_by"),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("idx_deal_stage_history_deal").on(table.dealId)],
+);
+
+export const dealDocuments = pgTable(
+  "deal_documents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dealId: uuid("deal_id")
+      .notNull()
+      .references(() => deals.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id"),
+    fileName: text("file_name").notNull(),
+    storagePath: text("storage_path").notNull(),
+    docType: text("doc_type").notNull(),
+    uploadedBy: uuid("uploaded_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: uuid("deleted_by"),
+    storageProvider: text("storage_provider"),
+    r2Bucket: text("r2_bucket"),
+    r2Key: text("r2_key"),
+  },
+  (table) => [index("idx_deal_documents_deal").on(table.dealId)],
+);

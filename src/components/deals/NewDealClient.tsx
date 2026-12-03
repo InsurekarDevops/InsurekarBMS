@@ -13,6 +13,7 @@ import {
   type SearchableOption,
 } from "@/components/shared/SearchableSelect";
 import { createDealAction } from "@/actions/deals.actions";
+import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { fmtPKR } from "@/lib/format";
 import { toast } from "sonner";
 import { ArrowLeft, Save } from "lucide-react";
@@ -79,6 +80,7 @@ export function NewDealClient({
   >("fixed");
   const [b2bCommission, setB2bCommission] = useState("0");
   const [notes, setNotes] = useState("");
+  const [receiptFiles, setReceiptFiles] = useState<File[]>([]);
 
   const lockedCommissionRate = useMemo(() => {
     if (!companyId || !typeId) return null;
@@ -200,15 +202,34 @@ export function NewDealClient({
       b2bCommission: b2bCommission || "0",
       notes: notes || null,
     });
-    setBusy(false);
-
     if (res.error) {
+      setBusy(false);
       toast.error(res.error);
       return;
     }
 
+    const createdDealId = res.data?.dealId;
+    if (createdDealId && receiptFiles.length > 0) {
+      let failed = 0;
+      for (const file of receiptFiles) {
+        const up = await uploadDocumentToR2({
+          file,
+          folder: "deals",
+          entityId: createdDealId,
+          docType: "Payment Receipt",
+        });
+        if (up.error) failed++;
+      }
+      if (failed > 0) {
+        toast.warning(
+          `Deal created, but ${failed} receipt upload(s) failed. You can retry on the deal page.`,
+        );
+      }
+    }
+
+    setBusy(false);
     toast.success(`Deal ${res.data?.dealNumber ?? ""} created successfully.`);
-    router.push("/deals");
+    router.push(createdDealId ? `/deals/${createdDealId}` : "/deals");
   };
 
   return (
@@ -581,7 +602,15 @@ export function NewDealClient({
                   multiple
                   accept="image/*,.pdf"
                   className="cursor-pointer"
+                  onChange={(e) =>
+                    setReceiptFiles(Array.from(e.target.files ?? []))
+                  }
                 />
+                {receiptFiles.length > 0 && (
+                  <p className="text-xs text-foreground">
+                    Selected: {receiptFiles.map((f) => f.name).join(", ")}
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   Attach receipts / deposit slips / transfer screenshots.
                 </p>

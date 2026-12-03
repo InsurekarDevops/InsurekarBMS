@@ -1,6 +1,8 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { FileSearch } from "lucide-react";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
 import { requireSession } from "@/lib/rbac";
 import { getUnderwritingRequestById } from "@/actions/underwriting.actions";
 import { UnderwritingDetailClient } from "@/components/operations/UnderwritingDetailClient";
@@ -25,6 +27,18 @@ export default async function UnderwritingDetailPage({ params }: PageProps) {
   }
 
   const request = result.data;
+  const documents = await db.execute<{
+    id: string;
+    name: string;
+    doc_type: string | null;
+    file_path: string;
+    created_at: string;
+  }>(sql`
+    SELECT id, name, doc_type, file_path, created_at
+    FROM public.underwriting_documents
+    WHERE request_id = ${id}
+    ORDER BY created_at DESC
+  `);
 
   return (
     <div className="space-y-6">
@@ -42,7 +56,16 @@ export default async function UnderwritingDetailPage({ params }: PageProps) {
         </div>
       </div>
 
-      <UnderwritingDetailClient request={request} />
+      <UnderwritingDetailClient
+        request={request}
+        documents={documents.map((d) => ({
+          id: d.id,
+          name: d.name,
+          docType: d.doc_type ?? "Document",
+          filePath: d.file_path,
+          createdAt: String(d.created_at),
+        }))}
+      />
     </div>
   );
 }

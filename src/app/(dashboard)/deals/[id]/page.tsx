@@ -1,14 +1,20 @@
-import { notFound, redirect } from "next/navigation";
-import { and, asc, eq, inArray, or } from "drizzle-orm";
+import { notFound } from "next/navigation";
+import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import {
   clients,
+  dealDocuments,
   dealInstallments,
+  dealStageHistory,
   dealStages,
   deals,
   insuranceCompanies,
   insuranceTypes,
+  leadSources,
   profiles,
+  tasks,
+  teams,
+  tickets,
 } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import { DealDetailClient } from "@/components/deals/DealDetailClient";
@@ -24,88 +30,233 @@ export default async function DealDetailPage({
   const scope = await getServerVisibilityScope();
 
   const scopeWhere = scope.all
-    ? eq(deals.id, id)
+    ? and(eq(deals.id, id), isNull(deals.deletedAt))
     : scope.role === "team_lead"
       ? scope.ledTeamIds.length > 0
         ? and(
             eq(deals.id, id),
+            isNull(deals.deletedAt),
             or(
               inArray(deals.teamId, scope.ledTeamIds),
               eq(deals.teamLeadId, scope.profileId),
               eq(deals.assignedDoId, scope.profileId),
             ),
           )
-        : and(eq(deals.id, id), eq(deals.assignedDoId, scope.profileId))
-      : and(eq(deals.id, id), eq(deals.assignedDoId, scope.profileId));
+        : and(
+            eq(deals.id, id),
+            isNull(deals.deletedAt),
+            or(
+              eq(deals.teamLeadId, scope.profileId),
+              eq(deals.assignedDoId, scope.profileId),
+            ),
+          )
+      : and(
+          eq(deals.id, id),
+          isNull(deals.deletedAt),
+          eq(deals.assignedDoId, scope.profileId),
+        );
 
   const deal = await db.query.deals.findFirst({ where: scopeWhere });
   if (!deal) {
     notFound();
   }
 
-  const [stages, instRows, clientRow, companyRow, typeRow, doRow, tlRow] =
-    await Promise.all([
-      db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
-      db
-        .select()
-        .from(dealInstallments)
-        .where(eq(dealInstallments.dealId, deal.id))
-        .orderBy(asc(dealInstallments.installmentNumber)),
-      deal.clientId
-        ? db.query.clients.findFirst({ where: eq(clients.id, deal.clientId) })
-        : Promise.resolve(null),
-      deal.insuranceCompanyId
-        ? db.query.insuranceCompanies.findFirst({
-            where: eq(insuranceCompanies.id, deal.insuranceCompanyId),
-          })
-        : Promise.resolve(null),
-      deal.insuranceTypeId
-        ? db.query.insuranceTypes.findFirst({
-            where: eq(insuranceTypes.id, deal.insuranceTypeId),
-          })
-        : Promise.resolve(null),
-      deal.assignedDoId
-        ? db.query.profiles.findFirst({
-            where: eq(profiles.id, deal.assignedDoId),
-          })
-        : Promise.resolve(null),
-      deal.teamLeadId
-        ? db.query.profiles.findFirst({
-            where: eq(profiles.id, deal.teamLeadId),
-          })
-        : Promise.resolve(null),
-    ]);
+  const canSeeHistory = scope.role === "admin" || scope.role === "management";
+
+  const [
+    stages,
+    companies,
+    types,
+    sources,
+    teamRows,
+    profileRows,
+    instRows,
+    clientRow,
+    historyRows,
+    taskRows,
+    ticketRows,
+    documentRows,
+  ] = await Promise.all([
+    db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
+    db
+      .select()
+      .from(insuranceCompanies)
+      .where(eq(insuranceCompanies.active, true))
+      .orderBy(asc(insuranceCompanies.name)),
+    db
+      .select()
+      .from(insuranceTypes)
+      .where(eq(insuranceTypes.active, true))
+      .orderBy(asc(insuranceTypes.name)),
+    db
+      .select()
+      .from(leadSources)
+      .where(eq(leadSources.active, true))
+      .orderBy(asc(leadSources.name)),
+    db.select().from(teams).orderBy(asc(teams.name)),
+    db
+      .select({
+        id: profiles.id,
+        fullName: profiles.fullName,
+        email: profiles.email,
+      })
+      .from(profiles)
+      .orderBy(asc(profiles.fullName)),
+    db
+      .select()
+      .from(dealInstallments)
+      .where(eq(dealInstallments.dealId, deal.id))
+      .orderBy(asc(dealInstallments.installmentNumber)),
+    deal.clientId
+      ? db.query.clients.findFirst({ where: eq(clients.id, deal.clientId) })
+      : Promise.resolve(null),
+    canSeeHistory
+      ? db
+          .select()
+          .from(dealStageHistory)
+          .where(eq(dealStageHistory.dealId, deal.id))
+          .orderBy(desc(dealStageHistory.createdAt))
+      : Promise.resolve([]),
+    db
+      .select()
+      .from(tasks)
+      .where(eq(tasks.dealId, deal.id))
+      .orderBy(desc(tasks.createdAt)),
+    db
+      .select()
+      .from(tickets)
+      .where(and(eq(tickets.dealId, deal.id), isNull(tickets.deletedAt)))
+      .orderBy(desc(tickets.createdAt)),
+    db
+      .select()
+      .from(dealDocuments)
+      .where(and(eq(dealDocuments.dealId, deal.id), isNull(dealDocuments.deletedAt)))
+      .orderBy(desc(dealDocuments.createdAt)),
+  ]);
+
+  const stageMap = new Map(stages.map((s) => [s.id, s.name]));
+  const companyMap = new Map(companies.map((c) => [c.id, c.name]));
+  const typeMap = new Map(types.map((t) => [t.id, t.name]));
+  const sourceMap = new Map(sources.map((s) => [s.id, s.name]));
+  const teamMap = new Map(teamRows.map((t) => [t.id, t.name]));
+  const profileMap = new Map(
+    profileRows.map((p) => [p.id, p.fullName || p.email]),
+  );
 
   return (
     <DealDetailClient
+      userRole={scope.role}
       deal={{
         id: deal.id,
         dealNumber: deal.dealNumber,
         dealType: deal.dealType,
+        coverNoteNumber: deal.coverNoteNumber,
         policyNumber: deal.policyNumber,
         clientName: clientRow?.companyName || clientRow?.fullName || "—",
-        companyName: companyRow?.name ?? "—",
-        typeName: typeRow?.name ?? "—",
+        insuranceCompanyId: deal.insuranceCompanyId,
+        companyName: deal.insuranceCompanyId
+          ? (companyMap.get(deal.insuranceCompanyId) ?? "—")
+          : "—",
+        insuranceTypeId: deal.insuranceTypeId,
+        typeName: deal.insuranceTypeId
+          ? (typeMap.get(deal.insuranceTypeId) ?? "—")
+          : "—",
+        sourceId: deal.sourceId,
+        sourceName: deal.sourceId ? (sourceMap.get(deal.sourceId) ?? "—") : "—",
         stageId: deal.stageId,
-        doName: doRow?.fullName || doRow?.email || "—",
-        teamLeadName: tlRow?.fullName || tlRow?.email || "—",
+        stageName: deal.stageId ? (stageMap.get(deal.stageId) ?? "—") : "—",
+        assignedDoId: deal.assignedDoId,
+        doName: deal.assignedDoId
+          ? (profileMap.get(deal.assignedDoId) ?? "—")
+          : "—",
+        teamLeadId: deal.teamLeadId,
+        teamLeadName: deal.teamLeadId
+          ? (profileMap.get(deal.teamLeadId) ?? "—")
+          : "—",
+        teamId: deal.teamId,
+        teamName: deal.teamId ? (teamMap.get(deal.teamId) ?? "—") : "—",
+        policyStartDate: deal.policyStartDate,
+        policyEndDate: deal.policyEndDate,
+        paymentSchedule: deal.paymentSchedule,
         grossPremium: deal.grossPremium,
         netPremium: deal.netPremium,
         basePercentage: deal.basePercentage,
         taggedPremium: deal.taggedPremium,
         commissionPercentage: deal.commissionPercentage,
+        marketingBudgetPercentage: deal.marketingBudgetPercentage,
+        loading: deal.loading,
+        b2bCommission: deal.b2bCommission,
+        b2bTakerName: deal.b2bTakerName,
+        commissionBeforeTax: deal.commissionBeforeTax,
+        commissionTax: deal.commissionTax,
+        commissionAfterTax: deal.commissionAfterTax,
+        marketingBeforeTax: deal.marketingBeforeTax,
+        marketingTax: deal.marketingTax,
+        marketingAfterTax: deal.marketingAfterTax,
+        totalIncome: deal.totalIncome,
+        incomePercentage: deal.incomePercentage,
         notes: deal.notes,
         createdAt: deal.createdAt.toISOString(),
       }}
-      stageOptions={stages.map((s) => ({ value: s.id, label: s.name }))}
+      lookups={{
+        stages: stages.map((s) => ({ value: s.id, label: s.name })),
+        companies: companies.map((c) => ({ value: c.id, label: c.name })),
+        types: types.map((t) => ({ value: t.id, label: t.name })),
+        sources: sources.map((s) => ({ value: s.id, label: s.name })),
+        teams: teamRows.map((t) => ({ value: t.id, label: t.name })),
+        profiles: profileRows.map((p) => ({
+          value: p.id,
+          label: p.fullName || p.email,
+        })),
+      }}
       installments={instRows.map((i) => ({
         id: i.id,
         installmentNumber: i.installmentNumber,
         label: i.label,
         dueDate: i.dueDate,
+        amount: i.amount,
         grossPremium: i.grossPremium,
+        netPremium: i.netPremium,
+        loading: i.loading,
+        commission: i.commission,
+        marketingBudget: i.marketingBudget,
+        b2bCommission: i.b2bCommission,
         paidAmount: i.paidAmount,
         paymentStatus: i.paymentStatus,
+        taggedMonth: i.taggedMonth,
+        taggedYear: i.taggedYear,
+      }))}
+      stageHistory={historyRows.map((h) => ({
+        id: h.id,
+        fromStageName: h.fromStageId ? (stageMap.get(h.fromStageId) ?? "—") : "Initial",
+        toStageName: stageMap.get(h.toStageId) ?? "—",
+        changedByName: h.changedBy ? (profileMap.get(h.changedBy) ?? "System") : "System",
+        note: h.note,
+        createdAt: h.createdAt.toISOString(),
+      }))}
+      tasks={taskRows.map((t) => ({
+        id: t.id,
+        title: t.title,
+        assignedToName: t.assignedTo ? (profileMap.get(t.assignedTo) ?? "—") : "—",
+        priority: t.priority,
+        dueDate: t.dueDate,
+        status: t.status,
+        createdAt: t.createdAt.toISOString(),
+      }))}
+      tickets={ticketRows.map((t) => ({
+        id: t.id,
+        ticketNumber: t.ticketNumber,
+        subject: t.subject,
+        priority: t.priority,
+        status: t.status,
+        createdAt: t.createdAt.toISOString(),
+      }))}
+      documents={documentRows.map((d) => ({
+        id: d.id,
+        fileName: d.fileName,
+        docType: d.docType,
+        storagePath: d.storagePath,
+        createdAt: d.createdAt.toISOString(),
       }))}
     />
   );

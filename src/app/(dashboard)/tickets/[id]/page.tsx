@@ -1,6 +1,8 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Ticket } from "lucide-react";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
 import { requireSession } from "@/lib/rbac";
 import { getTicketById } from "@/actions/tickets.actions";
 import { TicketDetailClient } from "@/components/tickets/TicketDetailClient";
@@ -25,6 +27,19 @@ export default async function TicketDetailPage({ params }: PageProps) {
   }
 
   const ticket = result.data;
+  const attachments = await db.execute<{
+    id: string;
+    message: string;
+    attachment_url: string;
+    created_at: string;
+  }>(sql`
+    SELECT id, message, attachment_url, created_at
+    FROM public.ticket_messages
+    WHERE ticket_id = ${id}
+      AND attachment_url IS NOT NULL
+      AND deleted_at IS NULL
+    ORDER BY created_at DESC
+  `);
 
   return (
     <div className="space-y-6">
@@ -40,7 +55,15 @@ export default async function TicketDetailPage({ params }: PageProps) {
         </div>
       </div>
 
-      <TicketDetailClient ticket={ticket} />
+      <TicketDetailClient
+        ticket={ticket}
+        attachments={attachments.map((a) => ({
+          id: a.id,
+          message: a.message,
+          attachmentUrl: a.attachment_url,
+          createdAt: String(a.created_at),
+        }))}
+      />
     </div>
   );
 }

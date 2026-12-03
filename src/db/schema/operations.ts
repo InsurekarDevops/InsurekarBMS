@@ -92,6 +92,9 @@ export const underwritingRequests = pgTable("underwriting_requests", {
   paymentReceived: boolean("payment_received").notNull().default(false),
   policyNumber: text("policy_number"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  deletedBy: uuid("deleted_by"),
+  deleteReason: text("delete_reason"),
 });
 
 export const dispatchRecords = pgTable("dispatch_records", {

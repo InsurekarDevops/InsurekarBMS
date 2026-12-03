@@ -1,9 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -14,6 +17,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { updateUnderwritingStatusAction } from "@/actions/underwriting.actions";
+import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
+import { uploadDocumentToR2 } from "@/lib/r2-client";
 
 interface UnderwritingDetailClientProps {
   request: {
@@ -29,13 +34,49 @@ interface UnderwritingDetailClientProps {
       companyName: string | null;
     } | null;
   };
+  documents?: Array<{
+    id: string;
+    name: string;
+    docType: string;
+    filePath: string;
+    createdAt: string;
+  }>;
 }
 
 export function UnderwritingDetailClient({
   request,
+  documents = [],
 }: UnderwritingDetailClientProps) {
+  const router = useRouter();
   const [status, setStatus] = useState(request.status);
   const [isPending, startTransition] = useTransition();
+  const [uploading, setUploading] = useState(false);
+  const [docType, setDocType] = useState("Supporting Document");
+  const [previewDoc, setPreviewDoc] = useState<{
+    name: string;
+    docType: string;
+    filePath: string;
+  } | null>(null);
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    const res = await uploadDocumentToR2({
+      file,
+      folder: "underwriting",
+      entityId: request.id,
+      docType,
+    });
+    setUploading(false);
+    e.target.value = "";
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Underwriting document uploaded to R2.");
+    router.refresh();
+  };
 
   const handleStatusChange = (newStatus: string) => {
     startTransition(async () => {
@@ -180,6 +221,72 @@ export function UnderwritingDetailClient({
             </div>
           </CardContent>
         </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardTitle className="text-base">Documents</CardTitle>
+            <div className="flex items-center gap-2">
+              <Input
+                value={docType}
+                onChange={(e) => setDocType(e.target.value)}
+                placeholder="Document type"
+                className="h-8 w-40 text-xs"
+              />
+              <Label
+                htmlFor="uw-doc-upload"
+                className="inline-flex h-8 cursor-pointer items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent"
+              >
+                {uploading ? "Uploading..." : "+ Upload Document"}
+              </Label>
+              <Input
+                id="uw-doc-upload"
+                type="file"
+                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx"
+                className="hidden"
+                disabled={uploading}
+                onChange={handleFileUpload}
+              />
+            </div>
+          </CardHeader>
+          <CardContent>
+            {documents.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No underwriting documents uploaded yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-border">
+                {documents.map((doc) => (
+                  <div
+                    key={doc.id}
+                    className="flex items-center justify-between py-2 text-sm"
+                  >
+                    <div>
+                      <div className="font-medium">{doc.name}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {doc.docType} ·{" "}
+                        {format(new Date(doc.createdAt), "dd MMM yyyy")}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setPreviewDoc({
+                          name: doc.name,
+                          docType: doc.docType,
+                          filePath: doc.filePath,
+                        })
+                      }
+                    >
+                      View
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
 
       {/* Sidebar: Status Updates */}
@@ -235,6 +342,19 @@ export function UnderwritingDetailClient({
           </CardContent>
         </Card>
       </div>
+
+      {previewDoc && (
+        <DocumentPreviewDialog
+          open={Boolean(previewDoc)}
+          onOpenChange={(v) => {
+            if (!v) setPreviewDoc(null);
+          }}
+          fileName={previewDoc.name}
+          docType={previewDoc.docType}
+          previewUrl={`/api/r2/download?key=${encodeURIComponent(previewDoc.filePath)}&name=${encodeURIComponent(previewDoc.name)}`}
+          downloadUrl={`/api/r2/download?key=${encodeURIComponent(previewDoc.filePath)}&name=${encodeURIComponent(previewDoc.name)}&download=1`}
+        />
+      )}
     </div>
   );
 }

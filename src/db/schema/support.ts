@@ -45,6 +45,9 @@ export const tickets = pgTable("tickets", {
   createdBy: uuid("created_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  deletedBy: uuid("deleted_by"),
+  deleteReason: text("delete_reason"),
 });
 
 export const userPermissions = pgTable("user_permissions", {

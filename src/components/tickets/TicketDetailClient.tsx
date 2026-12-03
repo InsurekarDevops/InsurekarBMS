@@ -1,10 +1,14 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -13,6 +17,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { updateTicketStatusAction } from "@/actions/tickets.actions";
+import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
+import { uploadDocumentToR2 } from "@/lib/r2-client";
 
 interface TicketDetailClientProps {
   ticket: {
@@ -25,11 +31,46 @@ interface TicketDetailClientProps {
     status: string;
     createdAt: Date;
   };
+  attachments?: Array<{
+    id: string;
+    message: string;
+    attachmentUrl: string;
+    createdAt: string;
+  }>;
 }
 
-export function TicketDetailClient({ ticket }: TicketDetailClientProps) {
+export function TicketDetailClient({
+  ticket,
+  attachments = [],
+}: TicketDetailClientProps) {
+  const router = useRouter();
   const [status, setStatus] = useState(ticket.status);
   const [isPending, startTransition] = useTransition();
+  const [uploading, setUploading] = useState(false);
+  const [previewAtt, setPreviewAtt] = useState<{
+    fileName: string;
+    attachmentUrl: string;
+  } | null>(null);
+
+  const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    const res = await uploadDocumentToR2({
+      file,
+      folder: "tickets",
+      entityId: ticket.id,
+      docType: "Ticket Attachment",
+    });
+    setUploading(false);
+    e.target.value = "";
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Attachment uploaded to R2.");
+    router.refresh();
+  };
 
   const handleStatusChange = (newStatus: string) => {
     startTransition(async () => {
@@ -178,16 +219,78 @@ export function TicketDetailClient({ ticket }: TicketDetailClientProps) {
         </Card>
 
         <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Conversation</CardTitle>
+          <CardHeader className="flex flex-row items-center justify-between gap-2">
+            <CardTitle className="text-base">Attachments</CardTitle>
+            <div>
+              <Label
+                htmlFor="ticket-file-upload"
+                className="inline-flex h-8 cursor-pointer items-center rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent"
+              >
+                {uploading ? "Uploading..." : "+ Attach File"}
+              </Label>
+              <Input
+                id="ticket-file-upload"
+                type="file"
+                accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
+                className="hidden"
+                disabled={uploading}
+                onChange={handleAttachFile}
+              />
+            </div>
           </CardHeader>
-          <CardContent>
-            <p className="text-sm text-muted-foreground">
-              Conversation thread would appear here in full implementation.
-            </p>
+          <CardContent className="space-y-2">
+            {attachments.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No attachments uploaded yet.
+              </p>
+            ) : (
+              attachments.map((att) => {
+                const fileName =
+                  att.attachmentUrl.split("/").pop() ?? "attachment";
+                return (
+                  <div
+                    key={att.id}
+                    className="flex items-center justify-between gap-2 text-sm border-b border-border pb-2 last:border-0 last:pb-0"
+                  >
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{att.message}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {format(new Date(att.createdAt), "dd MMM yyyy HH:mm")}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() =>
+                        setPreviewAtt({
+                          fileName,
+                          attachmentUrl: att.attachmentUrl,
+                        })
+                      }
+                    >
+                      View
+                    </Button>
+                  </div>
+                );
+              })
+            )}
           </CardContent>
         </Card>
       </div>
+
+      {previewAtt && (
+        <DocumentPreviewDialog
+          open={Boolean(previewAtt)}
+          onOpenChange={(v) => {
+            if (!v) setPreviewAtt(null);
+          }}
+          fileName={previewAtt.fileName}
+          docType="Ticket Attachment"
+          previewUrl={`/api/r2/download?key=${encodeURIComponent(previewAtt.attachmentUrl)}&name=${encodeURIComponent(previewAtt.fileName)}`}
+          downloadUrl={`/api/r2/download?key=${encodeURIComponent(previewAtt.attachmentUrl)}&name=${encodeURIComponent(previewAtt.fileName)}&download=1`}
+        />
+      )}
     </div>
   );
 }

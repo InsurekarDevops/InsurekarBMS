@@ -22,12 +22,15 @@ export const travelTransfers = pgTable(
     transferRef: text("transfer_ref"),
     amount: numeric("amount", { precision: 15, scale: 2 }).notNull(),
     remarks: text("remarks"),
-    createdBy: uuid("created_by")
-      .notNull()
-      .references(() => profiles.id, { onDelete: "set null" }),
+    createdBy: uuid("created_by").references(() => profiles.id, {
+      onDelete: "set null",
+    }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: uuid("deleted_by"),
+    deleteReason: text("delete_reason"),
   },
   (table) => [
     index("idx_travel_transfers_deal").on(table.dealId),

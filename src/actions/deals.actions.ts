@@ -1,12 +1,24 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull, or } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { db } from "@/db";
-import { appSettings, deals, profiles, dealInstallments } from "@/db/schema";
-import { assertAdmin, getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import {
+  appSettings,
+  deals,
+  profiles,
+  dealInstallments,
+  dealStageHistory,
+} from "@/db/schema";
+import {
+  assertAdmin,
+  assertManagementOrAdmin,
+  getServerVisibilityScope,
+  requireSession,
+  type ServerVisibilityScope,
+} from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import {
   generatePaymentSchedule,
@@ -299,22 +311,48 @@ export async function createDealAction(
   });
 }
 
+function buildDealScopeWhere(scope: ServerVisibilityScope, dealId: string) {
+  if (scope.all) return and(eq(deals.id, dealId), isNull(deals.deletedAt));
+  if (scope.role === "team_lead") {
+    if (scope.ledTeamIds.length > 0) {
+      return and(
+        eq(deals.id, dealId),
+        isNull(deals.deletedAt),
+        or(
+          inArray(deals.teamId, scope.ledTeamIds),
+          eq(deals.teamLeadId, scope.profileId),
+          eq(deals.assignedDoId, scope.profileId),
+        ),
+      );
+    }
+    return and(
+      eq(deals.id, dealId),
+      isNull(deals.deletedAt),
+      or(
+        eq(deals.teamLeadId, scope.profileId),
+        eq(deals.assignedDoId, scope.profileId),
+      ),
+    );
+  }
+  return and(
+    eq(deals.id, dealId),
+    isNull(deals.deletedAt),
+    eq(deals.assignedDoId, scope.profileId),
+  );
+}
+
 export async function updateDealStageAction(
   input: z.infer<typeof UpdateDealStageSchema>,
 ) {
   return safeActionHandler(async () => {
     const scope = await getServerVisibilityScope();
     const parsed = UpdateDealStageSchema.parse(input);
+    const whereClause = buildDealScopeWhere(scope, parsed.dealId);
 
-    const whereClause =
-      scope.all
-        ? eq(deals.id, parsed.dealId)
-        : scope.role === "team_lead" && scope.teamId
-          ? and(eq(deals.id, parsed.dealId), eq(deals.teamId, scope.teamId))
-          : and(
-              eq(deals.id, parsed.dealId),
-              eq(deals.assignedDoId, scope.profileId),
-            );
+    const existing = await db.query.deals.findFirst({ where: whereClause });
+    if (!existing) {
+      throw new Error("Forbidden: Deal not found or access denied.");
+    }
 
     const [updated] = await db
       .update(deals)
@@ -322,13 +360,235 @@ export async function updateDealStageAction(
       .where(whereClause)
       .returning();
 
-    if (!updated) {
-      throw new Error("Forbidden: Deal not found or access denied.");
+    if (existing.stageId !== parsed.stageId) {
+      await db.insert(dealStageHistory).values({
+        dealId: parsed.dealId,
+        fromStageId: existing.stageId,
+        toStageId: parsed.stageId,
+        changedBy: scope.profileId,
+      });
+    }
+
+    revalidatePath(`/deals/${parsed.dealId}`);
+    revalidatePath("/deals");
+    revalidatePath("/dashboard");
+    revalidatePath("/pipeline");
+    return updated;
+  });
+}
+
+const SoftDeleteDealSchema = z.object({
+  dealId: z.string().uuid("Validation: Invalid deal ID"),
+  reason: z.string().trim().max(500).optional(),
+});
+
+export async function softDeleteDealAction(
+  input: z.infer<typeof SoftDeleteDealSchema>,
+) {
+  return safeActionHandler(async () => {
+    const session = await assertManagementOrAdmin();
+    const { dealId, reason } = SoftDeleteDealSchema.parse(input);
+
+    const [deleted] = await db
+      .update(deals)
+      .set({
+        deletedAt: new Date(),
+        deletedBy: session.profileId,
+        deleteReason: reason || "Deleted from deal detail view",
+        updatedAt: new Date(),
+      })
+      .where(and(eq(deals.id, dealId), isNull(deals.deletedAt)))
+      .returning({ id: deals.id });
+
+    if (!deleted) {
+      throw new Error("Not found: Deal not found or already deleted.");
     }
 
     revalidatePath("/deals");
     revalidatePath("/dashboard");
+    revalidatePath("/pipeline");
+    return { deleted: true };
+  });
+}
+
+const UpdateDealDetailsSchema = z.object({
+  dealId: z.string().uuid("Validation: Invalid deal ID"),
+  dealType: z.enum(["fresh", "renewal"]),
+  coverNoteNumber: z.string().trim().max(100).optional().nullable(),
+  policyNumber: z.string().trim().max(100).optional().nullable(),
+  insuranceCompanyId: z.string().uuid().optional().nullable(),
+  insuranceTypeId: z.string().uuid().optional().nullable(),
+  sourceId: z.string().uuid().optional().nullable(),
+  assignedDoId: z.string().uuid().optional().nullable(),
+  teamLeadId: z.string().uuid().optional().nullable(),
+  teamId: z.string().uuid().optional().nullable(),
+  policyStartDate: z.string().optional().nullable(),
+  policyEndDate: z.string().optional().nullable(),
+  grossPremium: MoneyStringSchema,
+  netPremium: MoneyStringSchema,
+  commissionPercentage: MoneyStringSchema,
+  marketingBudgetPercentage: MoneyStringSchema.default("0"),
+  loading: MoneyStringSchema.default("0"),
+  b2bCommission: MoneyStringSchema.default("0"),
+  b2bTakerName: z.string().trim().max(200).optional().nullable(),
+  notes: z.string().trim().max(2000).optional().nullable(),
+});
+
+export async function updateDealDetailsAction(
+  input: z.infer<typeof UpdateDealDetailsSchema>,
+) {
+  return safeActionHandler(async () => {
+    const scope = await getServerVisibilityScope();
+    const parsed = UpdateDealDetailsSchema.parse(input);
+    const whereClause = buildDealScopeWhere(scope, parsed.dealId);
+
+    const existing = await db.query.deals.findFirst({ where: whereClause });
+    if (!existing) {
+      throw new Error("Forbidden: Deal not found or access denied.");
+    }
+
+    const gross = new Decimal(parsed.grossPremium);
+    const net = new Decimal(parsed.netPremium);
+    const commPct = new Decimal(parsed.commissionPercentage);
+    const mktPct = new Decimal(parsed.marketingBudgetPercentage);
+    const loading = new Decimal(parsed.loading);
+    const b2bComm = new Decimal(parsed.b2bCommission);
+    const basePct = new Decimal(existing.basePercentage ?? "13");
+
+    const commissionBeforeTax = net.mul(commPct).div(100);
+    const commissionTax = commissionBeforeTax.mul("0.17");
+    const commissionAfterTax = commissionBeforeTax.sub(commissionTax);
+    const marketingBeforeTax = net.mul(mktPct).div(100);
+    const marketingTax = marketingBeforeTax.mul("0.09");
+    const marketingAfterTax = marketingBeforeTax.sub(marketingTax);
+    const totalIncome = commissionAfterTax.add(marketingAfterTax);
+    const incomePercentage = net.gt(0) ? totalIncome.div(net).mul(100) : new Decimal(0);
+    const taggedPremium = net.mul(basePct).div(100);
+
+    const [updated] = await db
+      .update(deals)
+      .set({
+        dealType: parsed.dealType,
+        coverNoteNumber: parsed.coverNoteNumber || null,
+        policyNumber: parsed.policyNumber || null,
+        insuranceCompanyId: parsed.insuranceCompanyId || null,
+        insuranceTypeId: parsed.insuranceTypeId || null,
+        sourceId: parsed.sourceId || null,
+        assignedDoId: parsed.assignedDoId || null,
+        teamLeadId: parsed.teamLeadId || null,
+        teamId: parsed.teamId || null,
+        policyStartDate: parsed.policyStartDate || null,
+        policyEndDate: parsed.policyEndDate || null,
+        grossPremium: gross.toFixed(2),
+        netPremium: net.toFixed(2),
+        basePremium: net.toFixed(2),
+        commissionPercentage: commPct.toFixed(4),
+        marketingBudgetPercentage: mktPct.toFixed(4),
+        loading: loading.toFixed(2),
+        b2bCommission: b2bComm.toFixed(2),
+        b2bTakerName: parsed.b2bTakerName || null,
+        commissionBeforeTax: commissionBeforeTax.toFixed(2),
+        commissionTax: commissionTax.toFixed(2),
+        commissionAfterTax: commissionAfterTax.toFixed(2),
+        marketingBeforeTax: marketingBeforeTax.toFixed(2),
+        marketingTax: marketingTax.toFixed(2),
+        marketingAfterTax: marketingAfterTax.toFixed(2),
+        totalIncome: totalIncome.toFixed(2),
+        incomePercentage: incomePercentage.toFixed(4),
+        taggedPremium: taggedPremium.toFixed(2),
+        notes: parsed.notes || null,
+        updatedAt: new Date(),
+      })
+      .where(whereClause)
+      .returning();
+
+    revalidatePath(`/deals/${parsed.dealId}`);
+    revalidatePath("/deals");
+    revalidatePath("/dashboard");
     return updated;
+  });
+}
+
+const SaveInstalmentRowSchema = z.object({
+  id: z.string().uuid().optional(),
+  label: z.string().trim().max(100).optional().nullable(),
+  dueDate: z.string().optional().nullable(),
+  amount: MoneyStringSchema,
+  paymentStatus: z.enum(["pending", "paid", "partial", "overdue", "due"]).default("due"),
+  taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
+  taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
+});
+
+const SaveDealInstallmentsSchema = z.object({
+  dealId: z.string().uuid("Validation: Invalid deal ID"),
+  installments: z.array(SaveInstalmentRowSchema).max(60),
+});
+
+export async function saveDealInstallmentsAction(
+  input: z.infer<typeof SaveDealInstallmentsSchema>,
+) {
+  return safeActionHandler(async () => {
+    const scope = await getServerVisibilityScope();
+    const parsed = SaveDealInstallmentsSchema.parse(input);
+    const whereClause = buildDealScopeWhere(scope, parsed.dealId);
+
+    const existingDeal = await db.query.deals.findFirst({ where: whereClause });
+    if (!existingDeal) {
+      throw new Error("Forbidden: Deal not found or access denied.");
+    }
+
+    const existingRows = await db
+      .select()
+      .from(dealInstallments)
+      .where(eq(dealInstallments.dealId, parsed.dealId));
+    const existingById = new Map(existingRows.map((r) => [r.id, r]));
+
+    await db.transaction(async (tx) => {
+      await tx
+        .delete(dealInstallments)
+        .where(eq(dealInstallments.dealId, parsed.dealId));
+
+      if (parsed.installments.length === 0) return;
+
+      await tx.insert(dealInstallments).values(
+        parsed.installments.map((row, idx) => {
+          const prev = row.id ? existingById.get(row.id) : undefined;
+          const amt = new Decimal(row.amount).toFixed(2);
+          const isPaid = row.paymentStatus === "paid";
+          const normalizedStatus = row.paymentStatus === "due" ? "pending" : row.paymentStatus;
+          return {
+            dealId: parsed.dealId,
+            installmentNumber: idx + 1,
+            label: row.label || `Instalment ${idx + 1}`,
+            amount: amt,
+            grossPremium: amt,
+            netPremium: prev?.netPremium && new Decimal(prev.netPremium).gt(0) ? prev.netPremium : amt,
+            loading: prev?.loading ?? "0",
+            commission: prev?.commission ?? "0",
+            commissionPercentage: prev?.commissionPercentage ?? existingDeal.commissionPercentage,
+            marketingBudget: prev?.marketingBudget ?? "0",
+            marketingPercentage: prev?.marketingPercentage ?? existingDeal.marketingBudgetPercentage,
+            b2bCommission: prev?.b2bCommission ?? "0",
+            b2bCommissionType: prev?.b2bCommissionType ?? "fixed",
+            b2bCommissionPercentage: prev?.b2bCommissionPercentage ?? "0",
+            b2bTakerName: prev?.b2bTakerName ?? existingDeal.b2bTakerName,
+            paidAmount: isPaid ? amt : "0",
+            paymentStatus: normalizedStatus,
+            collectionStatus: isPaid ? "paid" : "due",
+            dueDate: row.dueDate || null,
+            paidDate: isPaid ? prev?.paidDate ?? new Date().toISOString().slice(0, 10) : null,
+            taggedMonth: row.taggedMonth ?? prev?.taggedMonth ?? null,
+            taggedYear: row.taggedYear ?? prev?.taggedYear ?? null,
+            createdBy: scope.profileId,
+          };
+        }),
+      );
+    });
+
+    revalidatePath(`/deals/${parsed.dealId}`);
+    revalidatePath("/deals");
+    revalidatePath("/accounts/installments");
+    return { saved: true, count: parsed.installments.length };
   });
 }
 
