@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS travel_transfers (
   transfer_ref TEXT,
   amount NUMERIC(15,2) NOT NULL,
   remarks TEXT,
-  created_by UUID NOT NULL REFERENCES profiles(id) ON DELETE SET NULL,
+  created_by UUID REFERENCES profiles(id) ON DELETE SET NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

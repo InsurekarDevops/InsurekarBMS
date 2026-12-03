@@ -12,7 +12,7 @@ ALTER TABLE deals ADD CONSTRAINT chk_b2b_transfer_status
 
 ALTER TABLE deals DROP CONSTRAINT IF EXISTS chk_posting_status;
 ALTER TABLE deals ADD CONSTRAINT chk_posting_status 
-  CHECK (posting_status IN ('pending', 'posted', 'failed'));
+  CHECK (posting_status IN ('not_required', 'pending', 'matched', 'posted', 'failed'));
 
 -- Indexes for performance
 CREATE INDEX IF NOT EXISTS idx_deals_payment_destination ON deals(payment_destination);

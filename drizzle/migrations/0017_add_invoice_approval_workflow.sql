@@ -3,13 +3,9 @@
 -- Author: Insurekar BMS Migration
 -- Date: 2025-01-13
 
--- Add status column with check constraint
+-- Add status column (uses existing invoice_status ENUM)
 ALTER TABLE invoices 
 ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft';
-
-ALTER TABLE invoices 
-ADD CONSTRAINT IF NOT EXISTS chk_invoice_status 
-CHECK (status IN ('draft', 'pending_approval', 'approved', 'rejected', 'sent'));
 
 -- Add approval tracking fields
 ALTER TABLE invoices 

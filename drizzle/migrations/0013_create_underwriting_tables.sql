@@ -13,14 +13,7 @@ ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS notes TEXT;
 ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS created_by UUID;
 ALTER TABLE underwriting_requests ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
 
--- Check constraints for insurance_class and status
-ALTER TABLE underwriting_requests DROP CONSTRAINT IF EXISTS chk_underwriting_insurance_class;
-ALTER TABLE underwriting_requests ADD CONSTRAINT chk_underwriting_insurance_class
-  CHECK (insurance_class IN ('motor', 'health', 'travel', 'property', 'marine', 'life', 'other'));
-
-ALTER TABLE underwriting_requests DROP CONSTRAINT IF EXISTS chk_underwriting_status;
-ALTER TABLE underwriting_requests ADD CONSTRAINT chk_underwriting_status
-  CHECK (status IN ('draft', 'pending', 'submitted', 'under_review', 'approved', 'rejected', 'converted'));
+-- Enum-backed columns (uw_class, uw_status) already enforce valid values on underwriting_requests
 
 -- Indexes for performance (add if missing)
 CREATE INDEX IF NOT EXISTS idx_underwriting_request_no ON underwriting_requests(request_no);
@@ -28,7 +21,7 @@ CREATE INDEX IF NOT EXISTS idx_underwriting_agent_status ON underwriting_request
 CREATE INDEX IF NOT EXISTS idx_underwriting_client ON underwriting_requests(client_id);
 CREATE INDEX IF NOT EXISTS idx_underwriting_insurance_class ON underwriting_requests(insurance_class);
 CREATE INDEX IF NOT EXISTS idx_underwriting_active_requests ON underwriting_requests(status) 
-  WHERE status IN ('pending', 'submitted', 'under_review');
+  WHERE status IN ('submitted', 'underwriting_review', 'quotation_requested', 'payment_pending');
 
 -- Requirement templates (pre-configured checklists per insurance class)
 CREATE TABLE IF NOT EXISTS underwriting_requirement_templates (
@@ -42,9 +35,7 @@ CREATE TABLE IF NOT EXISTS underwriting_requirement_templates (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-ALTER TABLE underwriting_requirement_templates DROP CONSTRAINT IF EXISTS chk_template_insurance_class;
-ALTER TABLE underwriting_requirement_templates ADD CONSTRAINT chk_template_insurance_class
-  CHECK (insurance_class IN ('motor', 'health', 'travel', 'property', 'marine', 'life', 'other'));
+-- Enum-backed column (uw_class) already enforces valid values on underwriting_requirement_templates
 
 -- Document uploads linked to underwriting requests
 CREATE TABLE IF NOT EXISTS underwriting_documents (
@@ -53,16 +44,8 @@ CREATE TABLE IF NOT EXISTS underwriting_documents (
   requirement_label TEXT NOT NULL,
   file_url TEXT NOT NULL,
   uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  uploaded_by UUID NOT NULL REFERENCES profiles(id) ON DELETE SET NULL
+  uploaded_by UUID REFERENCES profiles(id) ON DELETE SET NULL
 );
-
--- Indexes for performance (add if missing)
-CREATE INDEX IF NOT EXISTS idx_underwriting_request_no ON underwriting_requests(request_no);
-CREATE INDEX IF NOT EXISTS idx_underwriting_agent_status ON underwriting_requests(agent_id, status);
-CREATE INDEX IF NOT EXISTS idx_underwriting_client ON underwriting_requests(client_id);
-CREATE INDEX IF NOT EXISTS idx_underwriting_insurance_class ON underwriting_requests(insurance_class);
-CREATE INDEX IF NOT EXISTS idx_underwriting_active_requests ON underwriting_requests(status) 
-  WHERE status IN ('pending', 'submitted', 'under_review');
 
 -- Comments
 COMMENT ON TABLE underwriting_requests IS 'Pre-deal underwriting request workflow tracking';
@@ -78,4 +61,3 @@ COMMENT ON COLUMN underwriting_requirement_templates.label IS 'Document requirem
 COMMENT ON COLUMN underwriting_requirement_templates.mandatory IS 'Whether document is required for submission';
 
 COMMENT ON TABLE underwriting_documents IS 'Document uploads linked to underwriting requests';
-COMMENT ON COLUMN underwriting_documents.requirement_label IS 'Which checklist item this document fulfills';
