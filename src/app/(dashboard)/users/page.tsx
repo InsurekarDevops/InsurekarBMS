@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { clerkClient } from "@clerk/nextjs/server";
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, isNull, ne, or } from "drizzle-orm";
 import { db } from "@/db";
 import { profiles, teams, userRoles } from "@/db/schema";
 import { assertAdmin } from "@/lib/rbac";
@@ -30,6 +30,12 @@ export default async function UsersPage() {
       })
       .from(profiles)
       .leftJoin(userRoles, eq(profiles.id, userRoles.userId))
+      .where(
+        or(
+          isNull(profiles.employmentStatus),
+          ne(profiles.employmentStatus, "terminated"),
+        ),
+      )
       .orderBy(asc(profiles.fullName)),
     db
       .select({ id: teams.id, name: teams.name })

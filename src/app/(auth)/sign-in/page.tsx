@@ -47,9 +47,10 @@ function PasswordInput(props: React.ComponentProps<typeof Input>) {
 export default function SignInPage() {
   const { isLoaded, signIn, setActive } = useSignIn();
   const router = useRouter();
-  const [mode, setMode] = useState<"signin" | "forgot" | "reset">("signin");
+  const [mode, setMode] = useState<"signin" | "verify" | "forgot" | "reset">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [verifyCode, setVerifyCode] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
@@ -75,6 +76,23 @@ export default function SignInPage() {
         await setActive({ session: result.createdSessionId });
         markActivityNow();
         router.push("/dashboard");
+      } else if (
+        result.status === "needs_second_factor" ||
+        (result.status as string) === "needs_client_trust"
+      ) {
+        const hasEmailCode = result.supportedSecondFactors?.some(
+          (f) => f.strategy === "email_code",
+        );
+        if (hasEmailCode) {
+          await signIn.prepareSecondFactor({ strategy: "email_code" });
+          setVerifyCode("");
+          setMode("verify");
+          toast.info("New device detected. Enter the verification code sent to your email.");
+        } else {
+          toast.error(
+            "Additional verification required. Please contact administrator.",
+          );
+        }
       } else {
         toast.error(
           "Additional verification required. Please contact administrator.",
@@ -88,6 +106,31 @@ export default function SignInPage() {
         return;
       }
       toast.error(getClerkErrorMessage(err, "Invalid email or password."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifySecondFactor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isLoaded) return;
+    setBusy(true);
+    try {
+      const result = await signIn.attemptSecondFactor({
+        strategy: "email_code",
+        code: verifyCode.trim(),
+      });
+      if (result.status === "complete") {
+        await setActive({ session: result.createdSessionId });
+        markActivityNow();
+        router.push("/dashboard");
+      } else {
+        toast.error(
+          "Additional verification required. Please contact administrator.",
+        );
+      }
+    } catch (err: unknown) {
+      toast.error(getClerkErrorMessage(err, "Invalid verification code."));
     } finally {
       setBusy(false);
     }
@@ -232,6 +275,58 @@ export default function SignInPage() {
                 </div>
                 <Button type="submit" className="w-full" disabled={busy}>
                   {busy ? "Signing in..." : "Sign in"}
+                </Button>
+              </form>
+            </>
+          ) : mode === "verify" ? (
+            <>
+              <button
+                type="button"
+                onClick={() => setMode("signin")}
+                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-4"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> Back to sign in
+              </button>
+              <h1 className="text-2xl font-semibold tracking-tight">
+                Verify your sign-in
+              </h1>
+              <p className="text-sm text-muted-foreground mt-1">
+                Enter the 6-digit verification code sent to{" "}
+                <span className="font-medium text-foreground">{email}</span>.
+              </p>
+              <form onSubmit={handleVerifySecondFactor} className="mt-6 space-y-4">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="verify-code">Verification code</Label>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!isLoaded) return;
+                        try {
+                          await signIn.prepareSecondFactor({ strategy: "email_code" });
+                          toast.success("Verification code resent.");
+                        } catch (err: unknown) {
+                          toast.error(getClerkErrorMessage(err, "Could not resend code."));
+                        }
+                      }}
+                      className="text-xs text-primary hover:underline"
+                    >
+                      Resend code
+                    </button>
+                  </div>
+                  <Input
+                    id="verify-code"
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    placeholder="6-digit code"
+                    value={verifyCode}
+                    onChange={(e) => setVerifyCode(e.target.value)}
+                    autoComplete="one-time-code"
+                  />
+                </div>
+                <Button type="submit" className="w-full" disabled={busy}>
+                  {busy ? "Verifying..." : "Verify & Sign in"}
                 </Button>
               </form>
             </>

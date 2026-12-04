@@ -94,10 +94,19 @@ export async function POST(req: Request) {
       });
     }
   } else if (type === "user.deleted") {
-    await db
-      .update(profiles)
-      .set({ isLocked: true, updatedAt: new Date() })
-      .where(eq(profiles.clerkUserId, data.id));
+    try {
+      await db.delete(profiles).where(eq(profiles.clerkUserId, data.id));
+    } catch {
+      await db
+        .update(profiles)
+        .set({
+          clerkUserId: null,
+          isLocked: true,
+          employmentStatus: "terminated",
+          updatedAt: new Date(),
+        })
+        .where(eq(profiles.clerkUserId, data.id));
+    }
   }
 
   return new Response("Webhook processed", { status: 200 });

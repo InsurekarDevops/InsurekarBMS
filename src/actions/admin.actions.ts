@@ -10,6 +10,18 @@ import { assertAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import { assertUserDeletable } from "@/lib/services/user-lifecycle.service";
 
+function toClerkValidationError(err: unknown, fallback: string): Error {
+  const clerkErr = err as {
+    clerkError?: boolean;
+    errors?: Array<{ longMessage?: string; message?: string }>;
+  };
+  const msg = clerkErr?.errors?.[0]?.longMessage || clerkErr?.errors?.[0]?.message;
+  if (clerkErr?.clerkError && msg) {
+    return new Error(`Validation: ${msg}`);
+  }
+  return err instanceof Error ? err : new Error(fallback);
+}
+
 const CreateTeamSchema = z.object({
   name: z.string().trim().min(1, "Validation: Team name is required"),
   location: z.string().trim().optional().nullable(),
@@ -78,19 +90,23 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
     });
     let clerkUserId = existing.data[0]?.id ?? null;
 
-    if (!clerkUserId) {
-      const [firstName, ...rest] = parsed.fullName.split(" ");
-      const createdClerk = await clerk.users.createUser({
-        emailAddress: [parsed.email],
-        firstName: firstName || undefined,
-        lastName: rest.join(" ") || undefined,
-        password: parsed.password,
-      });
-      clerkUserId = createdClerk.id;
-    } else {
-      await clerk.users.updateUser(clerkUserId, {
-        password: parsed.password,
-      });
+    try {
+      if (!clerkUserId) {
+        const [firstName, ...rest] = parsed.fullName.split(" ");
+        const createdClerk = await clerk.users.createUser({
+          emailAddress: [parsed.email],
+          firstName: firstName || undefined,
+          lastName: rest.join(" ") || undefined,
+          password: parsed.password,
+        });
+        clerkUserId = createdClerk.id;
+      } else {
+        await clerk.users.updateUser(clerkUserId, {
+          password: parsed.password,
+        });
+      }
+    } catch (err) {
+      throw toClerkValidationError(err, "Validation: Unable to set user password.");
     }
 
     const newId = crypto.randomUUID();
@@ -172,38 +188,39 @@ export async function resetUserPasswordAction(
     const clerk = await clerkClient();
     let clerkUserId = target.clerkUserId;
 
-    if (!clerkUserId) {
-      const existing = await clerk.users.getUserList({
-        emailAddress: [target.email],
-      });
-      clerkUserId = existing.data[0]?.id ?? null;
+    try {
       if (!clerkUserId) {
-        const [firstName, ...rest] = (target.fullName || target.email).split(" ");
-        const createdClerk = await clerk.users.createUser({
+        const existing = await clerk.users.getUserList({
           emailAddress: [target.email],
-          firstName: firstName || undefined,
-          lastName: rest.join(" ") || undefined,
-          password: parsed.newPassword,
         });
-        clerkUserId = createdClerk.id;
+        clerkUserId = existing.data[0]?.id ?? null;
+        if (!clerkUserId) {
+          const [firstName, ...rest] = (target.fullName || target.email).split(" ");
+          const createdClerk = await clerk.users.createUser({
+            emailAddress: [target.email],
+            firstName: firstName || undefined,
+            lastName: rest.join(" ") || undefined,
+            password: parsed.newPassword,
+          });
+          clerkUserId = createdClerk.id;
+        } else {
+          await clerk.users.updateUser(clerkUserId, {
+            password: parsed.newPassword,
+          });
+        }
       } else {
         await clerk.users.updateUser(clerkUserId, {
           password: parsed.newPassword,
         });
       }
-      await db
-        .update(profiles)
-        .set({ clerkUserId, mustResetPassword: false, updatedAt: new Date() })
-        .where(eq(profiles.id, target.id));
-    } else {
-      await clerk.users.updateUser(clerkUserId, {
-        password: parsed.newPassword,
-      });
-      await db
-        .update(profiles)
-        .set({ mustResetPassword: false, updatedAt: new Date() })
-        .where(eq(profiles.id, target.id));
+    } catch (err) {
+      throw toClerkValidationError(err, "Validation: Password rejected by authentication policy.");
     }
+
+    await db
+      .update(profiles)
+      .set({ clerkUserId, mustResetPassword: false, updatedAt: new Date() })
+      .where(eq(profiles.id, target.id));
 
     revalidatePath("/users");
     return { reset: true };
@@ -253,14 +270,21 @@ export async function deleteUserAction(userId: string) {
       }
     }
 
-    await db
-      .update(profiles)
-      .set({
-        isLocked: true,
-        employmentStatus: "terminated",
-        updatedAt: new Date(),
-      })
-      .where(eq(profiles.id, targetId));
+    try {
+      await db.delete(profiles).where(eq(profiles.id, targetId));
+    } catch {
+      // Historical deals/clients reference this profile via ON DELETE RESTRICT;
+      // soft-disable and unlink Clerk identity so it disappears from active Users.
+      await db
+        .update(profiles)
+        .set({
+          clerkUserId: null,
+          isLocked: true,
+          employmentStatus: "terminated",
+          updatedAt: new Date(),
+        })
+        .where(eq(profiles.id, targetId));
+    }
 
     revalidatePath("/users");
     revalidatePath("/teams");

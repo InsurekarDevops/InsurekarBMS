@@ -69,9 +69,21 @@ export async function changeMyPasswordAction(
     const session = await requireSession();
     const parsed = ChangePasswordSchema.parse(input);
 
-    await (await clerkClient()).users.updateUser(session.clerkUserId, {
-      password: parsed.newPassword,
-    });
+    try {
+      await (await clerkClient()).users.updateUser(session.clerkUserId, {
+        password: parsed.newPassword,
+      });
+    } catch (err) {
+      const clerkErr = err as {
+        clerkError?: boolean;
+        errors?: Array<{ longMessage?: string; message?: string }>;
+      };
+      const msg = clerkErr?.errors?.[0]?.longMessage || clerkErr?.errors?.[0]?.message;
+      if (clerkErr?.clerkError && msg) {
+        throw new Error(`Validation: ${msg}`);
+      }
+      throw err;
+    }
 
     await db
       .update(profiles)
