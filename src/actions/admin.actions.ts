@@ -57,6 +57,10 @@ export async function deleteTeamAction(teamId: string) {
 const CreateUserSchema = z.object({
   fullName: z.string().trim().min(1, "Validation: Full name is required"),
   email: z.string().trim().email("Validation: Valid email is required"),
+  password: z
+    .string()
+    .min(8, "Validation: Password must be at least 8 characters")
+    .max(128),
   phone: z.string().trim().optional().nullable(),
   designation: z.string().trim().optional().nullable(),
   role: z.enum(["admin", "management", "team_lead", "do"]).default("do"),
@@ -80,9 +84,13 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
         emailAddress: [parsed.email],
         firstName: firstName || undefined,
         lastName: rest.join(" ") || undefined,
-        skipPasswordRequirement: true,
+        password: parsed.password,
       });
       clerkUserId = createdClerk.id;
+    } else {
+      await clerk.users.updateUser(clerkUserId, {
+        password: parsed.password,
+      });
     }
 
     const newId = crypto.randomUUID();
@@ -136,6 +144,69 @@ export async function updateUserAction(input: {
     revalidatePath("/users");
     revalidatePath("/teams");
     return { updated: true };
+  });
+}
+
+const ResetUserPasswordSchema = z.object({
+  userId: z.string().uuid("Validation: Invalid user ID"),
+  newPassword: z
+    .string()
+    .min(8, "Validation: Password must be at least 8 characters")
+    .max(128),
+});
+
+export async function resetUserPasswordAction(
+  input: z.infer<typeof ResetUserPasswordSchema>,
+) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = ResetUserPasswordSchema.parse(input);
+
+    const target = await db.query.profiles.findFirst({
+      where: eq(profiles.id, parsed.userId),
+    });
+    if (!target) {
+      throw new Error("Validation: User not found.");
+    }
+
+    const clerk = await clerkClient();
+    let clerkUserId = target.clerkUserId;
+
+    if (!clerkUserId) {
+      const existing = await clerk.users.getUserList({
+        emailAddress: [target.email],
+      });
+      clerkUserId = existing.data[0]?.id ?? null;
+      if (!clerkUserId) {
+        const [firstName, ...rest] = (target.fullName || target.email).split(" ");
+        const createdClerk = await clerk.users.createUser({
+          emailAddress: [target.email],
+          firstName: firstName || undefined,
+          lastName: rest.join(" ") || undefined,
+          password: parsed.newPassword,
+        });
+        clerkUserId = createdClerk.id;
+      } else {
+        await clerk.users.updateUser(clerkUserId, {
+          password: parsed.newPassword,
+        });
+      }
+      await db
+        .update(profiles)
+        .set({ clerkUserId, mustResetPassword: false, updatedAt: new Date() })
+        .where(eq(profiles.id, target.id));
+    } else {
+      await clerk.users.updateUser(clerkUserId, {
+        password: parsed.newPassword,
+      });
+      await db
+        .update(profiles)
+        .set({ mustResetPassword: false, updatedAt: new Date() })
+        .where(eq(profiles.id, target.id));
+    }
+
+    revalidatePath("/users");
+    return { reset: true };
   });
 }
 

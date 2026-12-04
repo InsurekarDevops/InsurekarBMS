@@ -3,14 +3,21 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Lock, Plus, Trash2, Unlock } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Lock, Plus, Trash2, Unlock } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
-import { createUserAction, deleteUserAction, updateUserAction } from "@/actions/admin.actions";
+import {
+  createUserAction,
+  deleteUserAction,
+  resetUserPasswordAction,
+  updateUserAction,
+} from "@/actions/admin.actions";
+import { fmtDate } from "@/lib/format";
 
 export interface UserRowItem {
   id: string;
@@ -21,6 +28,7 @@ export interface UserRowItem {
   teamId: string | null;
   role: "admin" | "management" | "team_lead" | "do";
   isLocked: boolean;
+  lastLoginAt: string | null;
 }
 
 const ROLE_OPTIONS: SearchableOption[] = [
@@ -43,11 +51,16 @@ export function UsersClient({
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showCreatePass, setShowCreatePass] = useState(false);
   const [phone, setPhone] = useState("");
   const [designation, setDesignation] = useState("");
   const [role, setRole] = useState<"admin" | "management" | "team_lead" | "do">("do");
   const [teamId, setTeamId] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [resetUser, setResetUser] = useState<UserRowItem | null>(null);
+  const [resetPass, setResetPass] = useState("");
+  const [showResetPass, setShowResetPass] = useState(false);
 
   const deleteTarget = users.find((u) => u.id === deleteId) ?? null;
 
@@ -68,10 +81,15 @@ export function UsersClient({
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !email.trim() || busy) return;
+    if (password.length < 8) {
+      toast.error("Password must be at least 8 characters.");
+      return;
+    }
     setBusy(true);
     const res = await createUserAction({
       fullName: fullName.trim(),
       email: email.trim(),
+      password,
       phone: phone.trim() || null,
       designation: designation.trim() || null,
       role,
@@ -85,11 +103,35 @@ export function UsersClient({
     toast.success("User created.");
     setFullName("");
     setEmail("");
+    setPassword("");
     setPhone("");
     setDesignation("");
     setRole("do");
     setTeamId("");
     setOpen(false);
+    router.refresh();
+  };
+
+  const handleResetPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetUser || busy) return;
+    if (resetPass.length < 8) {
+      toast.error("Password must be at least 8 characters.");
+      return;
+    }
+    setBusy(true);
+    const res = await resetUserPasswordAction({
+      userId: resetUser.id,
+      newPassword: resetPass,
+    });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(`Password updated for ${resetUser.fullName}.`);
+    setResetUser(null);
+    setResetPass("");
     router.refresh();
   };
 
@@ -120,13 +162,21 @@ export function UsersClient({
                 <th className="text-left px-4 py-3">Designation</th>
                 <th className="text-left px-4 py-3">Team</th>
                 <th className="text-left px-4 py-3">Role</th>
+                <th className="text-left px-4 py-3">Last Login</th>
                 <th className="text-right px-4 py-3">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {users.map((u) => (
                 <tr key={u.id} className="hover:bg-muted/30">
-                  <td className="px-4 py-3 font-medium whitespace-nowrap">{u.fullName}</td>
+                  <td className="px-4 py-3 font-medium whitespace-nowrap">
+                    <span>{u.fullName}</span>
+                    {u.isLocked && (
+                      <Badge variant="destructive" className="ml-2 text-[10px] px-1.5 py-0">
+                        LOCKED
+                      </Badge>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-muted-foreground">{u.email}</td>
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                     {u.phone || "—"}
@@ -166,8 +216,30 @@ export function UsersClient({
                       }}
                     />
                   </td>
+                  <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                    {u.lastLoginAt ? (
+                      fmtDate(u.lastLoginAt)
+                    ) : (
+                      <Badge variant="outline" className="text-[11px] font-normal text-muted-foreground">
+                        Never
+                      </Badge>
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Reset password"
+                        aria-label={`Reset password for ${u.fullName}`}
+                        onClick={() => {
+                          setResetUser(u);
+                          setResetPass("");
+                          setShowResetPass(false);
+                        }}
+                      >
+                        <KeyRound className="h-4 w-4 text-muted-foreground" />
+                      </Button>
                       <Button
                         size="icon"
                         variant="ghost"
@@ -212,6 +284,9 @@ export function UsersClient({
         <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
             <DialogTitle>Create New User</DialogTitle>
+            <DialogDescription>
+              Add an agent, team lead, manager or admin. They can sign in with the password you set.
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-4">
             <div className="space-y-1.5">
@@ -235,10 +310,33 @@ export function UsersClient({
                 />
               </div>
               <div className="space-y-1.5">
+                <Label htmlFor="u-pass">Password *</Label>
+                <div className="relative">
+                  <Input
+                    id="u-pass"
+                    type={showCreatePass ? "text" : "password"}
+                    minLength={8}
+                    placeholder="Min 8 characters"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCreatePass((v) => !v)}
+                    aria-label={showCreatePass ? "Hide password" : "Show password"}
+                    className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                  >
+                    {showCreatePass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
                 <Label htmlFor="u-phone">Phone</Label>
                 <Input id="u-phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
               </div>
-              <div className="space-y-1.5 sm:col-span-2">
+              <div className="space-y-1.5">
                 <Label htmlFor="u-desig">Designation</Label>
                 <Input
                   id="u-desig"
@@ -306,6 +404,64 @@ export function UsersClient({
               {busy ? "Deleting..." : "Delete"}
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!resetUser}
+        onOpenChange={(value) => {
+          if (!value && !busy) setResetUser(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>Reset Password</DialogTitle>
+            <DialogDescription>
+              Set a new password for{" "}
+              <span className="font-medium text-foreground">
+                {resetUser?.fullName ?? "this user"}
+              </span>{" "}
+              ({resetUser?.email}).
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleResetPassword} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="reset-user-pass">New Password *</Label>
+              <div className="relative">
+                <Input
+                  id="reset-user-pass"
+                  type={showResetPass ? "text" : "password"}
+                  minLength={8}
+                  placeholder="Min 8 characters"
+                  value={resetPass}
+                  onChange={(e) => setResetPass(e.target.value)}
+                  required
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowResetPass((v) => !v)}
+                  aria-label={showResetPass ? "Hide password" : "Show password"}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+                >
+                  {showResetPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setResetUser(null)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Updating..." : "Update Password"}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
     </div>

@@ -21,9 +21,10 @@ export const pgClient =
   globalForDb.pgClient ??
   postgres(connectionString ?? "postgresql://localhost:5432/postgres", {
     prepare: false,
-    max: 5,
-    idle_timeout: 30,
-    connect_timeout: 20,
+    fetch_types: false,
+    max: 15,
+    idle_timeout: 20,
+    connect_timeout: 8,
   });
 
 if (process.env.NODE_ENV !== "production") {

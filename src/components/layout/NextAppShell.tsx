@@ -273,7 +273,6 @@ const groups: NavGroup[] = [
   {
     label: "Settings",
     icon: Settings2,
-    roles: ["admin"],
     items: [{ to: "/settings", label: "Settings", icon: Settings2 }],
   },
 ];
