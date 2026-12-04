@@ -68,7 +68,7 @@ export function TicketDetailClient({
       toast.error(res.error);
       return;
     }
-    toast.success("Attachment uploaded to R2.");
+    toast.success("Attachment uploaded.");
     router.refresh();
   };
 
@@ -287,8 +287,8 @@ export function TicketDetailClient({
           }}
           fileName={previewAtt.fileName}
           docType="Ticket Attachment"
-          previewUrl={`/api/r2/download?key=${encodeURIComponent(previewAtt.attachmentUrl)}&name=${encodeURIComponent(previewAtt.fileName)}`}
-          downloadUrl={`/api/r2/download?key=${encodeURIComponent(previewAtt.attachmentUrl)}&name=${encodeURIComponent(previewAtt.fileName)}&download=1`}
+          previewUrl={`/api/documents/file?key=${encodeURIComponent(previewAtt.attachmentUrl)}&name=${encodeURIComponent(previewAtt.fileName)}`}
+          downloadUrl={`/api/documents/file?key=${encodeURIComponent(previewAtt.attachmentUrl)}&name=${encodeURIComponent(previewAtt.fileName)}&download=1`}
         />
       )}
     </div>

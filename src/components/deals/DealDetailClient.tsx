@@ -1073,7 +1073,7 @@ export function DealDetailClient({
                 documents.forEach((doc, idx) => {
                   setTimeout(() => {
                     const a = document.createElement("a");
-                    a.href = `/api/r2/download?dealDocumentId=${doc.id}&download=1`;
+                    a.href = `/api/documents/file?dealDocumentId=${doc.id}&download=1`;
                     a.download = doc.fileName;
                     a.rel = "noopener";
                     document.body.appendChild(a);
@@ -1232,8 +1232,8 @@ export function DealDetailClient({
           }}
           fileName={previewDoc.fileName}
           docType={previewDoc.docType}
-          previewUrl={`/api/r2/download?dealDocumentId=${previewDoc.id}`}
-          downloadUrl={`/api/r2/download?dealDocumentId=${previewDoc.id}&download=1`}
+          previewUrl={`/api/documents/file?dealDocumentId=${previewDoc.id}`}
+          downloadUrl={`/api/documents/file?dealDocumentId=${previewDoc.id}&download=1`}
         />
       )}
     </div>
@@ -1718,7 +1718,7 @@ function UploadDealDocumentDialog({
     }
     setBusy(false);
     if (uploadedCount > 0) {
-      toast.success(`Uploaded ${uploadedCount} document(s) to R2.`);
+      toast.success(`Uploaded ${uploadedCount} document(s).`);
       setFiles([]);
       onOpenChange(false);
       onUploaded();
@@ -1731,7 +1731,7 @@ function UploadDealDocumentDialog({
         <DialogHeader>
           <DialogTitle>Add Document or Receipt</DialogTitle>
           <DialogDescription>
-            Files are stored privately in Cloudflare R2 and linked to this deal.
+            Files are stored privately and linked to this deal.
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleUpload} className="space-y-4">
@@ -1776,7 +1776,7 @@ function UploadDealDocumentDialog({
               Cancel
             </Button>
             <Button type="submit" disabled={busy || files.length === 0}>
-              {busy ? "Uploading..." : "Upload to R2"}
+              {busy ? "Uploading..." : "Upload Document"}
             </Button>
           </DialogFooter>
         </form>

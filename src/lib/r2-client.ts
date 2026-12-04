@@ -31,7 +31,7 @@ export async function uploadDocumentToR2(params: {
   formData.append("entityId", params.entityId);
   formData.append("docType", params.docType);
 
-  const res = await fetch("/api/r2/upload", {
+  const res = await fetch("/api/documents/upload", {
     method: "POST",
     body: formData,
   });

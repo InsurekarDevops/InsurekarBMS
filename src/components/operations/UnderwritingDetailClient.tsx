@@ -74,7 +74,7 @@ export function UnderwritingDetailClient({
       toast.error(res.error);
       return;
     }
-    toast.success("Underwriting document uploaded to R2.");
+    toast.success("Underwriting document uploaded.");
     router.refresh();
   };
 
@@ -351,8 +351,8 @@ export function UnderwritingDetailClient({
           }}
           fileName={previewDoc.name}
           docType={previewDoc.docType}
-          previewUrl={`/api/r2/download?key=${encodeURIComponent(previewDoc.filePath)}&name=${encodeURIComponent(previewDoc.name)}`}
-          downloadUrl={`/api/r2/download?key=${encodeURIComponent(previewDoc.filePath)}&name=${encodeURIComponent(previewDoc.name)}&download=1`}
+          previewUrl={`/api/documents/file?key=${encodeURIComponent(previewDoc.filePath)}&name=${encodeURIComponent(previewDoc.name)}`}
+          downloadUrl={`/api/documents/file?key=${encodeURIComponent(previewDoc.filePath)}&name=${encodeURIComponent(previewDoc.name)}&download=1`}
         />
       )}
     </div>

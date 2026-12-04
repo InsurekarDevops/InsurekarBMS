@@ -230,14 +230,23 @@ export async function POST(req: Request) {
       docType,
     });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : "Failed to upload document to R2.";
-    const status = message.startsWith("Unauthorized")
+    const raw = err instanceof Error ? err.message : "";
+    const isSafe =
+      raw.startsWith("Unauthorized") ||
+      raw.startsWith("Forbidden") ||
+      raw.startsWith("Not found") ||
+      raw.startsWith("Validation:");
+    const status = raw.startsWith("Unauthorized")
       ? 401
-      : message.startsWith("Forbidden")
+      : raw.startsWith("Forbidden")
         ? 403
-        : 500;
-    console.error("[R2 Upload Error]", err);
+        : raw.startsWith("Not found")
+          ? 404
+          : raw.startsWith("Validation:")
+            ? 400
+            : 500;
+    const message = isSafe ? raw : "Failed to upload document.";
+    console.error("[Document Upload Error]", err);
     return NextResponse.json({ error: message }, { status });
   }
 }

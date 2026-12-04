@@ -4,6 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useClerk } from "@clerk/nextjs";
 import {
+  SessionTimeout,
+  broadcastManualLogout,
+} from "@/components/SessionTimeout";
+import {
   LayoutDashboard,
   Briefcase,
   Users,
@@ -376,7 +380,10 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => signOut({ redirectUrl: "/sign-in" })}
+            onClick={() => {
+              broadcastManualLogout();
+              void signOut({ redirectUrl: "/sign-in" });
+            }}
             className="w-full justify-start text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent/60"
           >
             <LogOut className="w-4 h-4 mr-2" /> Sign out
@@ -387,6 +394,7 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
       <div className="flex-1 min-w-0 flex flex-col">
         <main className="flex-1 min-w-0">{children}</main>
       </div>
+      <SessionTimeout />
     </div>
   );
 }

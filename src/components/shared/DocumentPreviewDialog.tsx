@@ -5,12 +5,14 @@ import {
   Download,
   ExternalLink,
   FileText,
+  Loader2,
   RotateCw,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PdfCanvasViewer } from "@/components/shared/PdfCanvasViewer";
 import {
   Dialog,
   DialogContent,
@@ -28,14 +30,56 @@ export interface DocumentPreviewDialogProps {
   downloadUrl: string;
 }
 
-const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif"]);
-const FRAME_EXTS = new Set(["pdf", "txt", "csv"]);
+interface SpreadsheetSheet {
+  name: string;
+  rows: string[][];
+  totalRows: number;
+  truncated: boolean;
+}
 
-function detectKind(fileName: string): "image" | "frame" | "other" {
+type ServerPreviewPayload =
+  | { kind: "html"; html: string; fileName: string }
+  | { kind: "spreadsheet"; sheets: SpreadsheetSheet[]; fileName: string }
+  | { kind: "text"; text: string; note?: string; fileName: string }
+  | { kind: "unsupported"; message: string; fileName: string };
+
+const IMAGE_EXTS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "webp",
+  "gif",
+  "bmp",
+  "avif",
+  "svg",
+]);
+const SERVER_EXTS = new Set([
+  "docx",
+  "doc",
+  "xlsx",
+  "xls",
+  "ods",
+  "csv",
+  "txt",
+  "md",
+  "json",
+  "xml",
+  "log",
+]);
+
+function detectKind(fileName: string): "image" | "pdf" | "server" | "other" {
   const ext = fileName.trim().toLowerCase().split(".").pop() ?? "";
   if (IMAGE_EXTS.has(ext)) return "image";
-  if (FRAME_EXTS.has(ext)) return "frame";
+  if (ext === "pdf") return "pdf";
+  if (SERVER_EXTS.has(ext)) return "server";
   return "other";
+}
+
+function toPreviewApiUrl(previewUrl: string): string {
+  if (previewUrl.includes("/api/documents/file")) {
+    return previewUrl.replace("/api/documents/file", "/api/documents/preview");
+  }
+  return previewUrl.replace("/api/r2/download", "/api/documents/preview");
 }
 
 export function DocumentPreviewDialog({
@@ -48,13 +92,68 @@ export function DocumentPreviewDialog({
 }: DocumentPreviewDialogProps) {
   const [zoom, setZoom] = useState(100);
   const [rotation, setRotation] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [serverPreview, setServerPreview] =
+    useState<ServerPreviewPayload | null>(null);
+  const [activeSheet, setActiveSheet] = useState(0);
+
+  const kind = useMemo(() => detectKind(fileName), [fileName]);
 
   useEffect(() => {
     setZoom(100);
     setRotation(0);
-  }, [previewUrl]);
+    setActiveSheet(0);
+    setError(null);
+  }, [previewUrl, open]);
 
-  const kind = useMemo(() => detectKind(fileName), [fileName]);
+  useEffect(() => {
+    if (!open || kind !== "server" || !previewUrl) {
+      setLoading(false);
+      setError(null);
+      setServerPreview(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    setServerPreview(null);
+    setActiveSheet(0);
+
+    fetch(toPreviewApiUrl(previewUrl), { signal: controller.signal })
+      .then(async (res) => {
+        const data = (await res.json().catch(() => ({}))) as
+          | ServerPreviewPayload
+          | { error?: string };
+        if (!res.ok) {
+          throw new Error(
+            ("error" in data && data.error) || `Preview failed (${res.status})`,
+          );
+        }
+        setServerPreview(data as ServerPreviewPayload);
+      })
+      .catch((err: unknown) => {
+        if (err instanceof Error && err.name === "AbortError") return;
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load document preview.",
+        );
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [open, kind, previewUrl]);
+
+  const currentSheet =
+    serverPreview?.kind === "spreadsheet"
+      ? serverPreview.sheets[activeSheet] ?? serverPreview.sheets[0]
+      : undefined;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -75,7 +174,7 @@ export function DocumentPreviewDialog({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            {kind === "image" && (
+            {(kind === "image" || kind === "pdf") && (
               <>
                 <Button
                   type="button"
@@ -142,44 +241,176 @@ export function DocumentPreviewDialog({
                 className="object-contain rounded shadow-sm transition-transform duration-150"
               />
             </div>
-          ) : kind === "frame" ? (
-            <iframe
-              src={previewUrl}
-              title={fileName}
-              className="w-full h-full border-0 bg-white"
-            />
+          ) : kind === "pdf" ? (
+            error ? (
+              <FallbackView
+                fileName={fileName}
+                message={error}
+                downloadUrl={downloadUrl}
+                previewUrl={previewUrl}
+              />
+            ) : (
+              <PdfCanvasViewer
+                url={previewUrl}
+                fileName={fileName}
+                zoom={zoom}
+                rotation={rotation}
+                onError={setError}
+              />
+            )
+          ) : kind === "server" ? (
+            loading ? (
+              <div className="h-full flex flex-col items-center justify-center gap-3 text-muted-foreground">
+                <Loader2 className="w-6 h-6 animate-spin" />
+                <p className="text-sm">Loading document preview...</p>
+              </div>
+            ) : error ? (
+              <FallbackView
+                fileName={fileName}
+                message={error}
+                downloadUrl={downloadUrl}
+                previewUrl={previewUrl}
+              />
+            ) : serverPreview?.kind === "html" ? (
+              <iframe
+                title={fileName}
+                srcDoc={serverPreview.html}
+                sandbox=""
+                className="w-full h-full border-0 bg-white"
+              />
+            ) : serverPreview?.kind === "spreadsheet" ? (
+              <div className="h-full flex flex-col bg-white">
+                {serverPreview.sheets.length > 1 && (
+                  <div className="flex items-center gap-1.5 px-4 py-2 border-b bg-muted/40 overflow-x-auto">
+                    {serverPreview.sheets.map((s, idx) => (
+                      <Button
+                        key={s.name}
+                        type="button"
+                        size="sm"
+                        variant={idx === activeSheet ? "default" : "outline"}
+                        className="h-7 text-xs shrink-0"
+                        onClick={() => setActiveSheet(idx)}
+                      >
+                        {s.name}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {currentSheet?.truncated && (
+                  <div className="px-4 py-1.5 text-xs bg-amber-50 text-amber-800 border-b border-amber-200">
+                    Showing first {currentSheet.rows.length} of{" "}
+                    {currentSheet.totalRows} rows. Download the file for the
+                    complete sheet.
+                  </div>
+                )}
+                <div className="flex-1 overflow-auto">
+                  {currentSheet && currentSheet.rows.length > 0 ? (
+                    <table className="w-full border-collapse text-xs sm:text-sm">
+                      <tbody>
+                        {currentSheet.rows.map((row, rIdx) => (
+                          <tr
+                            key={rIdx}
+                            className={
+                              rIdx === 0
+                                ? "bg-muted/60 font-medium sticky top-0 z-10"
+                                : "hover:bg-muted/20"
+                            }
+                          >
+                            {row.map((cell, cIdx) => (
+                              <td
+                                key={cIdx}
+                                className="border border-border px-3 py-1.5 whitespace-nowrap tabular-nums"
+                              >
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  ) : (
+                    <div className="p-8 text-center text-sm text-muted-foreground">
+                      This sheet is empty.
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : serverPreview?.kind === "text" ? (
+              <div className="p-6">
+                {serverPreview.note && (
+                  <p className="mb-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-1.5">
+                    {serverPreview.note}
+                  </p>
+                )}
+                <div className="rounded-lg border bg-white p-5 shadow-xs">
+                  <pre className="text-xs sm:text-sm font-mono whitespace-pre-wrap break-words text-foreground">
+                    {serverPreview.text}
+                  </pre>
+                </div>
+              </div>
+            ) : (
+              <FallbackView
+                fileName={fileName}
+                message={
+                  serverPreview?.kind === "unsupported"
+                    ? serverPreview.message
+                    : "Inline preview is not available for this file format."
+                }
+                downloadUrl={downloadUrl}
+                previewUrl={previewUrl}
+              />
+            )
           ) : (
-            <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
-              <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center">
-                <FileText className="w-6 h-6 text-muted-foreground" />
-              </div>
-              <div className="space-y-1 max-w-md">
-                <p className="text-sm font-medium">
-                  Inline preview is not available for this file format.
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  Download the file or open it in a new browser tab to inspect{" "}
-                  <span className="font-medium text-foreground">{fileName}</span>.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button size="sm" asChild>
-                  <a href={downloadUrl} download={fileName}>
-                    <Download className="w-3.5 h-3.5 mr-1.5" />
-                    Download File
-                  </a>
-                </Button>
-                <Button variant="outline" size="sm" asChild>
-                  <a href={previewUrl} target="_blank" rel="noreferrer">
-                    <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
-                    Open in New Tab
-                  </a>
-                </Button>
-              </div>
-            </div>
+            <FallbackView
+              fileName={fileName}
+              message="Inline preview is not available for this file format."
+              downloadUrl={downloadUrl}
+              previewUrl={previewUrl}
+            />
           )}
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function FallbackView({
+  fileName,
+  message,
+  downloadUrl,
+  previewUrl,
+}: {
+  fileName: string;
+  message: string;
+  downloadUrl: string;
+  previewUrl: string;
+}) {
+  return (
+    <div className="h-full flex flex-col items-center justify-center p-8 text-center space-y-4">
+      <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center">
+        <FileText className="w-6 h-6 text-muted-foreground" />
+      </div>
+      <div className="space-y-1 max-w-md">
+        <p className="text-sm font-medium">{message}</p>
+        <p className="text-xs text-muted-foreground">
+          Download the file or open it in a new browser tab to inspect{" "}
+          <span className="font-medium text-foreground">{fileName}</span>.
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        <Button size="sm" asChild>
+          <a href={downloadUrl} download={fileName}>
+            <Download className="w-3.5 h-3.5 mr-1.5" />
+            Download File
+          </a>
+        </Button>
+        <Button variant="outline" size="sm" asChild>
+          <a href={previewUrl} target="_blank" rel="noreferrer">
+            <ExternalLink className="w-3.5 h-3.5 mr-1.5" />
+            Open in New Tab
+          </a>
+        </Button>
+      </div>
+    </div>
   );
 }

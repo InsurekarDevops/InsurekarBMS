@@ -61,7 +61,7 @@ function getR2Config() {
 
   if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
     throw new Error(
-      "Missing Cloudflare R2 configuration (R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME).",
+      "Document storage is not configured. Please contact support.",
     );
   }
 
@@ -173,6 +173,24 @@ export async function getPresignedUploadUrl(params: {
   return { url, bucket, key: params.key };
 }
 
+const INLINE_CONTENT_TYPES: Record<string, string> = {
+  ".pdf": "application/pdf",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".txt": "text/plain; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
+};
+
+/** Infers an inline browser-safe Content-Type from a file extension. */
+export function inferInlineContentType(fileName?: string): string | undefined {
+  if (!fileName) return undefined;
+  const match = fileName.trim().toLowerCase().match(/\.[a-z0-9]+$/);
+  return match ? INLINE_CONTENT_TYPES[match[0]] : undefined;
+}
+
 export async function getPresignedDownloadUrl(params: {
   key: string;
   fileName?: string;
@@ -184,11 +202,17 @@ export async function getPresignedDownloadUrl(params: {
   const disposition = safeName
     ? `${params.inline ? "inline" : "attachment"}; filename="${safeName}"`
     : undefined;
+  const responseContentType = params.inline
+    ? inferInlineContentType(safeName)
+    : undefined;
 
   const cmd = new GetObjectCommand({
     Bucket: bucket,
     Key: params.key,
     ...(disposition ? { ResponseContentDisposition: disposition } : {}),
+    ...(responseContentType
+      ? { ResponseContentType: responseContentType }
+      : {}),
   });
 
   return getSignedUrl(client, cmd, {
@@ -196,7 +220,10 @@ export async function getPresignedDownloadUrl(params: {
   });
 }
 
-export async function getObjectBufferFromR2(key: string): Promise<Buffer> {
+export async function getObjectFromR2(key: string): Promise<{
+  buffer: Buffer;
+  contentType: string | undefined;
+}> {
   const { client, bucket } = getR2Client();
   const res = await client.send(
     new GetObjectCommand({
@@ -205,10 +232,18 @@ export async function getObjectBufferFromR2(key: string): Promise<Buffer> {
     }),
   );
   if (!res.Body) {
-    throw new Error("Not found: Empty object body in R2.");
+    throw new Error("Not found: Document file is unavailable.");
   }
   const bytes = await res.Body.transformToByteArray();
-  return Buffer.from(bytes);
+  return {
+    buffer: Buffer.from(bytes),
+    contentType: res.ContentType,
+  };
+}
+
+export async function getObjectBufferFromR2(key: string): Promise<Buffer> {
+  const { buffer } = await getObjectFromR2(key);
+  return buffer;
 }
 
 export async function deleteObjectFromR2(key: string): Promise<void> {

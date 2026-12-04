@@ -63,37 +63,33 @@ export default async function DealDetailPage({
 
   const canSeeHistory = scope.role === "admin" || scope.role === "management";
 
-  const [
-    stages,
-    companies,
-    types,
-    sources,
-    teamRows,
-    profileRows,
-    instRows,
-    clientRow,
-    historyRows,
-    taskRows,
-    ticketRows,
-    documentRows,
-  ] = await Promise.all([
-    db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
+  const [stages, companies, types, sources] = await Promise.all([
     db
-      .select()
+      .select({ id: dealStages.id, name: dealStages.name })
+      .from(dealStages)
+      .orderBy(asc(dealStages.sortOrder)),
+    db
+      .select({ id: insuranceCompanies.id, name: insuranceCompanies.name })
       .from(insuranceCompanies)
       .where(eq(insuranceCompanies.active, true))
       .orderBy(asc(insuranceCompanies.name)),
     db
-      .select()
+      .select({ id: insuranceTypes.id, name: insuranceTypes.name })
       .from(insuranceTypes)
       .where(eq(insuranceTypes.active, true))
       .orderBy(asc(insuranceTypes.name)),
     db
-      .select()
+      .select({ id: leadSources.id, name: leadSources.name })
       .from(leadSources)
       .where(eq(leadSources.active, true))
       .orderBy(asc(leadSources.name)),
-    db.select().from(teams).orderBy(asc(teams.name)),
+  ]);
+
+  const [teamRows, profileRows, instRows, clientRow] = await Promise.all([
+    db
+      .select({ id: teams.id, name: teams.name })
+      .from(teams)
+      .orderBy(asc(teams.name)),
     db
       .select({
         id: profiles.id,
@@ -103,34 +99,92 @@ export default async function DealDetailPage({
       .from(profiles)
       .orderBy(asc(profiles.fullName)),
     db
-      .select()
+      .select({
+        id: dealInstallments.id,
+        installmentNumber: dealInstallments.installmentNumber,
+        label: dealInstallments.label,
+        dueDate: dealInstallments.dueDate,
+        amount: dealInstallments.amount,
+        grossPremium: dealInstallments.grossPremium,
+        netPremium: dealInstallments.netPremium,
+        loading: dealInstallments.loading,
+        commission: dealInstallments.commission,
+        marketingBudget: dealInstallments.marketingBudget,
+        b2bCommission: dealInstallments.b2bCommission,
+        paidAmount: dealInstallments.paidAmount,
+        paymentStatus: dealInstallments.paymentStatus,
+        taggedMonth: dealInstallments.taggedMonth,
+        taggedYear: dealInstallments.taggedYear,
+      })
       .from(dealInstallments)
       .where(eq(dealInstallments.dealId, deal.id))
       .orderBy(asc(dealInstallments.installmentNumber)),
     deal.clientId
-      ? db.query.clients.findFirst({ where: eq(clients.id, deal.clientId) })
+      ? db
+          .select({
+            id: clients.id,
+            companyName: clients.companyName,
+            fullName: clients.fullName,
+          })
+          .from(clients)
+          .where(eq(clients.id, deal.clientId))
+          .limit(1)
+          .then((rows) => rows[0] ?? null)
       : Promise.resolve(null),
+  ]);
+
+  const [historyRows, taskRows, ticketRows, documentRows] = await Promise.all([
     canSeeHistory
       ? db
-          .select()
+          .select({
+            id: dealStageHistory.id,
+            fromStageId: dealStageHistory.fromStageId,
+            toStageId: dealStageHistory.toStageId,
+            changedBy: dealStageHistory.changedBy,
+            note: dealStageHistory.note,
+            createdAt: dealStageHistory.createdAt,
+          })
           .from(dealStageHistory)
           .where(eq(dealStageHistory.dealId, deal.id))
           .orderBy(desc(dealStageHistory.createdAt))
       : Promise.resolve([]),
     db
-      .select()
+      .select({
+        id: tasks.id,
+        title: tasks.title,
+        assignedTo: tasks.assignedTo,
+        priority: tasks.priority,
+        dueDate: tasks.dueDate,
+        status: tasks.status,
+        createdAt: tasks.createdAt,
+      })
       .from(tasks)
       .where(eq(tasks.dealId, deal.id))
       .orderBy(desc(tasks.createdAt)),
     db
-      .select()
+      .select({
+        id: tickets.id,
+        ticketNumber: tickets.ticketNumber,
+        subject: tickets.subject,
+        priority: tickets.priority,
+        status: tickets.status,
+        createdAt: tickets.createdAt,
+      })
       .from(tickets)
       .where(and(eq(tickets.dealId, deal.id), isNull(tickets.deletedAt)))
       .orderBy(desc(tickets.createdAt)),
     db
-      .select()
+      .select({
+        id: dealDocuments.id,
+        fileName: dealDocuments.fileName,
+        docType: dealDocuments.docType,
+        storagePath: dealDocuments.storagePath,
+        createdAt: dealDocuments.createdAt,
+      })
       .from(dealDocuments)
-      .where(and(eq(dealDocuments.dealId, deal.id), isNull(dealDocuments.deletedAt)))
+      .where(
+        and(eq(dealDocuments.dealId, deal.id), isNull(dealDocuments.deletedAt)),
+      )
       .orderBy(desc(dealDocuments.createdAt)),
   ]);
 

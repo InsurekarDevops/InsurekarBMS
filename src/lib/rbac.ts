@@ -1,4 +1,5 @@
 import "server-only";
+import { cache } from "react";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
@@ -24,12 +25,29 @@ export interface ServerVisibilityScope {
   ledTeamIds: string[];
 }
 
+const SESSION_PROFILE_QUERY = {
+  columns: {
+    id: true,
+    clerkUserId: true,
+    email: true,
+    fullName: true,
+    teamId: true,
+    isLocked: true,
+  },
+  with: {
+    roles: {
+      columns: { role: true },
+    },
+  },
+} as const;
+
 /**
  * Resolves the authenticated Clerk session against PostgreSQL directly
  * (never trusting stale JWT claims alone for high-risk actions) with a
  * Just-In-Time (JIT) profile lookup/upsert to eliminate Svix webhook races.
+ * Wrapped in React `cache` so layout + page components share one DB read per request.
  */
-export async function requireSession(): Promise<AuthenticatedSession> {
+export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
   const { userId } = await auth();
   if (!userId) {
     throw new Error("Unauthorized: Authentication required");
@@ -37,7 +55,7 @@ export async function requireSession(): Promise<AuthenticatedSession> {
 
   let profile = await db.query.profiles.findFirst({
     where: eq(profiles.clerkUserId, userId),
-    with: { roles: true },
+    ...SESSION_PROFILE_QUERY,
   });
 
   // JIT fallback if Svix webhook hasn't created/linked the profile yet
@@ -50,7 +68,7 @@ export async function requireSession(): Promise<AuthenticatedSession> {
 
     const existingByEmail = await db.query.profiles.findFirst({
       where: eq(profiles.email, email),
-      with: { roles: true },
+      ...SESSION_PROFILE_QUERY,
     });
 
     if (existingByEmail) {
@@ -76,7 +94,7 @@ export async function requireSession(): Promise<AuthenticatedSession> {
       });
       profile = await db.query.profiles.findFirst({
         where: eq(profiles.id, newProfileId),
-        with: { roles: true },
+        ...SESSION_PROFILE_QUERY,
       });
     }
   }
@@ -101,7 +119,7 @@ export async function requireSession(): Promise<AuthenticatedSession> {
     email: profile.email,
     fullName: profile.fullName,
   };
-}
+});
 
 /** 1. Admin only (user CRUD, team CRUD, permissions, master data deletion) */
 export async function assertAdmin(): Promise<AuthenticatedSession> {

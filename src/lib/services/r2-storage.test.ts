@@ -4,6 +4,7 @@ vi.mock("server-only", () => ({}));
 
 import {
   buildR2ObjectKey,
+  inferInlineContentType,
   isAllowedContentType,
   isValidR2Key,
   sanitizeFileName,
@@ -41,5 +42,19 @@ describe("r2-storage.service helpers", () => {
       isAllowedContentType("application/x-msdownload", "malware.exe"),
     ).toBe(false);
     expect(isAllowedContentType("text/html", "payload.html")).toBe(false);
+  });
+
+  it("infers inline browser content types from filenames", () => {
+    expect(inferInlineContentType("policy.pdf")).toBe("application/pdf");
+    expect(inferInlineContentType("scan.PNG")).toBe("image/png");
+    expect(inferInlineContentType("photo.jpg")).toBe("image/jpeg");
+    expect(inferInlineContentType("export.csv")).toBe(
+      "text/csv; charset=utf-8",
+    );
+    expect(inferInlineContentType("notes.txt")).toBe(
+      "text/plain; charset=utf-8",
+    );
+    expect(inferInlineContentType("word.docx")).toBeUndefined();
+    expect(inferInlineContentType(undefined)).toBeUndefined();
   });
 });

@@ -1,8 +1,12 @@
 "use client";
 
 import { useSignIn } from "@clerk/nextjs/legacy";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  consumeExpiredFlag,
+  markActivityNow,
+} from "@/components/SessionTimeout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,6 +53,13 @@ export default function SignInPage() {
   const [resetCode, setResetCode] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+
+  useEffect(() => {
+    if (consumeExpiredFlag()) {
+      setSessionExpired(true);
+    }
+  }, []);
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,6 +73,7 @@ export default function SignInPage() {
 
       if (result.status === "complete") {
         await setActive({ session: result.createdSessionId });
+        markActivityNow();
         router.push("/dashboard");
       } else {
         toast.error(
@@ -71,6 +83,7 @@ export default function SignInPage() {
     } catch (err: unknown) {
       const clerkErr = err as { errors?: Array<{ code?: string }> };
       if (clerkErr.errors?.[0]?.code === "session_exists") {
+        markActivityNow();
         router.push("/dashboard");
         return;
       }
@@ -113,6 +126,7 @@ export default function SignInPage() {
 
       if (result.status === "complete") {
         await setActive({ session: result.createdSessionId });
+        markActivityNow();
         toast.success("Password updated. Signing you in...");
         router.push("/dashboard");
       } else {
@@ -180,6 +194,11 @@ export default function SignInPage() {
               <p className="text-sm text-muted-foreground mt-1">
                 Use the credentials provided by your administrator.
               </p>
+              {sessionExpired && (
+                <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                  Your session expired due to inactivity. Please sign in again.
+                </div>
+              )}
               <form onSubmit={handleSignIn} className="mt-6 space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="email">Work email</Label>
