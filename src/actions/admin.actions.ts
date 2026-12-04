@@ -67,9 +67,28 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
   return safeActionHandler(async () => {
     await assertAdmin();
     const parsed = CreateUserSchema.parse(input);
+
+    const clerk = await clerkClient();
+    const existing = await clerk.users.getUserList({
+      emailAddress: [parsed.email],
+    });
+    let clerkUserId = existing.data[0]?.id ?? null;
+
+    if (!clerkUserId) {
+      const [firstName, ...rest] = parsed.fullName.split(" ");
+      const createdClerk = await clerk.users.createUser({
+        emailAddress: [parsed.email],
+        firstName: firstName || undefined,
+        lastName: rest.join(" ") || undefined,
+        skipPasswordRequirement: true,
+      });
+      clerkUserId = createdClerk.id;
+    }
+
     const newId = crypto.randomUUID();
     await db.insert(profiles).values({
       id: newId,
+      clerkUserId,
       email: parsed.email,
       fullName: parsed.fullName,
       phone: parsed.phone ?? null,
