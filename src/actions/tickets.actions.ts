@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, and, or, desc, sql } from "drizzle-orm";
+import { eq, and, or, desc } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
 import { tickets, profiles } from "@/db/schema";
@@ -130,6 +131,9 @@ export async function getTickets(view: "mine" | "team" | "all" = "mine") {
       whereClause = eq(tickets.createdBy, scope.profileId);
     }
 
+    const assignee = alias(profiles, "assignee");
+    const creator = alias(profiles, "creator");
+
     // Execute query
     const ticketsList = await db
       .select({
@@ -141,21 +145,15 @@ export async function getTickets(view: "mine" | "team" | "all" = "mine") {
         priority: tickets.priority,
         status: tickets.status,
         assignedTo: tickets.assignedTo,
-        assignedName: sql<string>`assignee.full_name`,
+        assignedName: assignee.fullName,
         createdBy: tickets.createdBy,
-        creatorName: sql<string>`creator.full_name`,
+        creatorName: creator.fullName,
         createdAt: tickets.createdAt,
         updatedAt: tickets.updatedAt,
       })
       .from(tickets)
-      .leftJoin(
-        profiles,
-        sql`${tickets.assignedTo} = assignee.id`
-      )
-      .leftJoin(
-        profiles,
-        sql`${tickets.createdBy} = creator.id`
-      )
+      .leftJoin(assignee, eq(tickets.assignedTo, assignee.id))
+      .leftJoin(creator, eq(tickets.createdBy, creator.id))
       .where(whereClause)
       .orderBy(desc(tickets.createdAt));
 

@@ -122,7 +122,7 @@ export function UnderwritingListClient({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
       {/* KPI Cards */}
       <div className="grid grid-cols-6 gap-4">
         <div className="rounded-lg border bg-card p-4">
