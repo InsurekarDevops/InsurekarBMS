@@ -45,26 +45,18 @@ export const travelPostings = pgTable("travel_postings", {
     .notNull()
     .unique()
     .references(() => deals.id, { onDelete: "cascade" }),
-  totalAmount: numeric("total_amount", { precision: 14, scale: 2 })
+  totalPolicyAmount: numeric("total_policy_amount", { precision: 14, scale: 2 })
     .notNull()
     .default("0"),
-  commissionPercentage: numeric("commission_percentage", {
-    precision: 7,
-    scale: 4,
+  totalPostingAmount: numeric("total_posting_amount", {
+    precision: 14,
+    scale: 2,
   })
     .notNull()
     .default("0"),
-  commissionApprovalRequired: boolean("commission_approval_required")
-    .notNull()
-    .default(false),
-  commissionApprovedBy: uuid("commission_approved_by").references(
-    () => profiles.id,
-  ),
-  commissionApprovedAt: timestamp("commission_approved_at", {
-    withTimezone: true,
-  }),
-  notes: text("notes"),
-  createdBy: uuid("created_by").references(() => profiles.id),
+  postingFrom: date("posting_from"),
+  postingTo: date("posting_to"),
+  status: text("status").notNull().default("pending"),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -78,17 +70,11 @@ export const travelPostingRows = pgTable("travel_posting_rows", {
   postingId: uuid("posting_id")
     .notNull()
     .references(() => travelPostings.id, { onDelete: "cascade" }),
-  dealId: uuid("deal_id")
-    .notNull()
-    .references(() => deals.id, { onDelete: "cascade" }),
-  passengerName: text("passenger_name").notNull(),
-  passportNumber: text("passport_number"),
-  destination: text("destination"),
+  srNo: numeric("sr_no"),
+  travelAgent: text("travel_agent"),
+  dateIssued: date("date_issued"),
   policyNumber: text("policy_number"),
-  grossAmount: numeric("gross_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  netAmount: numeric("net_amount", { precision: 14, scale: 2 })
+  premium: numeric("premium", { precision: 14, scale: 2 })
     .notNull()
     .default("0"),
   commissionPercentage: numeric("commission_percentage", {
@@ -97,11 +83,19 @@ export const travelPostingRows = pgTable("travel_posting_rows", {
   })
     .notNull()
     .default("0"),
+  payableCompany: numeric("payable_company", { precision: 14, scale: 2 }),
+  agentName: text("agent_name"),
+  companyId: uuid("company_id"),
+  remarks: text("remarks"),
+  payableOwn: numeric("payable_own", { precision: 14, scale: 2 }),
+  payableInsurance: numeric("payable_insurance", { precision: 14, scale: 2 }),
   commissionApproval: boolean("commission_approval").notNull().default(false),
-  transferStatus: text("transfer_status").notNull().default("pending"),
-  transferredToDealId: uuid("transferred_to_deal_id").references(
-    () => deals.id,
+  commissionApprovalBy: uuid("commission_approval_by").references(
+    () => profiles.id,
   ),
+  commissionApprovalAt: timestamp("commission_approval_at", {
+    withTimezone: true,
+  }),
   createdAt: timestamp("created_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
@@ -112,16 +106,20 @@ export const dealPolicies = pgTable("deal_policies", {
   dealId: uuid("deal_id")
     .notNull()
     .references(() => deals.id, { onDelete: "cascade" }),
+  rowNumber: numeric("row_number"),
   coverNoteNumber: text("cover_note_number"),
   policyNumber: text("policy_number"),
-  insuredName: text("insured_name"),
   grossPremium: numeric("gross_premium", { precision: 14, scale: 2 })
     .notNull()
     .default("0"),
   netPremium: numeric("net_premium", { precision: 14, scale: 2 })
     .notNull()
     .default("0"),
+  remarks: text("remarks"),
   createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true })
     .defaultNow()
     .notNull(),
 });

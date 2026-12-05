@@ -26,6 +26,12 @@ import {
   type MonthlyChartPoint,
 } from "@/components/dashboard/DashboardCharts";
 import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   Briefcase,
   CheckCircle2,
   XCircle,
@@ -126,6 +132,13 @@ export function DashboardClient({
   const [selectedDoId, setSelectedDoId] = useState<string>("");
   const [selectedYear, setSelectedYear] = useState<string>("all");
   const [selectedMonth, setSelectedMonth] = useState<string>("all");
+  const [selectedStageId, setSelectedStageId] = useState<string>("all");
+  const [drillDown, setDrillDown] = useState<{
+    rowKey: string;
+    rowTitle: string;
+    stageId: string;
+    stageName: string;
+  } | null>(null);
 
   const installmentsMap = useMemo(() => {
     const map = new Map<string, FinancialInstallmentInput[]>();
@@ -149,6 +162,13 @@ export function DashboardClient({
         .map((y) => ({ value: y, label: y })),
     ];
   }, [deals]);
+
+  const stageOptions = useMemo<SearchableOption[]>(() => {
+    return [
+      { value: "all", label: "All stages" },
+      ...stages.map((s) => ({ value: s.id, label: s.name })),
+    ];
+  }, [stages]);
 
   const monthOptions = useMemo<SearchableOption[]>(() => {
     return [
@@ -189,9 +209,12 @@ export function DashboardClient({
       if (selectedMonth !== "all" && String(dt.getMonth()) !== selectedMonth) {
         return false;
       }
+      if (selectedStageId !== "all" && d.stageId !== selectedStageId) {
+        return false;
+      }
       return true;
     });
-  }, [deals, productionScope, selectedYear, selectedMonth]);
+  }, [deals, productionScope, selectedYear, selectedMonth, selectedStageId]);
 
   const metrics = useMemo(
     () =>
@@ -522,6 +545,12 @@ export function DashboardClient({
               onValueChange={setSelectedMonth}
               placeholder="Select month..."
             />
+            <SearchableSelect
+              options={stageOptions}
+              value={selectedStageId}
+              onValueChange={setSelectedStageId}
+              placeholder="All stages..."
+            />
             {role !== "do" && (
               <SearchableSelect
                 options={modeOptions}
@@ -545,6 +574,7 @@ export function DashboardClient({
                 onClick={() => {
                   setSelectedYear("all");
                   setSelectedMonth("all");
+                  setSelectedStageId("all");
                   setFilterMode(role === "do" ? "my_personal" : "all");
                   setSelectedDoId("");
                 }}
@@ -595,9 +625,18 @@ export function DashboardClient({
                       ? "text-rose-700"
                       : "text-foreground";
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={st.id}
-                      className={`rounded-md border p-2.5 ${bgClass}`}
+                      onClick={() =>
+                        setDrillDown({
+                          rowKey: row.key,
+                          rowTitle: row.title,
+                          stageId: st.id,
+                          stageName: st.name,
+                        })
+                      }
+                      className={`text-left rounded-md border p-2.5 cursor-pointer hover:ring-1 hover:ring-primary/40 transition-shadow ${bgClass}`}
                     >
                       <p className="truncate text-[11px] font-medium text-muted-foreground">
                         {st.name}
@@ -610,7 +649,7 @@ export function DashboardClient({
                       <p className="text-[11px] text-muted-foreground">
                         {st.count} deals
                       </p>
-                    </div>
+                    </button>
                   );
                 })}
                 <div className="rounded-md border border-amber-100 bg-amber-50/80 p-2.5">
@@ -702,6 +741,78 @@ export function DashboardClient({
           </div>
         </CardContent>
       </Card>
+
+      <Dialog
+        open={Boolean(drillDown)}
+        onOpenChange={(open) => !open && setDrillDown(null)}
+      >
+        <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>
+              {drillDown?.rowTitle} · {drillDown?.stageName}
+            </DialogTitle>
+          </DialogHeader>
+          {(() => {
+            if (!drillDown) return null;
+            const list = filteredDeals.filter((d) => {
+              if (d.stageId !== drillDown.stageId) return false;
+              if (drillDown.rowKey === "fresh") return d.dealType === "fresh";
+              if (drillDown.rowKey === "renewal") return d.dealType === "renewal";
+              return true;
+            });
+            if (list.length === 0) {
+              return (
+                <p className="py-6 text-center text-sm text-muted-foreground">
+                  No deals in this metric for the selected filters.
+                </p>
+              );
+            }
+            return (
+              <div className="border rounded-md overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th className="text-left p-2">Deal</th>
+                      <th className="text-left p-2">Type</th>
+                      <th className="text-right p-2">Gross</th>
+                      <th className="text-right p-2">Net</th>
+                      <th className="text-right p-2">Tagged</th>
+                      <th className="text-right p-2">Deal Date</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {list.map((d) => (
+                      <tr key={d.id} className="border-t hover:bg-muted/30">
+                        <td className="p-2 font-medium">
+                          <Link
+                            href={`/deals/${d.id}`}
+                            className="text-primary hover:underline"
+                          >
+                            {d.dealNumber}
+                          </Link>
+                        </td>
+                        <td className="p-2 capitalize">{d.dealType}</td>
+                        <td className="p-2 text-right">
+                          {fmtPKR(Number(d.grossPremium || 0))}
+                        </td>
+                        <td className="p-2 text-right">
+                          {fmtPKR(Number(d.netPremium || 0))}
+                        </td>
+                        <td className="p-2 text-right">
+                          {fmtPKR(Number(d.taggedPremium || 0))}
+                        </td>
+                        <td className="p-2 text-right">
+                          {new Date(d.createdAt).toLocaleDateString()}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

@@ -20,22 +20,19 @@ import { fmtPKR } from "@/lib/format";
 
 export interface TravelRowItem {
   id: string;
-  passengerName: string;
-  passportNumber: string | null;
-  destination: string | null;
+  travelAgent: string;
   policyNumber: string | null;
-  grossAmount: string;
-  netAmount: string;
+  premium: string;
   commissionPercentage: string;
   commissionApproval: boolean;
-  transferStatus: string;
+  remarks: string | null;
 }
 
 export interface DealPolicyItem {
   id: string;
   coverNoteNumber: string | null;
   policyNumber: string | null;
-  insuredName: string | null;
+  remarks: string | null;
   grossPremium: string;
   netPremium: string;
 }
@@ -60,22 +57,20 @@ export function DealTravelAndBulkPoliciesCard({
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
-  const [passengerName, setPassengerName] = useState("");
-  const [passportNumber, setPassportNumber] = useState("");
-  const [destination, setDestination] = useState("");
+  const [travelAgent, setTravelAgent] = useState("");
   const [policyNumber, setPolicyNumber] = useState("");
-  const [grossAmount, setGrossAmount] = useState("");
-  const [netAmount, setNetAmount] = useState("");
+  const [premium, setPremium] = useState("");
   const [commPct, setCommPct] = useState("");
+  const [travelRemarks, setTravelRemarks] = useState("");
 
   const [coverNoteNumber, setCoverNoteNumber] = useState("");
   const [bulkPolicyNumber, setBulkPolicyNumber] = useState("");
-  const [insuredName, setInsuredName] = useState("");
+  const [bulkRemarks, setBulkRemarks] = useState("");
   const [bulkGross, setBulkGross] = useState("");
   const [bulkNet, setBulkNet] = useState("");
 
   const postedNet = travelRows.reduce(
-    (acc, r) => acc.plus(new Decimal(r.netAmount || 0)),
+    (acc, r) => acc.plus(new Decimal(r.premium || 0)),
     new Decimal(0),
   );
   const targetNet = new Decimal(dealNetPremium || 0);
@@ -87,60 +82,52 @@ export function DealTravelAndBulkPoliciesCard({
       : `Deficit ${fmtPKR(Number(diff.abs().toFixed(2)))}`;
 
   const handleAddTravelRow = () => {
-    if (!passengerName.trim()) {
-      toast.error("Passenger name is required");
+    if (!travelAgent.trim()) {
+      toast.error("Travel agent / passenger is required");
       return;
     }
     startTransition(async () => {
       const res = await addTravelPostingRowAction({
         dealId,
-        passengerName: passengerName.trim(),
-        passportNumber: passportNumber.trim() || null,
-        destination: destination.trim() || null,
+        travelAgent: travelAgent.trim(),
         policyNumber: policyNumber.trim() || null,
-        grossAmount: grossAmount.trim() || "0",
-        netAmount: netAmount.trim() || "0",
+        premium: premium.trim() || "0",
         commissionPercentage: commPct.trim() || "0",
+        remarks: travelRemarks.trim() || null,
       });
       if (res.error) {
         toast.error(res.error ?? "Failed to add travel row");
         return;
       }
       toast.success("Travel row added");
-      setPassengerName("");
-      setPassportNumber("");
-      setDestination("");
+      setTravelAgent("");
       setPolicyNumber("");
-      setGrossAmount("");
-      setNetAmount("");
+      setPremium("");
       setCommPct("");
+      setTravelRemarks("");
       router.refresh();
     });
   };
 
   const handleExportCsv = () => {
     const header = [
-      "Passenger",
-      "Passport",
-      "Destination",
+      "Travel Agent / Passenger",
       "Policy #",
-      "Gross",
-      "Net",
+      "Premium",
       "Commission %",
       "Approval Flag",
+      "Remarks",
     ];
     const lines = [
       header.join(","),
       ...travelRows.map((r) =>
         [
-          `"${r.passengerName.replace(/"/g, '""')}"`,
-          `"${r.passportNumber ?? ""}"`,
-          `"${r.destination ?? ""}"`,
+          `"${r.travelAgent.replace(/"/g, '""')}"`,
           `"${r.policyNumber ?? ""}"`,
-          r.grossAmount,
-          r.netAmount,
+          r.premium,
           r.commissionPercentage,
           r.commissionApproval ? "YES (>45%)" : "NO",
+          `"${(r.remarks ?? "").replace(/"/g, '""')}"`,
         ].join(","),
       ),
     ];
@@ -159,7 +146,7 @@ export function DealTravelAndBulkPoliciesCard({
         dealId,
         coverNoteNumber: coverNoteNumber.trim() || null,
         policyNumber: bulkPolicyNumber.trim() || null,
-        insuredName: insuredName.trim() || null,
+        remarks: bulkRemarks.trim() || null,
         grossPremium: bulkGross.trim() || "0",
         netPremium: bulkNet.trim() || "0",
       });
@@ -170,7 +157,7 @@ export function DealTravelAndBulkPoliciesCard({
       toast.success("Cover note / policy added");
       setCoverNoteNumber("");
       setBulkPolicyNumber("");
-      setInsuredName("");
+      setBulkRemarks("");
       setBulkGross("");
       setBulkNet("");
       router.refresh();
@@ -185,7 +172,7 @@ export function DealTravelAndBulkPoliciesCard({
             <div className="space-y-1">
               <CardTitle className="text-base">Travel Posting</CardTitle>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                <span>Posted Net: {fmtPKR(Number(postedNet.toFixed(2)))}</span>
+                <span>Posted Premium: {fmtPKR(Number(postedNet.toFixed(2)))}</span>
                 <Badge variant={diff.isZero() ? "secondary" : "destructive"}>
                   {balanceLabel}
                 </Badge>
@@ -224,21 +211,11 @@ export function DealTravelAndBulkPoliciesCard({
             </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <Input
-                placeholder="Passenger *"
-                value={passengerName}
-                onChange={(e) => setPassengerName(e.target.value)}
-              />
-              <Input
-                placeholder="Passport #"
-                value={passportNumber}
-                onChange={(e) => setPassportNumber(e.target.value)}
-              />
-              <Input
-                placeholder="Destination"
-                value={destination}
-                onChange={(e) => setDestination(e.target.value)}
+                placeholder="Travel Agent / Passenger *"
+                value={travelAgent}
+                onChange={(e) => setTravelAgent(e.target.value)}
               />
               <Input
                 placeholder="Policy #"
@@ -246,20 +223,20 @@ export function DealTravelAndBulkPoliciesCard({
                 onChange={(e) => setPolicyNumber(e.target.value)}
               />
               <Input
-                placeholder="Gross"
-                value={grossAmount}
-                onChange={(e) => setGrossAmount(e.target.value)}
+                placeholder="Premium"
+                value={premium}
+                onChange={(e) => setPremium(e.target.value)}
               />
               <Input
-                placeholder="Net"
-                value={netAmount}
-                onChange={(e) => setNetAmount(e.target.value)}
+                placeholder="Comm %"
+                value={commPct}
+                onChange={(e) => setCommPct(e.target.value)}
               />
               <div className="flex gap-1">
                 <Input
-                  placeholder="Comm %"
-                  value={commPct}
-                  onChange={(e) => setCommPct(e.target.value)}
+                  placeholder="Remarks"
+                  value={travelRemarks}
+                  onChange={(e) => setTravelRemarks(e.target.value)}
                 />
                 <Button size="icon" disabled={isPending} onClick={handleAddTravelRow}>
                   <Plus className="h-4 w-4" />
@@ -272,25 +249,20 @@ export function DealTravelAndBulkPoliciesCard({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="text-left p-2">Passenger</th>
-                      <th className="text-left p-2">Passport</th>
-                      <th className="text-left p-2">Destination</th>
+                      <th className="text-left p-2">Travel Agent / Passenger</th>
                       <th className="text-left p-2">Policy #</th>
-                      <th className="text-right p-2">Gross</th>
-                      <th className="text-right p-2">Net</th>
+                      <th className="text-right p-2">Premium</th>
                       <th className="text-right p-2">Comm %</th>
+                      <th className="text-left p-2">Remarks</th>
                       <th className="p-2" />
                     </tr>
                   </thead>
                   <tbody>
                     {travelRows.map((r) => (
                       <tr key={r.id} className="border-t">
-                        <td className="p-2 font-medium">{r.passengerName}</td>
-                        <td className="p-2">{r.passportNumber ?? "—"}</td>
-                        <td className="p-2">{r.destination ?? "—"}</td>
+                        <td className="p-2 font-medium">{r.travelAgent}</td>
                         <td className="p-2">{r.policyNumber ?? "—"}</td>
-                        <td className="p-2 text-right">{fmtPKR(Number(r.grossAmount))}</td>
-                        <td className="p-2 text-right">{fmtPKR(Number(r.netAmount))}</td>
+                        <td className="p-2 text-right">{fmtPKR(Number(r.premium))}</td>
                         <td className="p-2 text-right">
                           {r.commissionPercentage}%
                           {r.commissionApproval && (
@@ -299,6 +271,7 @@ export function DealTravelAndBulkPoliciesCard({
                             </Badge>
                           )}
                         </td>
+                        <td className="p-2">{r.remarks ?? "—"}</td>
                         <td className="p-2 text-right">
                           <Button
                             size="icon"
@@ -345,9 +318,9 @@ export function DealTravelAndBulkPoliciesCard({
               onChange={(e) => setBulkPolicyNumber(e.target.value)}
             />
             <Input
-              placeholder="Insured Name"
-              value={insuredName}
-              onChange={(e) => setInsuredName(e.target.value)}
+              placeholder="Remarks"
+              value={bulkRemarks}
+              onChange={(e) => setBulkRemarks(e.target.value)}
             />
             <Input
               placeholder="Gross Premium"
@@ -373,7 +346,7 @@ export function DealTravelAndBulkPoliciesCard({
                   <tr>
                     <th className="text-left p-2">Cover Note #</th>
                     <th className="text-left p-2">Policy #</th>
-                    <th className="text-left p-2">Insured Name</th>
+                    <th className="text-left p-2">Remarks</th>
                     <th className="text-right p-2">Gross</th>
                     <th className="text-right p-2">Net</th>
                     <th className="p-2" />
@@ -384,7 +357,7 @@ export function DealTravelAndBulkPoliciesCard({
                     <tr key={p.id} className="border-t">
                       <td className="p-2">{p.coverNoteNumber ?? "—"}</td>
                       <td className="p-2">{p.policyNumber ?? "—"}</td>
-                      <td className="p-2">{p.insuredName ?? "—"}</td>
+                      <td className="p-2">{p.remarks ?? "—"}</td>
                       <td className="p-2 text-right">{fmtPKR(Number(p.grossPremium))}</td>
                       <td className="p-2 text-right">{fmtPKR(Number(p.netPremium))}</td>
                       <td className="p-2 text-right">

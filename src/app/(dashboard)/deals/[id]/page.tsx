@@ -143,10 +143,6 @@ export default async function DealDetailPage({
     taskRows,
     ticketRows,
     documentRows,
-    travelPostingRow,
-    travelRowItems,
-    policyItems,
-    invoiceItems,
   ] = await Promise.all([
     canSeeHistory
       ? db
@@ -200,25 +196,27 @@ export default async function DealDetailPage({
         and(eq(dealDocuments.dealId, deal.id), isNull(dealDocuments.deletedAt)),
       )
       .orderBy(desc(dealDocuments.createdAt)),
-    db.query.travelPostings.findFirst({
+  ]);
+    const travelPostingRow = await db.query.travelPostings.findFirst({
       where: eq(travelPostings.dealId, deal.id),
-    }),
-    db
-      .select()
-      .from(travelPostingRows)
-      .where(eq(travelPostingRows.dealId, deal.id))
-      .orderBy(asc(travelPostingRows.createdAt)),
-    db
+    });
+    const travelRowItems = travelPostingRow
+      ? await db
+          .select()
+          .from(travelPostingRows)
+          .where(eq(travelPostingRows.postingId, travelPostingRow.id))
+          .orderBy(asc(travelPostingRows.createdAt))
+      : [];
+    const policyItems = await db
       .select()
       .from(dealPolicies)
       .where(eq(dealPolicies.dealId, deal.id))
-      .orderBy(asc(dealPolicies.createdAt)),
-    db
+      .orderBy(asc(dealPolicies.createdAt));
+    const invoiceItems = await db
       .select()
       .from(invoices)
       .where(eq(invoices.dealId, deal.id))
-      .orderBy(desc(invoices.createdAt)),
-  ]);
+      .orderBy(desc(invoices.createdAt));
 
   const stageMap = new Map(stages.map((s) => [s.id, s.name]));
   const companyMap = new Map(companies.map((c) => [c.id, c.name]));
@@ -232,26 +230,23 @@ export default async function DealDetailPage({
   return (
     <DealDetailClient
       userRole={scope.role}
-      travelPostingApprovalRequired={
-        travelPostingRow?.commissionApprovalRequired ?? false
-      }
+      travelPostingApprovalRequired={travelRowItems.some(
+        (r) => r.commissionApproval,
+      )}
       travelRows={travelRowItems.map((r) => ({
         id: r.id,
-        passengerName: r.passengerName,
-        passportNumber: r.passportNumber,
-        destination: r.destination,
+        travelAgent: r.travelAgent ?? "",
         policyNumber: r.policyNumber,
-        grossAmount: String(r.grossAmount),
-        netAmount: String(r.netAmount),
+        premium: String(r.premium),
         commissionPercentage: String(r.commissionPercentage),
         commissionApproval: r.commissionApproval,
-        transferStatus: r.transferStatus,
+        remarks: r.remarks,
       }))}
       dealPolicies={policyItems.map((p) => ({
         id: p.id,
         coverNoteNumber: p.coverNoteNumber,
         policyNumber: p.policyNumber,
-        insuredName: p.insuredName,
+        remarks: p.remarks,
         grossPremium: String(p.grossPremium),
         netPremium: String(p.netPremium),
       }))}

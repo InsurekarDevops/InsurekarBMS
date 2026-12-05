@@ -15,24 +15,21 @@ import { safeActionHandler } from "@/lib/safe-action";
 
 const AddTravelRowSchema = z.object({
   dealId: z.string().uuid(),
-  passengerName: z.string().trim().min(1, "Passenger name is required"),
-  passportNumber: z.string().trim().optional().nullable(),
-  destination: z.string().trim().optional().nullable(),
+  travelAgent: z.string().trim().min(1, "Travel agent / passenger is required"),
   policyNumber: z.string().trim().optional().nullable(),
-  grossAmount: z.string().default("0"),
-  netAmount: z.string().default("0"),
+  premium: z.string().default("0"),
   commissionPercentage: z.string().default("0"),
+  remarks: z.string().trim().optional().nullable(),
 });
 
 export async function addTravelPostingRowAction(
   input: z.infer<typeof AddTravelRowSchema>,
 ) {
   return safeActionHandler(async () => {
-    const scope = await getServerVisibilityScope();
+    await getServerVisibilityScope();
     const parsed = AddTravelRowSchema.parse(input);
 
-    const gross = new Decimal(parsed.grossAmount || "0");
-    const net = new Decimal(parsed.netAmount || "0");
+    const prem = new Decimal(parsed.premium || "0");
     const commPct = new Decimal(parsed.commissionPercentage || "0");
     const needsApproval = commPct.gt(45);
 
@@ -45,21 +42,17 @@ export async function addTravelPostingRowAction(
         .insert(travelPostings)
         .values({
           dealId: parsed.dealId,
-          totalAmount: net.toFixed(2),
-          commissionPercentage: commPct.toFixed(4),
-          commissionApprovalRequired: needsApproval,
-          createdBy: scope.profileId,
+          totalPolicyAmount: prem.toFixed(2),
+          totalPostingAmount: prem.toFixed(2),
         })
         .returning();
       posting = created;
     } else {
-      const newTotal = new Decimal(posting.totalAmount || "0").plus(net);
+      const newTotal = new Decimal(posting.totalPostingAmount || "0").plus(prem);
       await db
         .update(travelPostings)
         .set({
-          totalAmount: newTotal.toFixed(2),
-          commissionApprovalRequired:
-            posting.commissionApprovalRequired || needsApproval,
+          totalPostingAmount: newTotal.toFixed(2),
           updatedAt: new Date(),
         })
         .where(eq(travelPostings.id, posting.id));
@@ -69,15 +62,12 @@ export async function addTravelPostingRowAction(
       .insert(travelPostingRows)
       .values({
         postingId: posting.id,
-        dealId: parsed.dealId,
-        passengerName: parsed.passengerName,
-        passportNumber: parsed.passportNumber || null,
-        destination: parsed.destination || null,
+        travelAgent: parsed.travelAgent,
         policyNumber: parsed.policyNumber || null,
-        grossAmount: gross.toFixed(2),
-        netAmount: net.toFixed(2),
+        premium: prem.toFixed(2),
         commissionPercentage: commPct.toFixed(4),
         commissionApproval: needsApproval,
+        remarks: parsed.remarks || null,
       })
       .returning();
 
@@ -103,15 +93,19 @@ export async function deleteTravelPostingRowAction(input: {
 export async function approveTravelCommissionAction(input: { dealId: string }) {
   return safeActionHandler(async () => {
     const session = await assertManagementOrAdmin();
-    await db
-      .update(travelPostings)
-      .set({
-        commissionApprovalRequired: false,
-        commissionApprovedBy: session.profileId,
-        commissionApprovedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(travelPostings.dealId, input.dealId));
+    const posting = await db.query.travelPostings.findFirst({
+      where: eq(travelPostings.dealId, input.dealId),
+    });
+    if (posting) {
+      await db
+        .update(travelPostingRows)
+        .set({
+          commissionApproval: false,
+          commissionApprovalBy: session.profileId,
+          commissionApprovalAt: new Date(),
+        })
+        .where(eq(travelPostingRows.postingId, posting.id));
+    }
     revalidatePath(`/deals/${input.dealId}`);
     return { approved: true };
   });
@@ -121,7 +115,7 @@ const AddDealPolicySchema = z.object({
   dealId: z.string().uuid(),
   coverNoteNumber: z.string().trim().optional().nullable(),
   policyNumber: z.string().trim().optional().nullable(),
-  insuredName: z.string().trim().optional().nullable(),
+  remarks: z.string().trim().optional().nullable(),
   grossPremium: z.string().default("0"),
   netPremium: z.string().default("0"),
 });
@@ -141,7 +135,7 @@ export async function addDealPolicyAction(
         dealId: parsed.dealId,
         coverNoteNumber: parsed.coverNoteNumber || null,
         policyNumber: parsed.policyNumber || null,
-        insuredName: parsed.insuredName || null,
+        remarks: parsed.remarks || null,
         grossPremium: gross.toFixed(2),
         netPremium: net.toFixed(2),
       })
