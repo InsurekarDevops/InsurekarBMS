@@ -130,8 +130,10 @@ export function DashboardClient({
     role === "do" ? "my_personal" : "all",
   );
   const [selectedDoId, setSelectedDoId] = useState<string>("");
+  const [periodMode, setPeriodMode] = useState<"month" | "quarter" | "year">("year");
   const [selectedYear, setSelectedYear] = useState<string>("all");
   const [selectedMonth, setSelectedMonth] = useState<string>("all");
+  const [selectedUserId, setSelectedUserId] = useState<string>("all");
   const [selectedStageId, setSelectedStageId] = useState<string>("all");
   const [drillDown, setDrillDown] = useState<{
     rowKey: string;
@@ -181,23 +183,14 @@ export function DashboardClient({
   }, []);
 
   const productionScope = useMemo<ProductionScope>(() => {
-    if (role === "do" || filterMode === "my_personal") {
-      return role === "team_lead"
-        ? { type: "team_lead_personal", teamLeadId: currentUserId }
-        : { type: "do_personal", doId: currentUserId };
+    if (role === "do") {
+      return { type: "do_personal", doId: currentUserId };
     }
-    if (filterMode === "team_do_rollup") {
-      return {
-        type: "team_subordinate_rollup",
-        teamLeadId: currentUserId,
-        teamId: currentTeamId ?? undefined,
-      };
-    }
-    if (filterMode === "specific_do" && selectedDoId) {
-      return { type: "do_personal", doId: selectedDoId };
+    if (selectedUserId !== "all") {
+      return { type: "do_personal", doId: selectedUserId };
     }
     return { type: "all" };
-  }, [role, filterMode, selectedDoId, currentUserId, currentTeamId]);
+  }, [role, selectedUserId, currentUserId]);
 
   const filteredDeals = useMemo(() => {
     return deals.filter((d) => {
@@ -532,7 +525,17 @@ export function DashboardClient({
       {/* Filter Bar */}
       <Card>
         <CardContent className="pt-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+            <SearchableSelect
+              options={[
+                { value: "month", label: "Month Wise" },
+                { value: "quarter", label: "Quarter Wise" },
+                { value: "year", label: "Year Wise" },
+              ]}
+              value={periodMode}
+              onValueChange={(v) => setPeriodMode(v as "month" | "quarter" | "year")}
+              placeholder="Year Wise"
+            />
             <SearchableSelect
               options={yearOptions}
               value={selectedYear}
@@ -543,40 +546,32 @@ export function DashboardClient({
               options={monthOptions}
               value={selectedMonth}
               onValueChange={setSelectedMonth}
-              placeholder="Select month..."
+              placeholder="All 12 months"
             />
+            {role !== "do" && (
+              <SearchableSelect
+                options={[{ value: "all", label: "All users" }, ...staffOptions]}
+                value={selectedUserId}
+                onValueChange={setSelectedUserId}
+                placeholder="All users"
+              />
+            )}
             <SearchableSelect
               options={stageOptions}
               value={selectedStageId}
               onValueChange={setSelectedStageId}
-              placeholder="All stages..."
+              placeholder="All stages"
             />
-            {role !== "do" && (
-              <SearchableSelect
-                options={modeOptions}
-                value={filterMode}
-                onValueChange={(v) => setFilterMode(v as FilterMode)}
-                placeholder="Production scope..."
-              />
-            )}
-            {filterMode === "specific_do" && role !== "do" && (
-              <SearchableSelect
-                options={staffOptions}
-                value={selectedDoId}
-                onValueChange={setSelectedDoId}
-                placeholder="Select DO / Staff..."
-              />
-            )}
-            <div className="flex items-center">
+            <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => {
+                  setPeriodMode("year");
                   setSelectedYear("all");
                   setSelectedMonth("all");
+                  setSelectedUserId("all");
                   setSelectedStageId("all");
-                  setFilterMode(role === "do" ? "my_personal" : "all");
-                  setSelectedDoId("");
                 }}
               >
                 <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
@@ -652,7 +647,18 @@ export function DashboardClient({
                     </button>
                   );
                 })}
-                <div className="rounded-md border border-amber-100 bg-amber-50/80 p-2.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDrillDown({
+                      rowKey: row.key,
+                      rowTitle: row.title,
+                      stageId: "__outstanding__",
+                      stageName: "Outstanding Premium",
+                    })
+                  }
+                  className="text-left rounded-md border border-amber-100 bg-amber-50/80 p-2.5 cursor-pointer hover:ring-1 hover:ring-amber-400 transition-shadow"
+                >
                   <p className="truncate text-[11px] font-medium text-muted-foreground">
                     Outstanding Premium
                   </p>
@@ -662,7 +668,7 @@ export function DashboardClient({
                   <p className="text-[11px] text-muted-foreground">
                     {row.outstandingCount} deals due
                   </p>
-                </div>
+                </button>
               </div>
 
               <p className="mt-2 text-xs text-muted-foreground">
@@ -755,10 +761,17 @@ export function DashboardClient({
           {(() => {
             if (!drillDown) return null;
             const list = filteredDeals.filter((d) => {
-              if (d.stageId !== drillDown.stageId) return false;
-              if (drillDown.rowKey === "fresh") return d.dealType === "fresh";
-              if (drillDown.rowKey === "renewal") return d.dealType === "renewal";
-              return true;
+              if (drillDown.rowKey === "fresh" && d.dealType !== "fresh") return false;
+              if (drillDown.rowKey === "renewal" && d.dealType !== "renewal") return false;
+              if (drillDown.stageId === "__outstanding__") {
+                const insts = installmentsMap.get(d.id) ?? [];
+                return insts.some(
+                  (i) =>
+                    i.paymentStatus !== "paid" &&
+                    Number(i.netPremium || 0) - Number(i.paidAmount || 0) > 0,
+                );
+              }
+              return d.stageId === drillDown.stageId;
             });
             if (list.length === 0) {
               return (
