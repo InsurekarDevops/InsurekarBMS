@@ -82,6 +82,14 @@ export function NewDealClient({
   const [notes, setNotes] = useState("");
   const [receiptFiles, setReceiptFiles] = useState<File[]>([]);
 
+  const isTravelProduct = useMemo(
+    () =>
+      (typeOptions.find((t) => t.value === typeId)?.label ?? "")
+        .toLowerCase()
+        .includes("travel"),
+    [typeOptions, typeId],
+  );
+
   const lockedCommissionRate = useMemo(() => {
     if (!companyId || !typeId) return null;
     const rate = commissionMatrix[companyId]?.[typeId];
@@ -417,6 +425,7 @@ export function NewDealClient({
           </CardContent>
         </Card>
 
+        {!isTravelProduct && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">
@@ -540,6 +549,7 @@ export function NewDealClient({
             </div>
           </CardContent>
         </Card>
+        )}
 
         {paymentDestination === "company" && (
           <Card>

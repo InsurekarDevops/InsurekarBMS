@@ -159,6 +159,9 @@ export const deals = pgTable(
     postingStatus: text("posting_status").notNull().default("pending"),
     receivedBy: text("received_by"),
     transactionReference: text("transaction_reference"),
+    wonDate: date("won_date"),
+    lostReason: text("lost_reason"),
+    city: text("city"),
     notes: text("notes"),
 
     createdBy: uuid("created_by").notNull(),
@@ -299,3 +302,21 @@ export const dealDocuments = pgTable(
   },
   (table) => [index("idx_deal_documents_deal").on(table.dealId)],
 );
+
+
+export const dealStageRemarks = pgTable("deal_stage_remarks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  dealId: uuid("deal_id")
+    .notNull()
+    .references(() => deals.id, { onDelete: "cascade" }),
+  stageId: uuid("stage_id").references(() => dealStages.id, {
+    onDelete: "set null",
+  }),
+  remark: text("remark").notNull(),
+  createdBy: uuid("created_by").references(() => profiles.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true })
+    .defaultNow()
+    .notNull(),
+});

@@ -6,7 +6,22 @@ export type PaymentScheduleType =
   | "Quarterly"
   | "Bi-Annually"
   | "Annually"
-  | "Custom";
+  | "Custom"
+  | "Annual"
+  | "Half-Yearly";
+
+export function normalizeScheduleType(
+  raw: string | null | undefined,
+): "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom" {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "monthly") return "Monthly";
+  if (v === "quarterly") return "Quarterly";
+  if (v === "bi-annually" || v === "half-yearly" || v === "bi-annual") {
+    return "Bi-Annually";
+  }
+  if (v === "custom") return "Custom";
+  return "Annually";
+}
 
 export interface InstallmentPlan {
   label: string;
@@ -21,7 +36,10 @@ export interface PaymentScheduleInput {
   customInstallments?: Array<{ dueDate: string; amount: string }>;
 }
 
-const SCHEDULE_COUNT: Record<PaymentScheduleType, number> = {
+const SCHEDULE_COUNT: Record<
+  "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom",
+  number
+> = {
   Monthly: 12,
   Quarterly: 4,
   "Bi-Annually": 2,
@@ -45,7 +63,8 @@ const SCHEDULE_LABELS: Record<number, string[]> = {
 export function generatePaymentSchedule(
   input: PaymentScheduleInput
 ): InstallmentPlan[] {
-  if (input.scheduleType === "Custom") {
+  const normalized = normalizeScheduleType(input.scheduleType);
+  if (normalized === "Custom") {
     return (input.customInstallments ?? []).map((ins, i) => ({
       label: `Installment ${i + 1}`,
       dueDate: ins.dueDate,
@@ -53,7 +72,7 @@ export function generatePaymentSchedule(
     }));
   }
 
-  const count = SCHEDULE_COUNT[input.scheduleType];
+  const count = SCHEDULE_COUNT[normalized];
   const labels = SCHEDULE_LABELS[count] ?? [`Installment 1`];
   const startDate = new Date(input.policyStartDate + "T00:00:00");
   const monthStep = 12 / count;
@@ -134,4 +153,16 @@ export function validateTravelTransferMatch(
     valid: roundedDiff === 0,
     difference: roundedDiff,
   };
+}
+
+
+/** Derives tagged month (1-12) and year from a YYYY-MM-DD paidDate string. */
+export function deriveTaggedPeriod(
+  paidDate: string | null | undefined,
+): { taggedMonth: number | null; taggedYear: number | null } {
+  if (!paidDate || !/^\d{4}-\d{2}-\d{2}$/.test(paidDate.trim())) {
+    return { taggedMonth: null, taggedYear: null };
+  }
+  const [y, m] = paidDate.trim().split("-").map(Number);
+  return { taggedMonth: m, taggedYear: y };
 }

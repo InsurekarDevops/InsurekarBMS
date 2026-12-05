@@ -5,16 +5,20 @@ import {
   clients,
   dealDocuments,
   dealInstallments,
+  dealPolicies,
   dealStageHistory,
   dealStages,
   deals,
   insuranceCompanies,
   insuranceTypes,
+  invoices,
   leadSources,
   profiles,
   tasks,
   teams,
   tickets,
+  travelPostingRows,
+  travelPostings,
 } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import { DealDetailClient } from "@/components/deals/DealDetailClient";
@@ -65,7 +69,7 @@ export default async function DealDetailPage({
 
   const [stages, companies, types, sources] = await Promise.all([
     db
-      .select({ id: dealStages.id, name: dealStages.name })
+      .select({ id: dealStages.id, name: dealStages.name, isWon: dealStages.isWon, isLost: dealStages.isLost })
       .from(dealStages)
       .orderBy(asc(dealStages.sortOrder)),
     db
@@ -112,6 +116,7 @@ export default async function DealDetailPage({
         marketingBudget: dealInstallments.marketingBudget,
         b2bCommission: dealInstallments.b2bCommission,
         paidAmount: dealInstallments.paidAmount,
+        paidDate: dealInstallments.paidDate,
         paymentStatus: dealInstallments.paymentStatus,
         taggedMonth: dealInstallments.taggedMonth,
         taggedYear: dealInstallments.taggedYear,
@@ -133,7 +138,16 @@ export default async function DealDetailPage({
       : Promise.resolve(null),
   ]);
 
-  const [historyRows, taskRows, ticketRows, documentRows] = await Promise.all([
+  const [
+    historyRows,
+    taskRows,
+    ticketRows,
+    documentRows,
+    travelPostingRow,
+    travelRowItems,
+    policyItems,
+    invoiceItems,
+  ] = await Promise.all([
     canSeeHistory
       ? db
           .select({
@@ -186,6 +200,24 @@ export default async function DealDetailPage({
         and(eq(dealDocuments.dealId, deal.id), isNull(dealDocuments.deletedAt)),
       )
       .orderBy(desc(dealDocuments.createdAt)),
+    db.query.travelPostings.findFirst({
+      where: eq(travelPostings.dealId, deal.id),
+    }),
+    db
+      .select()
+      .from(travelPostingRows)
+      .where(eq(travelPostingRows.dealId, deal.id))
+      .orderBy(asc(travelPostingRows.createdAt)),
+    db
+      .select()
+      .from(dealPolicies)
+      .where(eq(dealPolicies.dealId, deal.id))
+      .orderBy(asc(dealPolicies.createdAt)),
+    db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.dealId, deal.id))
+      .orderBy(desc(invoices.createdAt)),
   ]);
 
   const stageMap = new Map(stages.map((s) => [s.id, s.name]));
@@ -200,6 +232,36 @@ export default async function DealDetailPage({
   return (
     <DealDetailClient
       userRole={scope.role}
+      travelPostingApprovalRequired={
+        travelPostingRow?.commissionApprovalRequired ?? false
+      }
+      travelRows={travelRowItems.map((r) => ({
+        id: r.id,
+        passengerName: r.passengerName,
+        passportNumber: r.passportNumber,
+        destination: r.destination,
+        policyNumber: r.policyNumber,
+        grossAmount: String(r.grossAmount),
+        netAmount: String(r.netAmount),
+        commissionPercentage: String(r.commissionPercentage),
+        commissionApproval: r.commissionApproval,
+        transferStatus: r.transferStatus,
+      }))}
+      dealPolicies={policyItems.map((p) => ({
+        id: p.id,
+        coverNoteNumber: p.coverNoteNumber,
+        policyNumber: p.policyNumber,
+        insuredName: p.insuredName,
+        grossPremium: String(p.grossPremium),
+        netPremium: String(p.netPremium),
+      }))}
+      dealInvoices={invoiceItems.map((inv) => ({
+        id: inv.id,
+        invoiceNumber: inv.invoiceNumber,
+        status: "Issued",
+        totalAmount: String(inv.totalAmount),
+        issuedAt: inv.issueDate ? String(inv.issueDate) : null,
+      }))}
       deal={{
         id: deal.id,
         dealNumber: deal.dealNumber,
@@ -249,11 +311,24 @@ export default async function DealDetailPage({
         marketingAfterTax: deal.marketingAfterTax,
         totalIncome: deal.totalIncome,
         incomePercentage: deal.incomePercentage,
+        wonDate: deal.wonDate ?? null,
+        lostReason: deal.lostReason ?? null,
+        city: deal.city ?? null,
+        paymentMode: deal.paymentMode ?? null,
+        transactionReference: deal.transactionReference ?? null,
+        paymentRemarks: deal.paymentRemarks ?? null,
+        isWon: !!deal.stageId && stages.some((s) => s.id === deal.stageId && s.isWon),
         notes: deal.notes,
         createdAt: deal.createdAt.toISOString(),
       }}
       lookups={{
         stages: stages.map((s) => ({ value: s.id, label: s.name })),
+        stagesMeta: stages.map((s) => ({
+          id: s.id,
+          name: s.name,
+          isWon: s.isWon,
+          isLost: s.isLost,
+        })),
         companies: companies.map((c) => ({ value: c.id, label: c.name })),
         types: types.map((t) => ({ value: t.id, label: t.name })),
         sources: sources.map((s) => ({ value: s.id, label: s.name })),
@@ -276,6 +351,7 @@ export default async function DealDetailPage({
         marketingBudget: i.marketingBudget,
         b2bCommission: i.b2bCommission,
         paidAmount: i.paidAmount,
+        paidDate: i.paidDate,
         paymentStatus: i.paymentStatus,
         taggedMonth: i.taggedMonth,
         taggedYear: i.taggedYear,

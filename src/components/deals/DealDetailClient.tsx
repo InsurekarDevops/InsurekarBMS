@@ -13,6 +13,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  DealTravelAndBulkPoliciesCard,
+  type DealPolicyItem,
+  type TravelRowItem,
+} from "./DealTravelAndBulkPoliciesCard";
+import { DealInvoicesCard, type DealInvoiceItem } from "./DealInvoicesCard";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -136,6 +142,13 @@ interface DealInfo {
   marketingAfterTax: string | null;
   totalIncome: string | null;
   incomePercentage: string | null;
+  wonDate?: string | null;
+  lostReason?: string | null;
+  city?: string | null;
+  paymentMode?: string | null;
+  transactionReference?: string | null;
+  paymentRemarks?: string | null;
+  isWon?: boolean;
   notes: string | null;
   createdAt: string;
 }
@@ -153,6 +166,7 @@ interface InstalmentRow {
   marketingBudget: string;
   b2bCommission: string;
   paidAmount: string;
+  paidDate?: string | null;
   paymentStatus: string;
   taggedMonth: number | null;
   taggedYear: number | null;
@@ -163,6 +177,8 @@ interface EditableInstalment {
   label: string;
   dueDate: string;
   amount: string;
+  paidDate: string;
+  paidAmount: string;
   paymentStatus: "paid" | "due" | "partial" | "overdue";
   taggedMonth: number | null;
   taggedYear: number | null;
@@ -170,9 +186,14 @@ interface EditableInstalment {
 
 interface DealDetailProps {
   userRole: UserRole;
+  travelPostingApprovalRequired?: boolean;
+  travelRows?: TravelRowItem[];
+  dealPolicies?: DealPolicyItem[];
+  dealInvoices?: DealInvoiceItem[];
   deal: DealInfo;
   lookups: {
     stages: SearchableOption[];
+    stagesMeta?: { id: string; name: string; isWon: boolean; isLost: boolean }[];
     companies: SearchableOption[];
     types: SearchableOption[];
     sources: SearchableOption[];
@@ -255,6 +276,10 @@ function SummaryBox({ label, value }: { label: string; value: string }) {
 
 export function DealDetailClient({
   userRole,
+  travelPostingApprovalRequired = false,
+  travelRows = [],
+  dealPolicies = [],
+  dealInvoices = [],
   deal,
   lookups,
   installments: initialInstallments,
@@ -265,9 +290,23 @@ export function DealDetailClient({
 }: DealDetailProps) {
   const router = useRouter();
   const canManage = userRole === "admin" || userRole === "management";
+  const canEditDeal = canManage || !deal.isWon;
 
   const [stageId, setStageId] = useState(deal.stageId ?? "");
   const [stageBusy, setStageBusy] = useState(false);
+  const [wonDialogStageId, setWonDialogStageId] = useState<string | null>(null);
+  const [wonDateInput, setWonDateInput] = useState(
+    deal.wonDate ?? new Date().toISOString().slice(0, 10),
+  );
+  const [wonPayMode, setWonPayMode] = useState(deal.paymentMode ?? "");
+  const [wonTxnRef, setWonTxnRef] = useState(deal.transactionReference ?? "");
+  const [wonRemarks, setWonRemarks] = useState(deal.paymentRemarks ?? "");
+  const [lostDialogStageId, setLostDialogStageId] = useState<string | null>(
+    null,
+  );
+  const [lostReasonInput, setLostReasonInput] = useState(
+    deal.lostReason ?? "",
+  );
 
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -296,6 +335,8 @@ export function DealDetailClient({
       amount: String(
         Number(i.amount) > 0 ? i.amount : i.grossPremium || "0",
       ),
+      paidDate: i.paidDate ?? "",
+      paidAmount: i.paidAmount ?? "0",
       paymentStatus:
         i.paymentStatus === "paid"
           ? "paid"
@@ -311,8 +352,17 @@ export function DealDetailClient({
   const [savingPlan, setSavingPlan] = useState(false);
 
   const handleStageChange = async (nextStageId: string) => {
-    setStageId(nextStageId);
     if (!nextStageId || nextStageId === deal.stageId) return;
+    const meta = lookups.stagesMeta?.find((s) => s.id === nextStageId);
+    if (meta?.isWon) {
+      setWonDialogStageId(nextStageId);
+      return;
+    }
+    if (meta?.isLost) {
+      setLostDialogStageId(nextStageId);
+      return;
+    }
+    setStageId(nextStageId);
     setStageBusy(true);
     const res = await updateDealStageAction({
       dealId: deal.id,
@@ -324,6 +374,47 @@ export function DealDetailClient({
       setStageId(deal.stageId ?? "");
       return;
     }
+    toast.success("Deal stage updated.");
+    router.refresh();
+  };
+
+  const confirmWonStage = async () => {
+    if (!wonDialogStageId) return;
+    setStageBusy(true);
+    const res = await updateDealStageAction({
+      dealId: deal.id,
+      stageId: wonDialogStageId,
+      wonDate: wonDateInput,
+      paymentMode: wonPayMode,
+      transactionReference: wonTxnRef,
+      paymentRemarks: wonRemarks,
+    });
+    setStageBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    setStageId(wonDialogStageId);
+    setWonDialogStageId(null);
+    toast.success("Deal marked as Won.");
+    router.refresh();
+  };
+
+  const confirmLostStage = async () => {
+    if (!lostDialogStageId) return;
+    setStageBusy(true);
+    const res = await updateDealStageAction({
+      dealId: deal.id,
+      stageId: lostDialogStageId,
+      lostReason: lostReasonInput,
+    });
+    setStageBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    setStageId(lostDialogStageId);
+    setLostDialogStageId(null);
     toast.success("Deal stage updated.");
     router.refresh();
   };
@@ -343,6 +434,8 @@ export function DealDetailClient({
         label: r.label || `Instalment ${idx + 1}`,
         dueDate: r.dueDate || null,
         amount: r.amount.trim(),
+        paidDate: r.paidDate || null,
+        paidAmount: r.paidAmount.trim() || "0",
         paymentStatus: r.paymentStatus,
         taggedMonth: r.taggedMonth,
         taggedYear: r.taggedYear,
@@ -460,16 +553,18 @@ export function DealDetailClient({
       const amt = toDec(r.amount);
       grossAll = grossAll.add(amt);
       if (r.paymentStatus === "paid") {
-        collected = collected.add(amt);
+        const paid = toDec(r.paidAmount);
+        collected = collected.add(paid.gt(0) ? paid : amt);
       }
     }
     const outstanding = Decimal.max(0, grossAll.sub(collected));
-    const ratio = incomeStats.gross.gt(0)
-      ? grossAll.div(incomeStats.gross)
-      : new Decimal(1);
+    // Only paid instalments count toward income & tagged business
+    const paidRatio = incomeStats.gross.gt(0)
+      ? collected.div(incomeStats.gross)
+      : new Decimal(0);
     const netAll = incomeStats.net.gt(0)
-      ? incomeStats.net.mul(ratio)
-      : grossAll;
+      ? incomeStats.net.mul(paidRatio)
+      : collected;
     const commBefore = netAll.mul(incomeStats.commPct).div(100);
     const commTax = commBefore.mul("0.17");
     const commAfter = commBefore.sub(commTax);
@@ -530,13 +625,15 @@ export function DealDetailClient({
               disabled={stageBusy}
             />
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setEditOpen(true)}
-          >
-            <Pencil className="w-3.5 h-3.5 mr-1.5" /> Edit Deal
-          </Button>
+          {canEditDeal && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setEditOpen(true)}
+            >
+              <Pencil className="w-3.5 h-3.5 mr-1.5" /> Edit Deal
+            </Button>
+          )}
           {canManage && (
             <Button
               variant="destructive"
@@ -602,10 +699,18 @@ export function DealDetailClient({
         <Card className="lg:col-span-1">
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-semibold">
-              Premium &amp; Income
+              {canManage ? "Premium & Income" : "Tagged Premium"}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-0.5">
+            {!canManage ? (
+              <IncomeRow
+                label="Tagged Premium (auto)"
+                value={fmtPKR(incomeStats.taggedAuto.toNumber())}
+                bold
+              />
+            ) : (
+              <>
             <IncomeRow
               label="Gross Premium"
               value={fmtPKR(incomeStats.gross.toNumber())}
@@ -688,6 +793,8 @@ export function DealDetailClient({
               value={fmtPKR(incomeStats.taggedAuto.toNumber())}
               bold
             />
+              </>
+            )}
           </CardContent>
         </Card>
       </div>
@@ -711,7 +818,9 @@ export function DealDetailClient({
                     <th className="text-left pb-2 px-3 font-medium">
                       Due Date
                     </th>
-                    <th className="text-left pb-2 px-3 font-medium">Amount</th>
+                    <th className="text-left pb-2 px-3 font-medium">Amount Due</th>
+                    <th className="text-left pb-2 px-3 font-medium">Paid Date</th>
+                    <th className="text-left pb-2 px-3 font-medium">Paid Amount</th>
                     <th className="text-left pb-2 px-3 font-medium">
                       Payment Status
                     </th>
@@ -741,7 +850,7 @@ export function DealDetailClient({
                           }
                         />
                       </td>
-                      <td className="py-3 px-3 min-w-[200px]">
+                      <td className="py-3 px-3 min-w-[160px]">
                         <MoneyInput
                           value={row.amount}
                           onChange={(e) =>
@@ -749,6 +858,33 @@ export function DealDetailClient({
                               prev.map((item, i) =>
                                 i === idx
                                   ? { ...item, amount: e.target.value }
+                                  : item,
+                              ),
+                            )
+                          }
+                          className="text-right tabular-nums"
+                        />
+                      </td>
+                      <td className="py-3 px-3 min-w-[160px]">
+                        <DateField
+                          value={row.paidDate}
+                          onChange={(d) =>
+                            setRows((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, paidDate: d } : item,
+                              ),
+                            )
+                          }
+                        />
+                      </td>
+                      <td className="py-3 px-3 min-w-[160px]">
+                        <MoneyInput
+                          value={row.paidAmount}
+                          onChange={(e) =>
+                            setRows((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, paidAmount: e.target.value }
                                   : item,
                               ),
                             )
@@ -827,6 +963,8 @@ export function DealDetailClient({
                     label: `Instalment ${prev.length + 1}`,
                     dueDate: new Date().toISOString().slice(0, 10),
                     amount: "0",
+                    paidDate: "",
+                    paidAmount: "0",
                     paymentStatus: "due",
                     taggedMonth: null,
                     taggedYear: null,
@@ -1165,6 +1303,18 @@ export function DealDetailClient({
       </Card>
 
       {/* Dialogs */}
+      <DealTravelAndBulkPoliciesCard
+        dealId={deal.id}
+        dealNetPremium={deal.netPremium}
+        isTravel={deal.typeName.toLowerCase().includes("travel")}
+        canManage={canManage}
+        approvalRequired={travelPostingApprovalRequired}
+        travelRows={travelRows}
+        policies={dealPolicies}
+      />
+
+      <DealInvoicesCard invoices={dealInvoices} />
+
       <EditDealDialog
         open={editOpen}
         onOpenChange={setEditOpen}
@@ -1172,6 +1322,107 @@ export function DealDetailClient({
         lookups={lookups}
         onSaved={() => router.refresh()}
       />
+
+      <Dialog
+        open={wonDialogStageId !== null}
+        onOpenChange={(v) => !v && setWonDialogStageId(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Mark Deal Won — Payment Details</DialogTitle>
+            <DialogDescription>
+              Won Date defaults to today (editable). Payment Mode and
+              Transaction Reference are required.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <Label>Won Date *</Label>
+              <DateField value={wonDateInput} onChange={setWonDateInput} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Payment Mode *</Label>
+              <Select value={wonPayMode} onValueChange={setWonPayMode}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Select mode..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="IBFT">IBFT</SelectItem>
+                  <SelectItem value="Cheque">Cheque</SelectItem>
+                  <SelectItem value="Cash">Cash</SelectItem>
+                  <SelectItem value="Pay Order">Pay Order</SelectItem>
+                  <SelectItem value="Online Payment">Online Payment</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Transaction / Cheque Reference *</Label>
+              <Input
+                value={wonTxnRef}
+                onChange={(e) => setWonTxnRef(e.target.value)}
+                placeholder="TID / Cheque no."
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Payment Remarks</Label>
+              <Input
+                value={wonRemarks}
+                onChange={(e) => setWonRemarks(e.target.value)}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setWonDialogStageId(null)}
+              disabled={stageBusy}
+            >
+              Cancel
+            </Button>
+            <Button onClick={confirmWonStage} disabled={stageBusy}>
+              {stageBusy ? "Saving..." : "Confirm Won"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={lostDialogStageId !== null}
+        onOpenChange={(v) => !v && setLostDialogStageId(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Lost Reason</DialogTitle>
+            <DialogDescription>
+              Provide the reason this deal was lost or marked junk.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="py-2">
+            <Textarea
+              rows={3}
+              value={lostReasonInput}
+              onChange={(e) => setLostReasonInput(e.target.value)}
+              placeholder="Enter lost reason..."
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setLostDialogStageId(null)}
+              disabled={stageBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmLostStage}
+              disabled={stageBusy}
+            >
+              {stageBusy ? "Saving..." : "Confirm"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <DeleteDealDialog
         open={deleteOpen}
@@ -1254,6 +1505,7 @@ function EditDealDialog({
   onSaved: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [city, setCity] = useState(deal.city ?? "");
   const [dealType, setDealType] = useState<"fresh" | "renewal">(
     deal.dealType === "renewal" ? "renewal" : "fresh",
   );
@@ -1283,6 +1535,7 @@ function EditDealDialog({
     setBusy(true);
     const res = await updateDealDetailsAction({
       dealId: deal.id,
+      city: city.trim() || null,
       dealType,
       coverNoteNumber: coverNoteNumber || null,
       policyNumber: policyNumber || null,
@@ -1338,6 +1591,14 @@ function EditDealDialog({
                   <SelectItem value="renewal">Renewal</SelectItem>
                 </SelectContent>
               </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>City</Label>
+              <Input
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g. Lahore"
+              />
             </div>
             <div className="space-y-1.5">
               <Label>Insurance Company</Label>

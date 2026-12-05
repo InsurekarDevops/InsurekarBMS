@@ -8,6 +8,8 @@ import { db } from "@/db";
 import {
   appSettings,
   deals,
+  dealStages,
+  dealStageRemarks,
   profiles,
   dealInstallments,
   dealStageHistory,
@@ -21,6 +23,7 @@ import {
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import {
+  deriveTaggedPeriod,
   generatePaymentSchedule,
   validateCustomInstallmentSum,
   validateTravelTransferMatch,
@@ -104,11 +107,6 @@ const CreateDealSchema = z.object({
   travelTransfers: z.array(TravelTransferSchema).optional(),
   
   notes: z.string().trim().optional().nullable(),
-});
-
-const UpdateDealStageSchema = z.object({
-  dealId: z.string().uuid("Validation: Invalid deal ID"),
-  stageId: z.string().uuid("Validation: Invalid stage ID"),
 });
 
 /**
@@ -341,6 +339,16 @@ function buildDealScopeWhere(scope: ServerVisibilityScope, dealId: string) {
   );
 }
 
+const UpdateDealStageSchema = z.object({
+  dealId: z.string().uuid("Validation: Invalid deal ID"),
+  stageId: z.string().uuid("Validation: Invalid stage ID"),
+  wonDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  paymentMode: z.string().trim().optional().nullable(),
+  transactionReference: z.string().trim().optional().nullable(),
+  paymentRemarks: z.string().trim().optional().nullable(),
+  lostReason: z.string().trim().max(500).optional().nullable(),
+});
+
 export async function updateDealStageAction(
   input: z.infer<typeof UpdateDealStageSchema>,
 ) {
@@ -354,9 +362,49 @@ export async function updateDealStageAction(
       throw new Error("Forbidden: Deal not found or access denied.");
     }
 
+    if (existing.stageId && scope.role !== "admin" && scope.role !== "management") {
+      const st = await db.query.dealStages.findFirst({
+        where: eq(dealStages.id, existing.stageId),
+      });
+      if (st?.isWon) {
+        throw new Error("Forbidden: Only Admin or Management can edit a Won deal.");
+      }
+    }
+
+    const targetStage = await db.query.dealStages.findFirst({
+      where: eq(dealStages.id, parsed.stageId),
+    });
+
+    const patch: Record<string, unknown> = {
+      stageId: parsed.stageId,
+      updatedAt: new Date(),
+    };
+
+    if (targetStage?.isWon) {
+      const wonDate = parsed.wonDate || existing.wonDate || new Date().toISOString().slice(0, 10);
+      const mode = parsed.paymentMode ?? existing.paymentMode;
+      const ref = parsed.transactionReference ?? existing.transactionReference;
+      if (!mode || !ref) {
+        throw new Error(
+          "Validation: Payment Mode and Transaction Reference are required before marking a deal Won.",
+        );
+      }
+      patch.wonDate = wonDate;
+      patch.paymentReceiveDate = wonDate;
+      patch.paymentMode = mode;
+      patch.transactionReference = ref;
+      if (parsed.paymentRemarks !== undefined) {
+        patch.paymentRemarks = parsed.paymentRemarks;
+      }
+    }
+
+    if (targetStage?.isLost && parsed.lostReason) {
+      patch.lostReason = parsed.lostReason;
+    }
+
     const [updated] = await db
       .update(deals)
-      .set({ stageId: parsed.stageId, updatedAt: new Date() })
+      .set(patch)
       .where(whereClause)
       .returning();
 
@@ -366,6 +414,7 @@ export async function updateDealStageAction(
         fromStageId: existing.stageId,
         toStageId: parsed.stageId,
         changedBy: scope.profileId,
+        note: parsed.lostReason || null,
       });
     }
 
@@ -374,6 +423,30 @@ export async function updateDealStageAction(
     revalidatePath("/dashboard");
     revalidatePath("/pipeline");
     return updated;
+  });
+}
+
+export async function addDealStageRemarkAction(input: {
+  dealId: string;
+  stageId?: string | null;
+  remark: string;
+}) {
+  return safeActionHandler(async () => {
+    const scope = await getServerVisibilityScope();
+    const dealId = z.string().uuid().parse(input.dealId);
+    const remark = z.string().trim().min(1, "Validation: Remark is required").parse(input.remark);
+    const [created] = await db
+      .insert(dealStageRemarks)
+      .values({
+        dealId,
+        stageId: input.stageId ?? null,
+        remark,
+        createdBy: scope.profileId,
+      })
+      .returning();
+    revalidatePath(`/deals/${dealId}`);
+    revalidatePath("/pipeline");
+    return created;
   });
 }
 
@@ -413,6 +486,8 @@ export async function softDeleteDealAction(
 
 const UpdateDealDetailsSchema = z.object({
   dealId: z.string().uuid("Validation: Invalid deal ID"),
+  clientId: z.string().uuid().optional().nullable(),
+  city: z.string().trim().max(120).optional().nullable(),
   dealType: z.enum(["fresh", "renewal"]),
   coverNoteNumber: z.string().trim().max(100).optional().nullable(),
   policyNumber: z.string().trim().max(100).optional().nullable(),
@@ -447,6 +522,15 @@ export async function updateDealDetailsAction(
       throw new Error("Forbidden: Deal not found or access denied.");
     }
 
+    if (existing.stageId && scope.role !== "admin" && scope.role !== "management") {
+      const st = await db.query.dealStages.findFirst({
+        where: eq(dealStages.id, existing.stageId),
+      });
+      if (st?.isWon) {
+        throw new Error("Forbidden: Only Admin or Management can edit a Won deal.");
+      }
+    }
+
     const gross = new Decimal(parsed.grossPremium);
     const net = new Decimal(parsed.netPremium);
     const commPct = new Decimal(parsed.commissionPercentage);
@@ -468,6 +552,8 @@ export async function updateDealDetailsAction(
     const [updated] = await db
       .update(deals)
       .set({
+        clientId: parsed.clientId ?? existing.clientId,
+        city: parsed.city ?? existing.city,
         dealType: parsed.dealType,
         coverNoteNumber: parsed.coverNoteNumber || null,
         policyNumber: parsed.policyNumber || null,
@@ -514,6 +600,8 @@ const SaveInstalmentRowSchema = z.object({
   label: z.string().trim().max(100).optional().nullable(),
   dueDate: z.string().optional().nullable(),
   amount: MoneyStringSchema,
+  paidDate: z.string().optional().nullable(),
+  paidAmount: MoneyStringSchema.optional().nullable(),
   paymentStatus: z.enum(["pending", "paid", "partial", "overdue", "due"]).default("due"),
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
@@ -554,15 +642,18 @@ export async function saveDealInstallmentsAction(
         parsed.installments.map((row, idx) => {
           const prev = row.id ? existingById.get(row.id) : undefined;
           const amt = new Decimal(row.amount).toFixed(2);
-          const isPaid = row.paymentStatus === "paid";
-          const normalizedStatus = row.paymentStatus === "due" ? "pending" : row.paymentStatus;
+          const paidAmtDec = new Decimal(row.paidAmount ?? (row.paymentStatus === "paid" ? amt : "0"));
+          const isPaid = row.paymentStatus === "paid" || paidAmtDec.gte(amt);
+          const effectivePaidDate = row.paidDate || (isPaid ? prev?.paidDate ?? new Date().toISOString().slice(0, 10) : null);
+          const derived = deriveTaggedPeriod(effectivePaidDate);
+          const normalizedStatus = isPaid ? "paid" : row.paymentStatus === "due" ? "pending" : row.paymentStatus;
           return {
             dealId: parsed.dealId,
             installmentNumber: idx + 1,
             label: row.label || `Instalment ${idx + 1}`,
             amount: amt,
             grossPremium: amt,
-            netPremium: prev?.netPremium && new Decimal(prev.netPremium).gt(0) ? prev.netPremium : amt,
+            netPremium: paidAmtDec.gt(0) ? paidAmtDec.toFixed(2) : (prev?.netPremium && new Decimal(prev.netPremium).gt(0) ? prev.netPremium : amt),
             loading: prev?.loading ?? "0",
             commission: prev?.commission ?? "0",
             commissionPercentage: prev?.commissionPercentage ?? existingDeal.commissionPercentage,
@@ -572,13 +663,13 @@ export async function saveDealInstallmentsAction(
             b2bCommissionType: prev?.b2bCommissionType ?? "fixed",
             b2bCommissionPercentage: prev?.b2bCommissionPercentage ?? "0",
             b2bTakerName: prev?.b2bTakerName ?? existingDeal.b2bTakerName,
-            paidAmount: isPaid ? amt : "0",
+            paidAmount: paidAmtDec.toFixed(2),
             paymentStatus: normalizedStatus,
-            collectionStatus: isPaid ? "paid" : "due",
+            collectionStatus: isPaid ? "paid" : paidAmtDec.gt(0) ? "partial" : "due",
             dueDate: row.dueDate || null,
-            paidDate: isPaid ? prev?.paidDate ?? new Date().toISOString().slice(0, 10) : null,
-            taggedMonth: row.taggedMonth ?? prev?.taggedMonth ?? null,
-            taggedYear: row.taggedYear ?? prev?.taggedYear ?? null,
+            paidDate: effectivePaidDate,
+            taggedMonth: isPaid ? (row.taggedMonth ?? derived.taggedMonth) : null,
+            taggedYear: isPaid ? (row.taggedYear ?? derived.taggedYear) : null,
             createdBy: scope.profileId,
           };
         }),
