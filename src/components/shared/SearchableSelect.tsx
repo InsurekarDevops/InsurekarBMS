@@ -83,7 +83,9 @@ export function SearchableSelect({
         align="start"
       >
         <Command>
-          <CommandInput placeholder={searchPlaceholder} className="h-9" />
+          {options.length > 5 && (
+            <CommandInput placeholder={searchPlaceholder} className="h-9" />
+          )}
           <CommandList className="max-h-60 overflow-y-auto">
             <CommandEmpty className="p-3 text-xs text-muted-foreground text-center">
               {emptyText}

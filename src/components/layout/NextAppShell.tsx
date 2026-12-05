@@ -306,7 +306,7 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
             <div>
               <div className="font-semibold leading-tight">Insurekar</div>
               <div className="text-xs text-sidebar-foreground/60">
-                CRM &amp; ERP
+                BMS &amp; ERP
               </div>
             </div>
           </div>

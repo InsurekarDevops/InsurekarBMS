@@ -291,6 +291,7 @@ export function DealDetailClient({
   const router = useRouter();
   const canManage = userRole === "admin" || userRole === "management";
   const canEditDeal = canManage || !deal.isWon;
+  const isTravel = /travel/i.test(deal.typeName);
 
   const [stageId, setStageId] = useState(deal.stageId ?? "");
   const [stageBusy, setStageBusy] = useState(false);
@@ -696,6 +697,7 @@ export function DealDetailClient({
           </CardContent>
         </Card>
 
+        {!isTravel && (
         <Card className="lg:col-span-1">
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-semibold">
@@ -797,6 +799,7 @@ export function DealDetailClient({
             )}
           </CardContent>
         </Card>
+        )}
       </div>
 
       {/* Instalment Plan */}

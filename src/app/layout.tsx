@@ -11,9 +11,9 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "InsureBroker CRM — Insurance Brokerage Platform",
+  title: "Insurekar BMS — Insurekar Broker Management System",
   description:
-    "Enterprise insurance brokerage CRM & ERP — clients, deals, commissions, renewals, documents and team performance.",
+    "Insurekar Broker Management System (BMS) — clients, deals, commissions, renewals, documents and team performance.",
   icons: {
     icon: "/favicon.png",
   },

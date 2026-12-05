@@ -67,7 +67,8 @@ export function computeUnifiedFinancialMetrics(
     let dealNet = new Decimal(deal.netPremium || 0);
     let dealTagged = dealNet.times(basePct);
 
-    // For active/won installment plans, recognize paid installments consistently
+    // Tag only when paid: non-Won deals without paid installments have 0 tagged business
+    let hasPaidInstallment = false;
     if (dealInstallments.length > 0) {
       let paidGross = new Decimal(0);
       let paidNet = new Decimal(0);
@@ -76,6 +77,7 @@ export function computeUnifiedFinancialMetrics(
           inst.paymentStatus === "paid" ||
           new Decimal(inst.paidAmount || 0).gt(0);
         if (isPaid) {
+          hasPaidInstallment = true;
           paidGross = paidGross.plus(
             new Decimal(inst.grossPremium || inst.paidAmount || 0),
           );
@@ -86,7 +88,13 @@ export function computeUnifiedFinancialMetrics(
         dealGross = paidGross.gt(0) ? paidGross : dealGross;
         dealNet = paidNet.gt(0) ? paidNet : dealNet;
         dealTagged = dealNet.times(basePct);
+      } else if (hasPaidInstallment) {
+        dealTagged = paidNet.times(basePct);
+      } else {
+        dealTagged = new Decimal(0);
       }
+    } else if (!deal.isWon) {
+      dealTagged = new Decimal(0);
     }
 
     activeGross = activeGross.plus(dealGross);

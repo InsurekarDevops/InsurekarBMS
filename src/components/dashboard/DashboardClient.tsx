@@ -54,6 +54,7 @@ export interface DashboardDealRow extends FinancialDealInput {
   assignedDoId: string | null;
   teamLeadId: string | null;
   teamId: string | null;
+  paymentReceiveDate?: string | null;
   createdAt: string;
 }
 
@@ -193,21 +194,46 @@ export function DashboardClient({
   }, [role, selectedUserId, currentUserId]);
 
   const filteredDeals = useMemo(() => {
-    return deals.filter((d) => {
-      if (!matchesProductionScope(d, productionScope)) return false;
-      const dt = new Date(d.createdAt);
+    const instMap = new Map<string, FinancialInstallmentInput[]>();
+    for (const inst of installments) {
+      const list = instMap.get(inst.dealId) ?? [];
+      list.push(inst);
+      instMap.set(inst.dealId, list);
+    }
+
+    const matchesDate = (dateStr: string | null | undefined) => {
+      if (!dateStr) return false;
+      const dt = new Date(dateStr);
+      if (Number.isNaN(dt.getTime())) return false;
       if (selectedYear !== "all" && String(dt.getFullYear()) !== selectedYear) {
         return false;
       }
       if (selectedMonth !== "all" && String(dt.getMonth()) !== selectedMonth) {
         return false;
       }
+      return true;
+    };
+
+    return deals.filter((d) => {
+      if (!matchesProductionScope(d, productionScope)) return false;
       if (selectedStageId !== "all" && d.stageId !== selectedStageId) {
         return false;
       }
-      return true;
+      if (selectedYear === "all" && selectedMonth === "all") {
+        return true;
+      }
+      const dealInsts = (instMap.get(d.id) ?? []) as Array<
+        FinancialInstallmentInput & { paidDate?: string | null }
+      >;
+      const paidInsts = dealInsts.filter(
+        (i) => i.paymentStatus === "paid" && Boolean(i.paidDate),
+      );
+      if (paidInsts.length > 0) {
+        return paidInsts.some((i) => matchesDate(i.paidDate));
+      }
+      return matchesDate(d.paymentReceiveDate || d.createdAt);
     });
-  }, [deals, productionScope, selectedYear, selectedMonth, selectedStageId]);
+  }, [deals, installments, productionScope, selectedYear, selectedMonth, selectedStageId]);
 
   const metrics = useMemo(
     () =>
@@ -607,17 +633,17 @@ export function DashboardClient({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-9">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-9">
                 {row.stageStats.map((st) => {
                   const bgClass = st.isWon
-                    ? "bg-emerald-50/80 border-emerald-100"
+                    ? "bg-emerald-50/80 border-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-800/60"
                     : st.isLost
-                      ? "bg-rose-50/80 border-rose-100"
-                      : "bg-slate-50/70 border-slate-100";
+                      ? "bg-rose-50/80 border-rose-100 dark:bg-rose-950/40 dark:border-rose-800/60"
+                      : "bg-slate-50/70 border-slate-100 dark:bg-slate-800/60 dark:border-slate-700/70";
                   const textClass = st.isWon
-                    ? "text-emerald-700"
+                    ? "text-emerald-700 dark:text-emerald-400"
                     : st.isLost
-                      ? "text-rose-700"
+                      ? "text-rose-700 dark:text-rose-400"
                       : "text-foreground";
                   return (
                     <button
@@ -633,7 +659,7 @@ export function DashboardClient({
                       }
                       className={`text-left rounded-md border p-2.5 cursor-pointer hover:ring-1 hover:ring-primary/40 transition-shadow ${bgClass}`}
                     >
-                      <p className="truncate text-[11px] font-medium text-muted-foreground">
+                      <p className="text-[11px] font-medium text-muted-foreground leading-tight break-words">
                         {st.name}
                       </p>
                       <p
@@ -657,12 +683,12 @@ export function DashboardClient({
                       stageName: "Outstanding Premium",
                     })
                   }
-                  className="text-left rounded-md border border-amber-100 bg-amber-50/80 p-2.5 cursor-pointer hover:ring-1 hover:ring-amber-400 transition-shadow"
+                  className="text-left rounded-md border border-amber-100 bg-amber-50/80 dark:border-amber-800/60 dark:bg-amber-950/40 p-2.5 cursor-pointer hover:ring-1 hover:ring-amber-400 transition-shadow"
                 >
-                  <p className="truncate text-[11px] font-medium text-muted-foreground">
+                  <p className="text-[11px] font-medium text-muted-foreground leading-tight break-words">
                     Outstanding Premium
                   </p>
-                  <p className="mt-1 text-sm font-bold tabular-nums text-amber-700">
+                  <p className="mt-1 text-sm font-bold tabular-nums text-amber-700 dark:text-amber-400">
                     {fmtPKR(row.outstandingAmount)}
                   </p>
                   <p className="text-[11px] text-muted-foreground">
@@ -812,7 +838,7 @@ export function DashboardClient({
                           {fmtPKR(Number(d.netPremium || 0))}
                         </td>
                         <td className="p-2 text-right">
-                          {fmtPKR(Number(d.taggedPremium || 0))}
+                          {fmtPKR(d.isWon ? Number(d.taggedPremium || 0) : 0)}
                         </td>
                         <td className="p-2 text-right">
                           {new Date(d.createdAt).toLocaleDateString()}
@@ -826,6 +852,60 @@ export function DashboardClient({
           })()}
         </DialogContent>
       </Dialog>
+
+      {(role === "admin" || role === "management") && staffOptions.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-semibold">
+              Won vs. Tagged Business (Per User)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-muted/50 text-muted-foreground">
+                <tr>
+                  <th className="text-left p-3">User</th>
+                  <th className="text-right p-3">Won Deals</th>
+                  <th className="text-right p-3">Won Gross</th>
+                  <th className="text-right p-3">Won Net</th>
+                  <th className="text-right p-3">Tagged Business</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {staffOptions.map((u) => {
+                  const userDeals = filteredDeals.filter((d) => d.assignedDoId === u.value);
+                  const um = computeUnifiedFinancialMetrics(
+                    userDeals,
+                    installments.reduce((m, i) => {
+                      const arr = m.get(i.dealId) ?? [];
+                      arr.push(i);
+                      m.set(i.dealId, arr);
+                      return m;
+                    }, new Map<string, typeof installments>()),
+                    defaultBasePercentage,
+                  );
+                  if (um.wonCount === 0 && Number(um.wonGrossPremium) === 0) return null;
+                  return (
+                    <tr key={u.value} className="hover:bg-muted/30">
+                      <td className="p-3 font-medium">{u.label}</td>
+                      <td className="p-3 text-right tabular-nums">{um.wonCount}</td>
+                      <td className="p-3 text-right tabular-nums">
+                        {fmtPKR(Number(um.wonGrossPremium))}
+                      </td>
+                      <td className="p-3 text-right tabular-nums">
+                        {fmtPKR(Number(um.wonNetPremium))}
+                      </td>
+                      <td className="p-3 text-right font-semibold tabular-nums">
+                        {fmtPKR(Number(um.wonTaggedPremium))}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
     </div>
   );
 }

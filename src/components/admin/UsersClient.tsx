@@ -217,9 +217,30 @@ export function UsersClient({
                     />
                   </td>
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
-                    {u.lastLoginAt ? (
-                      fmtDate(u.lastLoginAt)
-                    ) : (
+                    {u.lastLoginAt ? (() => {
+                      const diffSec = Math.max(0, Math.floor((Date.now() - new Date(u.lastLoginAt).getTime()) / 1000));
+                      if (diffSec < 300) {
+                        return (
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                            <Badge variant="outline" className="text-[11px] font-medium border-emerald-200 bg-emerald-50 text-emerald-700">
+                              Online ({diffSec < 60 ? `${diffSec}s` : `${Math.floor(diffSec / 60)}m`} ago)
+                            </Badge>
+                          </div>
+                        );
+                      }
+                      if (diffSec < 3600) {
+                        return <span className="text-xs tabular-nums">{Math.floor(diffSec / 60)}m ago</span>;
+                      }
+                      if (diffSec < 86400) {
+                        return <span className="text-xs tabular-nums">{Math.floor(diffSec / 3600)}h ago</span>;
+                      }
+                      return (
+                        <span className="text-xs tabular-nums" title={new Date(u.lastLoginAt).toLocaleString()}>
+                          {fmtDate(u.lastLoginAt)} {new Date(u.lastLoginAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
+                        </span>
+                      );
+                    })() : (
                       <Badge variant="outline" className="text-[11px] font-normal text-muted-foreground">
                         Never
                       </Badge>

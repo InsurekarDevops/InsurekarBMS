@@ -189,11 +189,18 @@ export default function SignInPage() {
   return (
     <div className="min-h-screen grid lg:grid-cols-2">
       <div className="hidden lg:flex flex-col justify-between p-12 bg-sidebar text-sidebar-foreground">
-        <div className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-md bg-sidebar-primary text-sidebar-primary-foreground grid place-items-center font-bold">
-            IB
+        <div className="flex items-center gap-3">
+          <img
+            src="/favicon.png"
+            alt="Insurekar"
+            className="w-10 h-10 rounded-md object-contain bg-white/10 p-1"
+          />
+          <div>
+            <div className="font-semibold text-lg leading-tight">Insurekar</div>
+            <div className="text-xs text-sidebar-foreground/70">
+              Insurekar Broker Management System
+            </div>
           </div>
-          <div className="font-semibold text-lg">InsureBroker</div>
         </div>
         <div>
           <h2 className="text-3xl font-semibold leading-tight">

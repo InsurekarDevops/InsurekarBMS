@@ -70,6 +70,7 @@ const CreateDealSchema = z.object({
   insuranceTypeId: z.string().uuid().optional().nullable(),
   sourceId: z.string().uuid().optional().nullable(),
   assignedDoId: z.string().uuid().optional().nullable(),
+  city: z.string().trim().max(120).optional().nullable(),
   
   // Financial fields
   grossPremium: MoneyStringSchema,
@@ -205,9 +206,14 @@ export async function createDealAction(
     const baseSetting = await db.query.appSettings.findFirst({
       where: eq(appSettings.key, "tagged_premium_base_percentage"),
     });
+    const targetStage = await db.query.dealStages.findFirst({
+      where: eq(dealStages.id, parsed.stageId),
+    });
     const basePct = new Decimal(baseSetting?.value ?? "13");
     const netDec = new Decimal(parsed.netPremium);
-    const taggedDec = netDec.times(basePct.div(100));
+    const taggedDec = targetStage?.isWon
+      ? netDec.times(basePct.div(100))
+      : new Decimal(0);
 
     const dealNumber = `IB-${Date.now().toString().slice(-6)}`;
 
@@ -227,6 +233,7 @@ export async function createDealAction(
         assignedDoId,
         teamId: doProfile?.teamId ?? session.teamId,
         teamLeadId: doProfile?.team?.leadId ?? null,
+        city: parsed.city ?? null,
         
         // Financial fields
         grossPremium: new Decimal(parsed.grossPremium).toFixed(2),

@@ -13,6 +13,7 @@ import {
   type SearchableOption,
 } from "@/components/shared/SearchableSelect";
 import { createDealAction } from "@/actions/deals.actions";
+import { PaymentScheduleBuilder } from "@/components/deals/PaymentScheduleBuilder";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { fmtPKR } from "@/lib/format";
 import { toast } from "sonner";
@@ -80,7 +81,21 @@ export function NewDealClient({
   >("fixed");
   const [b2bCommission, setB2bCommission] = useState("0");
   const [notes, setNotes] = useState("");
+  const [lostReason, setLostReason] = useState("");
+  const isLostStage = useMemo(
+    () => /lost/i.test(stageOptions.find((s) => s.value === stageId)?.label ?? ""),
+    [stageOptions, stageId],
+  );
+  const [city, setCity] = useState("");
+  const [customInstallments, setCustomInstallments] = useState<
+    Array<{ dueDate: string; amount: string }>
+  >([]);
   const [receiptFiles, setReceiptFiles] = useState<File[]>([]);
+
+  const canSeeFullCalculations = role === "admin" || role === "management";
+  const selectedTypeLabel =
+    typeOptions.find((t) => t.value === typeId)?.label ?? "";
+  const isTravel = /travel/i.test(selectedTypeLabel);
 
   const isTravelProduct = useMemo(
     () =>
@@ -180,6 +195,10 @@ export function NewDealClient({
       return;
     }
 
+    if (isLostStage && !lostReason.trim()) {
+      toast.error("Lost Reason is required when selecting a Lost stage.");
+      return;
+    }
     setBusy(true);
     const res = await createDealAction({
       submissionKey,
@@ -190,6 +209,7 @@ export function NewDealClient({
       insuranceTypeId: typeId || null,
       sourceId: sourceId || null,
       assignedDoId: assignedDoId || null,
+      city: city.trim() || null,
       grossPremium,
       netPremium,
       commissionPercentage: effectiveCommissionPct,
@@ -200,6 +220,10 @@ export function NewDealClient({
       policyStartDate: policyStartDate || null,
       policyEndDate: policyEndDate || null,
       paymentSchedule: paymentSchedule as "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom",
+      customInstallments:
+        paymentSchedule === "Custom" && customInstallments.length > 0
+          ? customInstallments
+          : undefined,
       loading: loadingAmount || "0",
       paymentDestination,
       paymentMode: paymentMethod || null,
@@ -208,7 +232,9 @@ export function NewDealClient({
       paymentRemarks: paymentRemarks || null,
       b2bCommissionType,
       b2bCommission: b2bCommission || "0",
-      notes: notes || null,
+      notes: isLostStage && lostReason.trim()
+        ? `${notes ? `${notes}\n` : ""}Lost Reason: ${lostReason.trim()}`
+        : notes || null,
     });
     if (res.error) {
       setBusy(false);
@@ -320,6 +346,17 @@ export function NewDealClient({
                 searchPlaceholder="Search stage..."
               />
             </div>
+            {isLostStage && (
+              <div className="space-y-1.5">
+                <Label htmlFor="lostReason">Lost Reason *</Label>
+                <Input
+                  id="lostReason"
+                  value={lostReason}
+                  onChange={(e) => setLostReason(e.target.value)}
+                  placeholder="Enter reason for marking deal as Lost..."
+                />
+              </div>
+            )}
 
             <div className="space-y-1.5">
               <Label>Lead Source</Label>
@@ -374,6 +411,16 @@ export function NewDealClient({
                 value={coverNoteNumber}
                 onChange={(e) => setCoverNoteNumber(e.target.value)}
                 placeholder="Optional cover note #..."
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="dealCity">City</Label>
+              <Input
+                id="dealCity"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="e.g., Lahore, Karachi..."
               />
             </div>
 
@@ -551,6 +598,21 @@ export function NewDealClient({
         </Card>
         )}
 
+        {paymentSchedule === "Custom" && (
+          <Card>
+            <CardContent className="pt-6">
+              <PaymentScheduleBuilder
+                scheduleType={paymentSchedule as "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom"}
+                onScheduleTypeChange={(t) => setPaymentSchedule(t)}
+                totalAmount={grossPremium}
+                policyStartDate={policyStartDate || new Date().toISOString().slice(0, 10)}
+                customInstallments={customInstallments}
+                onCustomInstallmentsChange={setCustomInstallments}
+              />
+            </CardContent>
+          </Card>
+        )}
+
         {paymentDestination === "company" && (
           <Card>
             <CardHeader>
@@ -688,65 +750,71 @@ export function NewDealClient({
         </div>
       </form>
 
+      {!isTravel && (
       <Card className="lg:col-span-4 lg:sticky lg:top-6">
         <CardHeader className="pb-3">
           <CardTitle className="text-base font-semibold">
-            Live Calculations
+            {canSeeFullCalculations ? "Live Calculations" : "Tagged Business"}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-2.5 text-sm">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Gross Premium</span>
-            <span className="font-medium tabular-nums">{fmtPKR(liveCalc.gross)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Net Premium (manual)</span>
-            <span className="font-medium tabular-nums">{fmtPKR(liveCalc.net)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Commission Before Tax</span>
-            <span className="font-medium tabular-nums">{fmtPKR(liveCalc.commBeforeTax)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Commission Tax (17%)</span>
-            <span className="font-medium tabular-nums">{fmtPKR(liveCalc.commTax)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Commission After Tax</span>
-            <span className="font-medium tabular-nums">{fmtPKR(liveCalc.commAfterTax)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Marketing Before Tax</span>
-            <span className="font-medium tabular-nums">{fmtPKR(liveCalc.mktgBeforeTax)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Marketing Tax (9%)</span>
-            <span className="font-medium tabular-nums">{fmtPKR(liveCalc.mktgTax)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Marketing After Tax</span>
-            <span className="font-medium tabular-nums">{fmtPKR(liveCalc.mktgAfterTax)}</span>
-          </div>
-          <div className="border-t pt-2.5 flex justify-between font-semibold">
-            <span>Total Income</span>
-            <span className="tabular-nums">{fmtPKR(liveCalc.totalIncome)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">Income %</span>
-            <span className="font-medium tabular-nums">{liveCalc.incomePct}%</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">
-              Tagged Premium % (base {defaultBasePercentage}%)
-            </span>
-            <span className="font-medium tabular-nums">{liveCalc.basePct}%</span>
-          </div>
+          {canSeeFullCalculations && (
+            <>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Gross Premium</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveCalc.gross)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Net Premium (manual)</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveCalc.net)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Commission Before Tax</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveCalc.commBeforeTax)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Commission Tax (17%)</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveCalc.commTax)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Commission After Tax</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveCalc.commAfterTax)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Marketing Before Tax</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveCalc.mktgBeforeTax)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Marketing Tax (9%)</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveCalc.mktgTax)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Marketing After Tax</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveCalc.mktgAfterTax)}</span>
+              </div>
+              <div className="border-t pt-2.5 flex justify-between font-semibold">
+                <span>Total Income</span>
+                <span className="tabular-nums">{fmtPKR(liveCalc.totalIncome)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Income %</span>
+                <span className="font-medium tabular-nums">{liveCalc.incomePct}%</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">
+                  Tagged Premium % (base {defaultBasePercentage}%)
+                </span>
+                <span className="font-medium tabular-nums">{liveCalc.basePct}%</span>
+              </div>
+            </>
+          )}
           <div className="flex justify-between font-semibold">
             <span>Tagged Premium</span>
             <span className="tabular-nums">{fmtPKR(liveCalc.tagged)}</span>
           </div>
         </CardContent>
       </Card>
+      )}
       </div>
     </div>
   );

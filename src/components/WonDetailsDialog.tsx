@@ -26,6 +26,7 @@ export function WonDetailsDialog({ dealId, wonStageId, onClose, onSaved }: {
 }) {
   const guard = useSaveGuard();
   const [f, setF] = useState<any>(null);
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const open = !!dealId && !!wonStageId;
 
   useEffect(() => {
@@ -43,6 +44,7 @@ export function WonDetailsDialog({ dealId, wonStageId, onClose, onSaved }: {
   const submit = async () => {
     if (!f || !dealId || !wonStageId) return;
     if (!(Number(f.gross_premium) > 0)) return toast.error("Gross Premium is required to mark the deal as Won");
+    if (!receiptFile) return toast.error("Payment receipt is required to mark the deal as Won");
     if (!guard.begin()) return;
     try {
       const { error } = await supabase.from("deals").update({
@@ -78,6 +80,15 @@ export function WonDetailsDialog({ dealId, wonStageId, onClose, onSaved }: {
             <F label="Loading (PKR)"><MoneyInput value={f.loading} onChange={(_, raw) => setNum("loading", raw)} /></F>
             <F label="B2B Commission (PKR)"><MoneyInput value={f.b2b_commission} onChange={(_, raw) => setNum("b2b_commission", raw)} /></F>
             <div className="sm:col-span-2"><F label="Name of B2B Commission Taker"><B2BTakerField value={f.b2b_taker_name ?? ""} onChange={(v) => set("b2b_taker_name", v)} /></F></div>
+            <div className="sm:col-span-2">
+              <F label="Payment Receipt *">
+                <Input
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,.webp"
+                  onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
+                />
+              </F>
+            </div>
           </div>
         )}
         <div className="flex justify-end gap-2">
