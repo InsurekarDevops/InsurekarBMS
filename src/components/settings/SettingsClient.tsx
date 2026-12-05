@@ -218,14 +218,18 @@ export function SettingsClient({
             <Lock className="h-3.5 w-3.5" />
             Password
           </TabsTrigger>
-          <TabsTrigger value="notifications" className="gap-1.5">
-            <Bell className="h-3.5 w-3.5" />
-            Notifications
-          </TabsTrigger>
-          <TabsTrigger value="security" className="gap-1.5">
-            <Shield className="h-3.5 w-3.5" />
-            Security
-          </TabsTrigger>
+          {isAdmin && (
+            <>
+              <TabsTrigger value="notifications" className="gap-1.5">
+                <Bell className="h-3.5 w-3.5" />
+                Notifications
+              </TabsTrigger>
+              <TabsTrigger value="security" className="gap-1.5">
+                <Shield className="h-3.5 w-3.5" />
+                Security
+              </TabsTrigger>
+            </>
+          )}
           <TabsTrigger value="sessions" className="gap-1.5">
             <Monitor className="h-3.5 w-3.5" />
             Sessions
