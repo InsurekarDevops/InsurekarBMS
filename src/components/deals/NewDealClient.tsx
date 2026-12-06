@@ -64,6 +64,17 @@ export function NewDealClient({
   const [policyNumber, setPolicyNumber] = useState("");
   const [coverNoteNumber, setCoverNoteNumber] = useState("");
   const [policyType, setPolicyType] = useState<"single" | "bulk">("single");
+  const [bulkRows, setBulkRows] = useState<
+    Array<{
+      coverNote: string;
+      policyNumber: string;
+      grossPremium: string;
+      netPremium: string;
+      remarks: string;
+    }>
+  >([
+    { coverNote: "", policyNumber: "", grossPremium: "", netPremium: "", remarks: "" },
+  ]);
   const [policyStartDate, setPolicyStartDate] = useState("");
   const [policyEndDate, setPolicyEndDate] = useState("");
   const [paymentSchedule, setPaymentSchedule] = useState("Annually");
@@ -471,6 +482,156 @@ export function NewDealClient({
             </div>
           </CardContent>
         </Card>
+
+        {policyType === "bulk" && (
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between">
+              <CardTitle className="text-base">Bulk Policies</CardTitle>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setBulkRows((prev) => [
+                    ...prev,
+                    {
+                      coverNote: "",
+                      policyNumber: "",
+                      grossPremium: "",
+                      netPremium: "",
+                      remarks: "",
+                    },
+                  ])
+                }
+              >
+                + Add Policy Row
+              </Button>
+            </CardHeader>
+            <CardContent className="space-y-3 overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/50 text-muted-foreground">
+                  <tr>
+                    <th className="text-left p-2">Cover Note</th>
+                    <th className="text-left p-2">Policy No.</th>
+                    <th className="text-right p-2">Gross (PKR)</th>
+                    <th className="text-right p-2">Net (PKR)</th>
+                    <th className="text-left p-2">Remarks</th>
+                    <th className="p-2" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {bulkRows.map((row, idx) => (
+                    <tr key={idx}>
+                      <td className="p-1.5">
+                        <Input
+                          value={row.coverNote}
+                          onChange={(e) => {
+                            const next = [...bulkRows];
+                            next[idx] = { ...row, coverNote: e.target.value };
+                            setBulkRows(next);
+                          }}
+                          placeholder="CN-..."
+                          className="h-8 text-xs"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <Input
+                          value={row.policyNumber}
+                          onChange={(e) => {
+                            const next = [...bulkRows];
+                            next[idx] = { ...row, policyNumber: e.target.value };
+                            setBulkRows(next);
+                          }}
+                          placeholder="POL-..."
+                          className="h-8 text-xs"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <Input
+                          type="number"
+                          value={row.grossPremium}
+                          onChange={(e) => {
+                            const next = [...bulkRows];
+                            next[idx] = { ...row, grossPremium: e.target.value };
+                            setBulkRows(next);
+                            const sumG = next.reduce(
+                              (s, r) => s + (Number(r.grossPremium) || 0),
+                              0,
+                            );
+                            setGrossPremium(String(sumG));
+                          }}
+                          placeholder="0"
+                          className="h-8 text-xs text-right"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <Input
+                          type="number"
+                          value={row.netPremium}
+                          onChange={(e) => {
+                            const next = [...bulkRows];
+                            next[idx] = { ...row, netPremium: e.target.value };
+                            setBulkRows(next);
+                            const sumN = next.reduce(
+                              (s, r) => s + (Number(r.netPremium) || 0),
+                              0,
+                            );
+                            setNetPremium(String(sumN));
+                          }}
+                          placeholder="0"
+                          className="h-8 text-xs text-right"
+                        />
+                      </td>
+                      <td className="p-1.5">
+                        <Input
+                          value={row.remarks}
+                          onChange={(e) => {
+                            const next = [...bulkRows];
+                            next[idx] = { ...row, remarks: e.target.value };
+                            setBulkRows(next);
+                          }}
+                          placeholder="Optional..."
+                          className="h-8 text-xs"
+                        />
+                      </td>
+                      <td className="p-1.5 text-right">
+                        {bulkRows.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              const next = bulkRows.filter((_, i) => i !== idx);
+                              setBulkRows(next);
+                              setGrossPremium(
+                                String(
+                                  next.reduce(
+                                    (s, r) => s + (Number(r.grossPremium) || 0),
+                                    0,
+                                  ),
+                                ),
+                              );
+                              setNetPremium(
+                                String(
+                                  next.reduce(
+                                    (s, r) => s + (Number(r.netPremium) || 0),
+                                    0,
+                                  ),
+                                ),
+                              );
+                            }}
+                          >
+                            Remove
+                          </Button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        )}
 
         {!isTravelProduct && (
         <Card>

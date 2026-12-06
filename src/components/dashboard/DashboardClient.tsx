@@ -706,11 +706,11 @@ export function DashboardClient({
       </div>
 
       {/* 7 KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-7">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(175px,1fr))] gap-3">
         {kpiCards.map((kpi) => {
           const Icon = kpi.icon;
           return (
-            <Card key={kpi.label}>
+            <Card key={kpi.label} className="min-w-0">
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
