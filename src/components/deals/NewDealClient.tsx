@@ -14,6 +14,13 @@ import {
 } from "@/components/shared/SearchableSelect";
 import { createDealAction } from "@/actions/deals.actions";
 import { PaymentScheduleBuilder } from "@/components/deals/PaymentScheduleBuilder";
+import {
+  TravelBulkPolicies,
+  emptyTravelRow,
+  emptyTransferRow,
+  type TravelPolicyRow,
+  type TravelTransferRow,
+} from "@/components/deals/TravelBulkPolicies";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { fmtPKR } from "@/lib/format";
 import { toast } from "sonner";
@@ -64,6 +71,12 @@ export function NewDealClient({
   const [policyNumber, setPolicyNumber] = useState("");
   const [coverNoteNumber, setCoverNoteNumber] = useState("");
   const [policyType, setPolicyType] = useState<"single" | "bulk">("single");
+  const [travelPolicies, setTravelPolicies] = useState<TravelPolicyRow[]>([
+    emptyTravelRow(),
+  ]);
+  const [travelTransfers, setTravelTransfers] = useState<TravelTransferRow[]>([
+    emptyTransferRow(),
+  ]);
   const [bulkRows, setBulkRows] = useState<
     Array<{
       coverNote: string;
@@ -234,6 +247,19 @@ export function NewDealClient({
       customInstallments:
         paymentSchedule === "Custom" && customInstallments.length > 0
           ? customInstallments
+          : undefined,
+      travelPolicies:
+        isTravelProduct && policyType === "bulk"
+          ? travelPolicies
+              .filter((p) => p.policyNumber.trim() !== "")
+              .map((p, idx) => ({
+                serialNumber: p.serialNumber || String(idx + 1),
+                travelAgentName: p.travelAgentName || "",
+                policyIssueDate: p.policyIssueDate || "",
+                policyNumber: p.policyNumber.trim(),
+                premium: p.premium || "0",
+                commissionPercentage: p.commissionPercentage || "0",
+              }))
           : undefined,
       loading: loadingAmount || "0",
       paymentDestination,
@@ -483,7 +509,44 @@ export function NewDealClient({
           </CardContent>
         </Card>
 
-        {policyType === "bulk" && (
+        {isTravelProduct && policyType === "single" && (
+          <Card className="border-amber-500/30 bg-amber-500/5">
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">Travel Product Detected</CardTitle>
+            </CardHeader>
+            <CardContent className="text-xs text-muted-foreground leading-relaxed">
+              Choose Policy Type &ldquo;Bulk Policy&rdquo; to enter travel
+              policies in the travel sheet format (Travel Agent, Date of Issued,
+              Policy No., Premium, Commission 0–45%, auto Payable to Insurance
+              Company, Agent, Remarks) plus the amount transfer details. Posting
+              From/To and Balanced/Excess/Deficit reconciliation remain on the
+              Deal detail page; the deal cannot be moved to Won until posting is
+              Balanced.
+            </CardContent>
+          </Card>
+        )}
+
+        {isTravelProduct && policyType === "bulk" && (
+          <TravelBulkPolicies
+            policies={travelPolicies}
+            onPoliciesChange={(next) => {
+              setTravelPolicies(next);
+              const total = next.reduce(
+                (s, r) => s + (Number(r.premium) || 0),
+                0,
+              );
+              setGrossPremium(String(total));
+              setNetPremium(String(total));
+            }}
+            transfers={travelTransfers}
+            onTransfersChange={setTravelTransfers}
+            duplicateErrors={{}}
+            onCheckDuplicate={async () => {}}
+            disabled={busy}
+          />
+        )}
+
+        {!isTravelProduct && policyType === "bulk" && (
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle className="text-base">Bulk Policies</CardTitle>
@@ -548,11 +611,13 @@ export function NewDealClient({
                       </td>
                       <td className="p-1.5">
                         <Input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
                           value={row.grossPremium}
                           onChange={(e) => {
+                            const val = e.target.value.replace(/[^0-9.]/g, "");
                             const next = [...bulkRows];
-                            next[idx] = { ...row, grossPremium: e.target.value };
+                            next[idx] = { ...row, grossPremium: val };
                             setBulkRows(next);
                             const sumG = next.reduce(
                               (s, r) => s + (Number(r.grossPremium) || 0),
@@ -561,16 +626,18 @@ export function NewDealClient({
                             setGrossPremium(String(sumG));
                           }}
                           placeholder="0"
-                          className="h-8 text-xs text-right"
+                          className="h-8 text-xs text-right tabular-nums"
                         />
                       </td>
                       <td className="p-1.5">
                         <Input
-                          type="number"
+                          type="text"
+                          inputMode="decimal"
                           value={row.netPremium}
                           onChange={(e) => {
+                            const val = e.target.value.replace(/[^0-9.]/g, "");
                             const next = [...bulkRows];
-                            next[idx] = { ...row, netPremium: e.target.value };
+                            next[idx] = { ...row, netPremium: val };
                             setBulkRows(next);
                             const sumN = next.reduce(
                               (s, r) => s + (Number(r.netPremium) || 0),
@@ -579,7 +646,7 @@ export function NewDealClient({
                             setNetPremium(String(sumN));
                           }}
                           placeholder="0"
-                          className="h-8 text-xs text-right"
+                          className="h-8 text-xs text-right tabular-nums"
                         />
                       </td>
                       <td className="p-1.5">
@@ -633,7 +700,7 @@ export function NewDealClient({
           </Card>
         )}
 
-        {!isTravelProduct && (
+        {!(isTravelProduct && policyType === "bulk") && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base">
