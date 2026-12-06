@@ -296,7 +296,7 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
       <aside className="hidden md:flex w-64 flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
         <div className="px-5 py-5 border-b border-sidebar-border">
           <div className="flex items-center gap-2">
-            <div className="w-10 h-10 rounded-md bg-sidebar-primary-foreground grid place-items-center overflow-hidden">
+            <div className="w-10 h-10 rounded-md bg-white/95 p-1 grid place-items-center overflow-hidden">
               <img
                 src={typeof insureSLogo === "string" ? insureSLogo : insureSLogo.src}
                 alt="Insurekar"

@@ -187,40 +187,87 @@ export default function SignInPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] dark:bg-[#090D16] px-4 py-10">
-      <div className="w-full max-w-[410px] rounded-xl border border-[#E5E7EB] dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-sm p-8">
-        <div className="flex items-center gap-3 mb-6">
-          <div className="w-10 h-10 rounded-lg bg-[#0F172A] dark:bg-white/10 p-1.5 flex items-center justify-center shrink-0">
-            <img
-              src="/favicon.png"
-              alt="Insurekar"
-              className="w-full h-full object-contain"
-            />
-          </div>
-          <div>
-            <div className="font-semibold text-base leading-tight text-foreground">
-              Insurekar
+    <div className="min-h-screen flex flex-col lg:grid lg:grid-cols-12 bg-background">
+      {/* Left Editorial Hero (Desktop) / Top Banner (Mobile) */}
+      <div className="relative h-64 sm:h-72 lg:h-auto lg:min-h-screen lg:col-span-7 overflow-hidden bg-slate-950 text-white flex flex-col justify-between p-6 sm:p-8 lg:p-12">
+        <img
+          src="/login-hero.jpg"
+          alt="Insurekar Broker Management System"
+          className="absolute inset-0 h-full w-full object-cover object-top"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/40 to-slate-950/45" />
+
+        {/* Mobile Top Brand Bar */}
+        <div className="relative z-10 flex items-center lg:hidden">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-md bg-white/95 p-1 flex items-center justify-center shadow-xs">
+              <img
+                src="/favicon.png"
+                alt="Insurekar"
+                className="w-full h-full object-contain"
+              />
             </div>
-            <div className="text-xs text-muted-foreground">
-              Insurekar Broker Management System
+            <span className="font-semibold text-sm tracking-tight">Insurekar</span>
+          </div>
+        </div>
+
+        {/* Desktop Spacer */}
+        <div className="hidden lg:block" />
+
+        {/* Editorial Headline & Copy */}
+        <div className="relative z-10 max-w-lg space-y-2.5 lg:space-y-3">
+          <h2 className="text-2xl sm:text-3xl lg:text-4xl font-semibold leading-[1.15] tracking-tight">
+            Insurekar
+            <br />
+            Broker Management System
+          </h2>
+          <p className="text-xs sm:text-sm lg:text-base text-white/80 leading-relaxed">
+            Clients, deals, pipeline, renewals, documents, income — one platform
+            for entire team.
+          </p>
+        </div>
+      </div>
+
+      {/* Right Form Panel (Desktop) / Bottom Content (Mobile) */}
+      <div className="flex-1 lg:col-span-5 flex flex-col justify-between bg-background px-6 py-8 sm:px-10 lg:px-14 lg:py-10">
+        {/* Desktop Top Brand Bar */}
+        <div className="hidden lg:flex items-center">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200/80 dark:bg-white/95 p-1.5 flex items-center justify-center">
+              <img
+                src="/favicon.png"
+                alt="Insurekar"
+                className="w-full h-full object-contain"
+              />
+            </div>
+            <div>
+              <div className="font-semibold text-sm leading-tight text-foreground">
+                Insurekar
+              </div>
+              <div className="text-[11px] text-muted-foreground">
+                Broker Management System
+              </div>
             </div>
           </div>
         </div>
 
-        <div>
+        <div className="w-full max-w-sm mx-auto my-auto py-4 lg:py-8">
           {mode === "signin" ? (
             <>
-              <h1 className="text-xl font-semibold tracking-tight text-foreground">
-                Sign in to your account
+              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+                Sign in to your desk.
               </h1>
+              <p className="text-xs text-muted-foreground mt-1.5">
+                Use the credentials provided by your administrator.
+              </p>
               {sessionExpired && (
                 <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
                   Your session expired due to inactivity. Please sign in again.
                 </div>
               )}
-              <form onSubmit={handleSignIn} className="mt-5 space-y-4">
+              <form onSubmit={handleSignIn} className="mt-6 space-y-4">
                 <div className="space-y-1.5">
-                  <Label htmlFor="email">Work email</Label>
+                  <Label htmlFor="email">Email</Label>
                   <Input
                     id="email"
                     type="email"
@@ -394,11 +441,13 @@ export default function SignInPage() {
               </form>
             </>
           )}
+          <p className="mt-5 text-xs text-muted-foreground">
+            Contact your administrator to request access.
+          </p>
         </div>
+
+        <div className="hidden lg:block" />
       </div>
-      <p className="mt-5 text-xs text-muted-foreground text-center">
-        Admin-provisioned access only. Need access? Contact your admin.
-      </p>
     </div>
   );
 }
