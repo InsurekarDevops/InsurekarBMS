@@ -187,69 +187,38 @@ export default function SignInPage() {
   };
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-2">
-      <div className="hidden lg:flex flex-col justify-between p-12 bg-sidebar text-sidebar-foreground">
-        <div className="flex items-center gap-3">
-          <img
-            src="/favicon.png"
-            alt="Insurekar"
-            className="w-10 h-10 rounded-md object-contain bg-white/10 p-1"
-          />
+    <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8FAFC] dark:bg-[#090D16] px-4 py-10">
+      <div className="w-full max-w-[410px] rounded-xl border border-[#E5E7EB] dark:border-white/[0.08] bg-white dark:bg-[#111827] shadow-sm p-8">
+        <div className="flex items-center gap-3 mb-6">
+          <div className="w-10 h-10 rounded-lg bg-[#0F172A] dark:bg-white/10 p-1.5 flex items-center justify-center shrink-0">
+            <img
+              src="/favicon.png"
+              alt="Insurekar"
+              className="w-full h-full object-contain"
+            />
+          </div>
           <div>
-            <div className="font-semibold text-lg leading-tight">Insurekar</div>
-            <div className="text-xs text-sidebar-foreground/70">
+            <div className="font-semibold text-base leading-tight text-foreground">
+              Insurekar
+            </div>
+            <div className="text-xs text-muted-foreground">
               Insurekar Broker Management System
             </div>
           </div>
         </div>
-        <div>
-          <h2 className="text-3xl font-semibold leading-tight">
-            Insurance brokerage,
-            <br />
-            built for Pakistan.
-          </h2>
-          <p className="mt-4 text-sidebar-foreground/70 max-w-md">
-            Clients, deals, pipeline, renewals, documents, income — one platform
-            for your entire team.
-          </p>
-          <div className="mt-8 grid grid-cols-3 gap-3 text-sm">
-            {[
-              "Pipeline",
-              "Commissions",
-              "Renewals",
-              "Documents",
-              "Income",
-              "Analytics",
-            ].map((t) => (
-              <div
-                key={t}
-                className="rounded-md bg-sidebar-accent/60 px-3 py-2 text-sidebar-accent-foreground"
-              >
-                {t}
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="text-xs text-sidebar-foreground/60 flex items-center gap-2">
-          <Shield className="w-3.5 h-3.5" /> Role-based access · Encrypted at
-          rest · Admin-provisioned accounts
-        </div>
-      </div>
 
-      <div className="flex items-center justify-center p-6">
-        <div className="w-full max-w-md">
+        <div>
           {mode === "signin" ? (
             <>
-              <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                Use the credentials provided by your administrator.
-              </p>
+              <h1 className="text-xl font-semibold tracking-tight text-foreground">
+                Sign in to your account
+              </h1>
               {sessionExpired && (
-                <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
                   Your session expired due to inactivity. Please sign in again.
                 </div>
               )}
-              <form onSubmit={handleSignIn} className="mt-6 space-y-4">
+              <form onSubmit={handleSignIn} className="mt-5 space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="email">Work email</Label>
                   <Input
@@ -259,6 +228,7 @@ export default function SignInPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     autoComplete="email"
+                    className="h-11"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -426,6 +396,9 @@ export default function SignInPage() {
           )}
         </div>
       </div>
+      <p className="mt-5 text-xs text-muted-foreground text-center">
+        Admin-provisioned access only. Need access? Contact your admin.
+      </p>
     </div>
   );
 }
