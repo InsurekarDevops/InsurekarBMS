@@ -8,6 +8,8 @@ import {
   SearchableSelect,
   type SearchableOption,
 } from "@/components/shared/SearchableSelect";
+import { EmptyState } from "@/components/shared/EmptyState";
+import { Activity } from "lucide-react";
 
 export interface ActivityLogRow {
   id: string;
@@ -126,11 +128,21 @@ export function ActivityClient({ logs, teams, users }: ActivityClientProps) {
             <tbody className="divide-y divide-border">
               {pagedLogs.length === 0 ? (
                 <tr>
-                  <td
-                    colSpan={6}
-                    className="p-8 text-center text-muted-foreground"
-                  >
-                    No activity logs found for the selected filters.
+                  <td colSpan={6} className="p-4">
+                    <EmptyState
+                      icon={Activity}
+                      title="No activity logs found"
+                      description="No audit events match your current team or user filter."
+                      actionLabel={
+                        selectedTeamId !== "all" || selectedUserId !== "all"
+                          ? "Clear filters"
+                          : undefined
+                      }
+                      onAction={() => {
+                        setSelectedTeamId("all");
+                        setSelectedUserId("all");
+                      }}
+                    />
                   </td>
                 </tr>
               ) : (
