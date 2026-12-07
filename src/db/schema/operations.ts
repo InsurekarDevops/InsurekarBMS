@@ -34,11 +34,64 @@ export const payrollRuns = pgTable("payroll_runs", {
   allowances: numeric("allowances", { precision: 14, scale: 2 })
     .notNull()
     .default("0"),
+  commissionAmount: numeric("commission_amount", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
+  reimbursementAmount: numeric("reimbursement_amount", {
+    precision: 14,
+    scale: 2,
+  })
+    .notNull()
+    .default("0"),
+  advanceDeduction: numeric("advance_deduction", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
   netSalary: numeric("net_salary", { precision: 14, scale: 2 })
     .notNull()
     .default("0"),
   status: text("status").notNull().default("pending"),
+  approvedBy: uuid("approved_by").references(() => profiles.id),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  paymentMode: text("payment_mode"),
+  transactionReference: text("transaction_reference"),
+  notes: text("notes"),
   paidAt: timestamp("paid_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const salaryRevisions = pgTable("salary_revisions", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  previousSalary: numeric("previous_salary", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
+  newSalary: numeric("new_salary", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
+  effectiveDate: date("effective_date").notNull(),
+  reason: text("reason"),
+  changedBy: uuid("changed_by").references(() => profiles.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const salaryAdvances = pgTable("salary_advances", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  monthlyDeduction: numeric("monthly_deduction", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
+  remainingBalance: numeric("remaining_balance", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
+  status: text("status").notNull().default("active"),
+  reason: text("reason"),
+  issuedDate: date("issued_date").notNull(),
+  createdBy: uuid("created_by").references(() => profiles.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
