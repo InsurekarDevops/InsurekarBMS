@@ -48,6 +48,7 @@ import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import {
+  addDealStageRemarkAction,
   saveDealInstallmentsAction,
   softDeleteDealAction,
   updateDealDetailsAction,
@@ -105,6 +106,7 @@ interface DealInfo {
   id: string;
   dealNumber: string;
   dealType: string;
+  policyType?: string;
   coverNoteNumber: string | null;
   policyNumber: string | null;
   clientName: string;
@@ -190,6 +192,13 @@ interface DealDetailProps {
   travelRows?: TravelRowItem[];
   dealPolicies?: DealPolicyItem[];
   dealInvoices?: DealInvoiceItem[];
+  stageRemarks?: {
+    id: string;
+    stageName: string;
+    remark: string;
+    createdByName: string;
+    createdAt: string;
+  }[];
   deal: DealInfo;
   lookups: {
     stages: SearchableOption[];
@@ -280,6 +289,7 @@ export function DealDetailClient({
   travelRows = [],
   dealPolicies = [],
   dealInvoices = [],
+  stageRemarks = [],
   deal,
   lookups,
   installments: initialInstallments,
@@ -685,6 +695,10 @@ export function DealDetailClient({
                 label="Gross Premium"
                 value={fmtPKR(totalGrossDisplay.toNumber())}
               />
+              <InfoPair label="City" value={deal.city || "—"} />
+              {deal.lostReason && (
+                <InfoPair label="Lost Reason" value={deal.lostReason} />
+              )}
             </div>
             {deal.notes && (
               <div className="mt-4 pt-3 border-t border-border text-sm">
@@ -1310,13 +1324,23 @@ export function DealDetailClient({
         dealId={deal.id}
         dealNetPremium={deal.netPremium}
         isTravel={deal.typeName.toLowerCase().includes("travel")}
+        showBulkPolicies={deal.policyType === "bulk" && !isTravel}
         canManage={canManage}
         approvalRequired={travelPostingApprovalRequired}
         travelRows={travelRows}
         policies={dealPolicies}
       />
 
-      <DealInvoicesCard invoices={dealInvoices} />
+      {(deal.stageName === "Invoice Issued" || dealInvoices.length > 0) && (
+        <DealInvoicesCard invoices={dealInvoices} />
+      )}
+
+      <DealStageRemarksCard
+        dealId={deal.id}
+        stageId={deal.stageId}
+        remarks={stageRemarks}
+        onAdded={() => router.refresh()}
+      />
 
       <EditDealDialog
         open={editOpen}
@@ -1491,6 +1515,87 @@ export function DealDetailClient({
         />
       )}
     </div>
+  );
+}
+
+function DealStageRemarksCard({
+  dealId,
+  stageId,
+  remarks,
+  onAdded,
+}: {
+  dealId: string;
+  stageId: string | null;
+  remarks: {
+    id: string;
+    stageName: string;
+    remark: string;
+    createdByName: string;
+    createdAt: string;
+  }[];
+  onAdded: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const handleAdd = async () => {
+    if (!text.trim()) return;
+    setBusy(true);
+    const res = await addDealStageRemarkAction({
+      dealId,
+      stageId,
+      remark: text.trim(),
+    });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Stage remark added.");
+    setText("");
+    onAdded();
+  };
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base">Stage Remarks ({remarks.length})</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {remarks.length === 0 ? (
+          <p className="text-xs text-muted-foreground">No stage remarks yet.</p>
+        ) : (
+          <div className="space-y-2 max-h-60 overflow-y-auto">
+            {remarks.map((r) => (
+              <div key={r.id} className="rounded-md border p-2.5 text-xs space-y-1">
+                <div className="flex justify-between text-muted-foreground">
+                  <span className="font-medium text-foreground">{r.stageName}</span>
+                  <span>
+                    {r.createdByName} · {fmtDate(r.createdAt)}
+                  </span>
+                </div>
+                <p className="whitespace-pre-wrap">{r.remark}</p>
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="flex gap-2">
+          <Input
+            placeholder="Add a remark for the current stage..."
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || !text.trim()}
+            onClick={handleAdd}
+          >
+            {busy ? "Saving..." : "Add Remark"}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 

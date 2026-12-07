@@ -41,6 +41,7 @@ export function DealTravelAndBulkPoliciesCard({
   dealId,
   dealNetPremium,
   isTravel,
+  showBulkPolicies = false,
   canManage,
   approvalRequired,
   travelRows,
@@ -49,6 +50,7 @@ export function DealTravelAndBulkPoliciesCard({
   dealId: string;
   dealNetPremium: string;
   isTravel: boolean;
+  showBulkPolicies?: boolean;
   canManage: boolean;
   approvalRequired: boolean;
   travelRows: TravelRowItem[];
@@ -301,6 +303,7 @@ export function DealTravelAndBulkPoliciesCard({
         </Card>
       )}
 
+      {showBulkPolicies && (
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Bulk Cover Note &amp; Policy Details</CardTitle>
@@ -387,6 +390,7 @@ export function DealTravelAndBulkPoliciesCard({
           )}
         </CardContent>
       </Card>
+      )}
     </div>
   );
 }

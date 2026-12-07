@@ -7,6 +7,7 @@ import {
   dealInstallments,
   dealPolicies,
   dealStageHistory,
+  dealStageRemarks,
   dealStages,
   deals,
   insuranceCompanies,
@@ -217,6 +218,11 @@ export default async function DealDetailPage({
       .from(invoices)
       .where(eq(invoices.dealId, deal.id))
       .orderBy(desc(invoices.createdAt));
+    const remarkRows = await db
+      .select()
+      .from(dealStageRemarks)
+      .where(eq(dealStageRemarks.dealId, deal.id))
+      .orderBy(desc(dealStageRemarks.createdAt));
 
   const stageMap = new Map(stages.map((s) => [s.id, s.name]));
   const companyMap = new Map(companies.map((c) => [c.id, c.name]));
@@ -257,10 +263,18 @@ export default async function DealDetailPage({
         totalAmount: String(inv.totalAmount),
         issuedAt: inv.issueDate ? String(inv.issueDate) : null,
       }))}
+      stageRemarks={remarkRows.map((r) => ({
+        id: r.id,
+        stageName: r.stageId ? (stageMap.get(r.stageId) ?? "Stage") : "Stage",
+        remark: r.remark,
+        createdByName: r.createdBy ? (profileMap.get(r.createdBy) ?? "User") : "User",
+        createdAt: r.createdAt.toISOString(),
+      }))}
       deal={{
         id: deal.id,
         dealNumber: deal.dealNumber,
         dealType: deal.dealType,
+        policyType: deal.policyType,
         coverNoteNumber: deal.coverNoteNumber,
         policyNumber: deal.policyNumber,
         clientName: clientRow?.companyName || clientRow?.fullName || "—",
