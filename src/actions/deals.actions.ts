@@ -239,7 +239,6 @@ export async function createDealAction(
         grossPremium: new Decimal(parsed.grossPremium).toFixed(2),
         netPremium: netDec.toFixed(2),
         basePercentage: basePct.toFixed(4),
-        taggedPremium: taggedDec.toFixed(2),
         commissionPercentage: new Decimal(parsed.commissionPercentage).toFixed(4),
         marketingBudgetPercentage: new Decimal(
           parsed.marketingBudgetPercentage,
