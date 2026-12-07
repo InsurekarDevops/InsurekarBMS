@@ -1297,7 +1297,7 @@ export function DealDetailClient({
                       }
                     >
                       <Pencil className="w-3.5 h-3.5 mr-1.5" />
-                      Edit Document or Receipt
+                      Update Document or Receipt
                     </Button>
                     <Button
                       type="button"
@@ -2190,7 +2190,7 @@ function EditDealDocumentDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Edit Document or Receipt</DialogTitle>
+          <DialogTitle>Update Document or Receipt</DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSave} className="space-y-4">
           <div className="space-y-1.5">
