@@ -65,11 +65,20 @@ export default async function PipelinePage() {
       deals={dealRows.map((d) => ({
         id: d.id,
         dealNumber: d.dealNumber,
+        dealType: d.dealType,
         stageId: d.stageId,
         clientId: d.clientId,
+        assignedDoId: d.assignedDoId,
+        assignedDoName: d.assignedDoId
+          ? (profileMap.get(d.assignedDoId) ?? null)
+          : null,
         city: d.city,
         grossPremium: Number(d.grossPremium || 0),
         taggedPremium: Number(d.taggedPremium || 0),
+      }))}
+      users={profileRows.map((p) => ({
+        id: p.id,
+        name: p.fullName || "User",
       }))}
       clients={clientRows}
       remarks={remarkRows.map((r) => ({

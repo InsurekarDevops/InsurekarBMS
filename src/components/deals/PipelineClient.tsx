@@ -3,13 +3,13 @@
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { MessageSquarePlus } from "lucide-react";
+import { BarChart3, LayoutGrid, MessageSquarePlus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { addDealStageRemarkAction } from "@/actions/deals.actions";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -47,8 +47,11 @@ export interface PipelineRemark {
 export interface PipelineDeal {
   id: string;
   dealNumber: string;
+  dealType?: string;
   stageId: string | null;
   clientId: string | null;
+  assignedDoId?: string | null;
+  assignedDoName?: string | null;
   city: string | null;
   grossPremium: number;
   taggedPremium: number;
@@ -58,6 +61,7 @@ interface PipelineClientProps {
   stages: PipelineStage[];
   deals: PipelineDeal[];
   clients: PipelineClientInfo[];
+  users?: { id: string; name: string }[];
   remarks: PipelineRemark[];
   canSeeFinancials: boolean;
 }
@@ -66,11 +70,19 @@ export function PipelineClient({
   stages,
   deals,
   clients,
+  users = [],
   remarks,
   canSeeFinancials,
 }: PipelineClientProps) {
   const router = useRouter();
+  const [view, setView] = useState<"kanban" | "funnel">("kanban");
+  const [selectedUserId, setSelectedUserId] = useState<string>("all");
+  const [selectedCity, setSelectedCity] = useState<string>("all");
   const [selectedStageId, setSelectedStageId] = useState<string>("all");
+  const [showEmptyStages, setShowEmptyStages] = useState<boolean>(false);
+  const [mobileStageId, setMobileStageId] = useState<string>(stages[0]?.id ?? "");
+  const [mobileFunnelMode, setMobileFunnelMode] = useState<"total" | "fresh" | "renewal">("total");
+
   const [activeDeal, setActiveDeal] = useState<PipelineDeal | null>(null);
   const [remarkText, setRemarkText] = useState("");
   const [isPending, startTransition] = useTransition();
@@ -90,21 +102,67 @@ export function PipelineClient({
     return map;
   }, [remarks]);
 
+  const userOptions = useMemo(
+    () => [
+      { value: "all", label: "All users" },
+      ...users.map((u) => ({ value: u.id, label: u.name })),
+    ],
+    [users],
+  );
+
+  const cityOptions = useMemo(() => {
+    const set = new Set<string>();
+    for (const d of deals) {
+      const c = d.city || (d.clientId ? clientMap.get(d.clientId)?.city : null);
+      if (c && c.trim()) set.add(c.trim());
+    }
+    return [
+      { value: "all", label: "All cities" },
+      ...Array.from(set)
+        .sort()
+        .map((c) => ({ value: c, label: c })),
+    ];
+  }, [deals, clientMap]);
+
   const stageOptions = useMemo(
     () => [
-      { value: "all", label: "All Stages" },
+      { value: "all", label: "All stages" },
       ...stages.map((s) => ({ value: s.id, label: s.name })),
     ],
     [stages],
   );
 
-  const visibleStages = useMemo(
-    () =>
+  const filteredDeals = useMemo(() => {
+    return deals.filter((d) => {
+      if (selectedUserId !== "all" && d.assignedDoId !== selectedUserId) {
+        return false;
+      }
+      if (selectedCity !== "all") {
+        const c = (
+          d.city ||
+          (d.clientId ? clientMap.get(d.clientId)?.city : null) ||
+          ""
+        ).trim();
+        if (c.toLowerCase() !== selectedCity.toLowerCase()) return false;
+      }
+      if (selectedStageId !== "all" && d.stageId !== selectedStageId) {
+        return false;
+      }
+      return true;
+    });
+  }, [deals, selectedUserId, selectedCity, selectedStageId, clientMap]);
+
+  const visibleStages = useMemo(() => {
+    const base =
       selectedStageId === "all"
         ? stages
-        : stages.filter((s) => s.id === selectedStageId),
-    [stages, selectedStageId],
-  );
+        : stages.filter((s) => s.id === selectedStageId);
+    if (showEmptyStages || selectedStageId !== "all") return base;
+    const nonEmpty = base.filter((s) =>
+      filteredDeals.some((d) => d.stageId === s.id),
+    );
+    return nonEmpty.length > 0 ? nonEmpty : base;
+  }, [stages, selectedStageId, showEmptyStages, filteredDeals]);
 
   const handleAddRemark = () => {
     if (!activeDeal || !remarkText.trim()) return;
@@ -128,104 +186,331 @@ export function PipelineClient({
     ? (remarksByDeal.get(activeDeal.id) ?? [])
     : [];
 
+  const getAmt = (d: PipelineDeal) =>
+    canSeeFinancials ? d.grossPremium : d.taggedPremium;
+
+  const renderDealCard = (d: PipelineDeal) => {
+    const client = d.clientId ? clientMap.get(d.clientId) : undefined;
+    const dealRemarks = remarksByDeal.get(d.id) ?? [];
+    const city = d.city || client?.city || "—";
+    const isRenewal = d.dealType === "renewal";
+    return (
+      <div
+        key={d.id}
+        className="rounded-lg border border-slate-200 bg-white p-3 shadow-xs hover:border-primary/40 transition-colors space-y-2"
+      >
+        <Link href={`/deals/${d.id}`} className="block space-y-1.5">
+          {/* Line 1: Deal # + Fresh/Renewal pill */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[11px] text-muted-foreground">
+              {d.dealNumber}
+            </span>
+            <Badge
+              variant="secondary"
+              className={`text-[10px] px-1.5 py-0 ${
+                isRenewal
+                  ? "bg-amber-50 text-amber-700 border-amber-200"
+                  : "bg-sky-50 text-sky-700 border-sky-200"
+              }`}
+            >
+              {isRenewal ? "Renewal" : "Fresh"}
+            </Badge>
+          </div>
+
+          {/* Line 2: Primary Client/Company + DO · City */}
+          <div>
+            <div className="text-sm font-medium text-foreground truncate">
+              {client?.companyName || client?.fullName || "—"}
+            </div>
+            <div className="text-[11px] text-muted-foreground truncate">
+              {d.assignedDoName || "Unassigned"} · {city}
+              {client?.phone ? ` · ${client.phone}` : ""}
+            </div>
+          </div>
+
+          {/* Line 3: Amount */}
+          <div className="text-sm font-semibold tabular-nums text-foreground">
+            {fmtPKR(getAmt(d))}
+          </div>
+        </Link>
+
+        <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              setActiveDeal(d);
+              setRemarkText("");
+            }}
+          >
+            <MessageSquarePlus className="h-3 w-3 mr-1" />
+            Remarks ({dealRemarks.length})
+          </Button>
+          {client?.designation && (
+            <span className="text-[10px] text-muted-foreground truncate max-w-[110px]">
+              {client.designation}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className="p-6 max-w-[1440px] mx-auto space-y-5">
+      {/* Header + Kanban/Funnel toggle */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Pipeline</h1>
           <p className="text-sm text-muted-foreground">
-            Stage-by-stage breakdown across {deals.length} visible deals.
+            Fresh, Renewal and Pipeline funnels · {filteredDeals.length} visible deals
           </p>
         </div>
-        <div className="w-full sm:w-64">
-          <SearchableSelect
-            value={selectedStageId}
-            onValueChange={setSelectedStageId}
-            options={stageOptions}
-            placeholder="Filter by Lead Stage"
-          />
+        <div className="inline-flex rounded-lg border bg-white p-1 self-start sm:self-auto">
+          <Button
+            type="button"
+            size="sm"
+            variant={view === "kanban" ? "default" : "ghost"}
+            className="h-8 px-3 text-xs"
+            onClick={() => setView("kanban")}
+          >
+            <LayoutGrid className="h-3.5 w-3.5 mr-1.5" />
+            Kanban
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={view === "funnel" ? "default" : "ghost"}
+            className="h-8 px-3 text-xs"
+            onClick={() => setView("funnel")}
+          >
+            <BarChart3 className="h-3.5 w-3.5 mr-1.5" />
+            Funnel
+          </Button>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-        {visibleStages.map((stage) => {
-          const stageDeals = deals.filter((d) => d.stageId === stage.id);
-          const totalGross = stageDeals.reduce(
-            (acc, d) => acc + (canSeeFinancials ? d.grossPremium : d.taggedPremium),
-            0,
-          );
-          return (
-            <Card key={stage.id} className="flex flex-col">
-              <CardHeader className="pb-3 border-b">
-                <div className="flex items-center justify-between">
-                  <CardTitle className="text-sm font-semibold">
-                    {stage.name}
-                  </CardTitle>
-                  <Badge variant="secondary">{stageDeals.length}</Badge>
+      {/* Unified Filter Bar */}
+      <Card>
+        <CardContent className="p-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-center">
+            <SearchableSelect
+              value={selectedUserId}
+              onValueChange={setSelectedUserId}
+              options={userOptions}
+              placeholder="All users"
+            />
+            <SearchableSelect
+              value={selectedCity}
+              onValueChange={setSelectedCity}
+              options={cityOptions}
+              placeholder="All cities"
+            />
+            <SearchableSelect
+              value={selectedStageId}
+              onValueChange={setSelectedStageId}
+              options={stageOptions}
+              placeholder="All stages"
+            />
+            <Button
+              type="button"
+              variant={showEmptyStages ? "secondary" : "outline"}
+              size="sm"
+              className="h-9 text-xs"
+              onClick={() => setShowEmptyStages((v) => !v)}
+            >
+              {showEmptyStages ? "Showing all stages" : "Show empty stages"}
+            </Button>
+            <div className="flex items-center justify-end">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9"
+                onClick={() => {
+                  setSelectedUserId("all");
+                  setSelectedCity("all");
+                  setSelectedStageId("all");
+                  setShowEmptyStages(false);
+                }}
+              >
+                <RotateCcw className="h-3.5 w-3.5 mr-1.5" />
+                Reset
+              </Button>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {view === "kanban" ? (
+        <>
+          {/* Mobile Stage Pill Tabs (< md) */}
+          <div className="md:hidden space-y-3">
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {visibleStages.map((s) => {
+                const cnt = filteredDeals.filter((d) => d.stageId === s.id).length;
+                const active = (mobileStageId || visibleStages[0]?.id) === s.id;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setMobileStageId(s.id)}
+                    className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium border transition-colors ${
+                      active
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : "bg-white text-foreground border-slate-200"
+                    }`}
+                  >
+                    {s.name} · {cnt}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="space-y-2.5">
+              {filteredDeals
+                .filter((d) => d.stageId === (mobileStageId || visibleStages[0]?.id))
+                .map(renderDealCard)}
+            </div>
+          </div>
+
+          {/* Desktop Kanban Tracks (>= md) */}
+          <div className="hidden md:grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+            {visibleStages.map((stage) => {
+              const stageDeals = filteredDeals.filter((d) => d.stageId === stage.id);
+              const totalAmt = stageDeals.reduce((acc, d) => acc + getAmt(d), 0);
+              return (
+                <div
+                  key={stage.id}
+                  className="flex flex-col rounded-xl border border-slate-200/80 bg-slate-100/75 max-h-[560px]"
+                >
+                  <div className="sticky top-0 z-10 rounded-t-xl border-b border-slate-200/80 bg-slate-100/95 backdrop-blur px-3.5 py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-foreground truncate">
+                        {stage.name}
+                      </span>
+                      <Badge variant="secondary" className="bg-white">
+                        {stageDeals.length}
+                      </Badge>
+                    </div>
+                    <div className="text-xs font-medium tabular-nums text-muted-foreground mt-0.5">
+                      {fmtPKR(totalAmt)}
+                    </div>
+                  </div>
+                  <div className="p-2.5 space-y-2.5 overflow-y-auto">
+                    {stageDeals.slice(0, 30).map(renderDealCard)}
+                    {stageDeals.length === 0 && (
+                      <div className="text-xs text-muted-foreground text-center py-8">
+                        No deals in this stage
+                      </div>
+                    )}
+                  </div>
                 </div>
-                <div className="text-xs text-muted-foreground">
-                  {fmtPKR(totalGross)}
-                </div>
-              </CardHeader>
-              <CardContent className="p-3 space-y-2 max-h-[480px] overflow-y-auto">
-                {stageDeals.slice(0, 30).map((d) => {
-                  const client = d.clientId ? clientMap.get(d.clientId) : undefined;
-                  const dealRemarks = remarksByDeal.get(d.id) ?? [];
-                  const city = d.city || client?.city || "—";
-                  return (
-                    <div
-                      key={d.id}
-                      className="rounded-md border p-2.5 hover:bg-muted/40 transition-colors space-y-1.5"
-                    >
-                      <Link href={`/deals/${d.id}`} className="block space-y-1">
-                        <div className="flex items-center justify-between text-xs font-medium">
-                          <span className="text-primary">{d.dealNumber}</span>
-                          <span>
-                            {fmtPKR(canSeeFinancials ? d.grossPremium : d.taggedPremium)}
-                          </span>
-                        </div>
-                        <div className="text-xs font-medium truncate">
-                          {client?.fullName || "—"}
-                        </div>
-                        {client?.companyName && (
-                          <div className="text-[11px] text-muted-foreground truncate">
-                            {client.companyName}
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        /* Unified Vertical Funnel Matrix (Zero Horizontal Scrollbars) */
+        <Card>
+          <CardContent className="p-4 space-y-4">
+            {/* Mobile Funnel Segmented Toggle */}
+            <div className="flex md:hidden items-center gap-1 rounded-lg border p-1 bg-slate-50">
+              {(["total", "fresh", "renewal"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setMobileFunnelMode(m)}
+                  className={`flex-1 rounded-md py-1.5 text-xs font-medium capitalize ${
+                    mobileFunnelMode === m
+                      ? "bg-white shadow-xs text-foreground"
+                      : "text-muted-foreground"
+                  }`}
+                >
+                  {m}
+                </button>
+              ))}
+            </div>
+
+            {/* Desktop Unified Matrix */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b text-xs uppercase text-muted-foreground">
+                    <th className="text-left py-2.5 px-3 font-medium">Stage</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Fresh</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Renewal</th>
+                    <th className="text-right py-2.5 px-3 font-medium">Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {stages.map((s) => {
+                    const stDeals = filteredDeals.filter((d) => d.stageId === s.id);
+                    const fresh = stDeals.filter((d) => d.dealType !== "renewal");
+                    const renewal = stDeals.filter((d) => d.dealType === "renewal");
+                    const freshAmt = fresh.reduce((a, d) => a + getAmt(d), 0);
+                    const renAmt = renewal.reduce((a, d) => a + getAmt(d), 0);
+                    const totAmt = freshAmt + renAmt;
+                    return (
+                      <tr key={s.id} className="border-b last:border-0 hover:bg-slate-50/70">
+                        <td className="py-2.5 px-3 font-medium">{s.name}</td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">
+                          <div className="font-semibold">{fmtPKR(freshAmt)}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {fresh.length} deals
                           </div>
-                        )}
-                        <div className="text-[11px] text-muted-foreground flex flex-wrap gap-x-2 gap-y-0.5">
-                          <span>{client?.phone || "No contact"}</span>
-                          {client?.designation && <span>· {client.designation}</span>}
-                          <span>· {city}</span>
-                        </div>
-                      </Link>
-                      <div className="pt-1 border-t flex items-center justify-between">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-6 px-2 text-[11px]"
-                          onClick={() => {
-                            setActiveDeal(d);
-                            setRemarkText("");
-                          }}
-                        >
-                          <MessageSquarePlus className="h-3 w-3 mr-1" />
-                          Remarks ({dealRemarks.length})
-                        </Button>
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">
+                          <div className="font-semibold">{fmtPKR(renAmt)}</div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {renewal.length} deals
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 text-right tabular-nums">
+                          <div className="font-semibold text-primary">
+                            {fmtPKR(totAmt)}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground">
+                            {stDeals.length} deals
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Stacked Stage Rows */}
+            <div className="md:hidden space-y-2">
+              {stages.map((s) => {
+                const stDeals = filteredDeals.filter((d) => {
+                  if (d.stageId !== s.id) return false;
+                  if (mobileFunnelMode === "fresh") return d.dealType !== "renewal";
+                  if (mobileFunnelMode === "renewal") return d.dealType === "renewal";
+                  return true;
+                });
+                const amt = stDeals.reduce((a, d) => a + getAmt(d), 0);
+                return (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between rounded-lg border p-3 bg-white"
+                  >
+                    <span className="text-sm font-medium">{s.name}</span>
+                    <div className="text-right tabular-nums">
+                      <div className="text-sm font-semibold">{fmtPKR(amt)}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {stDeals.length} deals
                       </div>
                     </div>
-                  );
-                })}
-                {stageDeals.length === 0 && (
-                  <div className="text-xs text-muted-foreground text-center py-6">
-                    No deals in this stage
                   </div>
-                )}
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Dialog
         open={Boolean(activeDeal)}
@@ -233,9 +518,7 @@ export function PipelineClient({
       >
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>
-              Stage Remarks — {activeDeal?.dealNumber}
-            </DialogTitle>
+            <DialogTitle>Stage Remarks — {activeDeal?.dealNumber}</DialogTitle>
           </DialogHeader>
           <div className="space-y-4">
             <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
