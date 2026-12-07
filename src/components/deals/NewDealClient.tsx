@@ -54,6 +54,7 @@ export function NewDealClient({
   const router = useRouter();
   const [submissionKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const [dealType, setDealType] = useState<"fresh" | "renewal">("fresh");
   const [clientId, setClientId] = useState("");
@@ -214,13 +215,18 @@ export function NewDealClient({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    setSubmitError(null);
     if (!clientId || !stageId) {
-      toast.error("Please select both a Client and a Deal Stage.");
+      const msg = "Please select both a Client and a Deal Stage.";
+      setSubmitError(msg);
+      toast.error(msg, { duration: Infinity });
       return;
     }
 
     if (isLostStage && !lostReason.trim()) {
-      toast.error("Lost Reason is required when selecting a Lost stage.");
+      const msg = "Lost Reason is required when selecting a Lost stage.";
+      setSubmitError(msg);
+      toast.error(msg, { duration: Infinity });
       return;
     }
     setBusy(true);
@@ -275,7 +281,8 @@ export function NewDealClient({
     });
     if (res.error) {
       setBusy(false);
-      toast.error(res.error);
+      setSubmitError(res.error);
+      toast.error(res.error, { duration: Infinity });
       return;
     }
 

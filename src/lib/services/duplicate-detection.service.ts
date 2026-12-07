@@ -31,7 +31,7 @@ export async function checkDealPolicyConflict(
   );
 
   const row = result[0];
-  if (!row) {
+  if (!row || (!row.source && !row.deal_number)) {
     return null;
   }
 
@@ -55,7 +55,7 @@ export async function checkTravelPolicyConflict(
   );
 
   const row = result[0];
-  if (!row) {
+  if (!row || !row.reference) {
     return null;
   }
 
