@@ -31,6 +31,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { TableExportButton } from "@/components/shared/TableExportButton";
 import {
   Briefcase,
   CheckCircle2,
@@ -134,6 +135,7 @@ export function DashboardClient({
   const [periodMode, setPeriodMode] = useState<"month" | "quarter" | "year">("year");
   const [selectedYear, setSelectedYear] = useState<string>("all");
   const [selectedMonth, setSelectedMonth] = useState<string>("all");
+  const [selectedQuarter, setSelectedQuarter] = useState<string>("all");
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
   const [selectedStageId, setSelectedStageId] = useState<string>("all");
   const [drillDown, setDrillDown] = useState<{
@@ -208,7 +210,10 @@ export function DashboardClient({
       if (selectedYear !== "all" && String(dt.getFullYear()) !== selectedYear) {
         return false;
       }
-      if (selectedMonth !== "all" && String(dt.getMonth()) !== selectedMonth) {
+      if (periodMode === "quarter" && selectedQuarter !== "all") {
+        const q = Math.floor(dt.getMonth() / 3) + 1;
+        if (`Q${q}` !== selectedQuarter) return false;
+      } else if (selectedMonth !== "all" && String(dt.getMonth()) !== selectedMonth) {
         return false;
       }
       return true;
@@ -219,7 +224,10 @@ export function DashboardClient({
       if (selectedStageId !== "all" && d.stageId !== selectedStageId) {
         return false;
       }
-      if (selectedYear === "all" && selectedMonth === "all") {
+      if (
+        selectedYear === "all" &&
+        (periodMode === "quarter" ? selectedQuarter === "all" : selectedMonth === "all")
+      ) {
         return true;
       }
       const dealInsts = (instMap.get(d.id) ?? []) as Array<
@@ -516,6 +524,27 @@ export function DashboardClient({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <TableExportButton
+            title="Dashboard Deals"
+            filename="dashboard-deals"
+            dateKey="createdAt"
+            columns={[
+              { header: "Deal #", key: "dealNumber", width: 16 },
+              { header: "Type", key: "dealType", width: 12 },
+              { header: "Gross Premium", key: "grossPremium", width: 16 },
+              { header: "Net Premium", key: "netPremium", width: 16 },
+              { header: "Tagged Premium", key: "taggedPremium", width: 16 },
+              { header: "Created", key: "createdAt", width: 16 },
+            ]}
+            rows={filteredDeals.map((d) => ({
+              dealNumber: d.dealNumber,
+              dealType: d.dealType,
+              grossPremium: Number(d.grossPremium || 0),
+              netPremium: Number(d.netPremium || 0),
+              taggedPremium: Number(d.taggedPremium || 0),
+              createdAt: String(d.createdAt).slice(0, 10),
+            }))}
+          />
           <Button
             variant="outline"
             size="sm"
@@ -568,12 +597,27 @@ export function DashboardClient({
               onValueChange={setSelectedYear}
               placeholder="Select year..."
             />
-            <SearchableSelect
-              options={monthOptions}
-              value={selectedMonth}
-              onValueChange={setSelectedMonth}
-              placeholder="All 12 months"
-            />
+            {periodMode === "quarter" ? (
+              <SearchableSelect
+                options={[
+                  { value: "all", label: "All quarters" },
+                  { value: "Q1", label: "Q1 (Jan–Mar)" },
+                  { value: "Q2", label: "Q2 (Apr–Jun)" },
+                  { value: "Q3", label: "Q3 (Jul–Sep)" },
+                  { value: "Q4", label: "Q4 (Oct–Dec)" },
+                ]}
+                value={selectedQuarter}
+                onValueChange={setSelectedQuarter}
+                placeholder="All quarters"
+              />
+            ) : (
+              <SearchableSelect
+                options={monthOptions}
+                value={selectedMonth}
+                onValueChange={setSelectedMonth}
+                placeholder="All 12 months"
+              />
+            )}
             {role !== "do" && (
               <SearchableSelect
                 options={[{ value: "all", label: "All users" }, ...staffOptions]}
@@ -596,6 +640,7 @@ export function DashboardClient({
                   setPeriodMode("year");
                   setSelectedYear("all");
                   setSelectedMonth("all");
+                  setSelectedQuarter("all");
                   setSelectedUserId("all");
                   setSelectedStageId("all");
                 }}

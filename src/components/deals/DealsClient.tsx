@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { TableExportButton } from "@/components/shared/TableExportButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Table,
@@ -181,11 +182,38 @@ export function DealsClient({
               {filtered.length} deals visible in your scope.
             </p>
           </div>
-          <Link href="/deals/new">
-            <Button size="sm">
-              <Plus className="w-4 h-4 mr-1.5" /> New Deal
-            </Button>
-          </Link>
+          <div className="flex items-center gap-2">
+            <TableExportButton
+              title="Deals"
+              filename="deals-export"
+              dateKey="createdAt"
+              columns={[
+                { header: "Deal #", key: "dealNumber", width: 16 },
+                { header: "Client", key: "clientName", width: 24 },
+                { header: "Insurer", key: "companyName", width: 22 },
+                { header: "Stage", key: "stageName", width: 18 },
+                { header: "Assigned DO", key: "doName", width: 20 },
+                { header: "Gross Premium", key: "grossPremium", width: 16 },
+                { header: "Tagged Premium", key: "taggedPremium", width: 16 },
+                { header: "Created", key: "createdAt", width: 14 },
+              ]}
+              rows={filtered.map((d) => ({
+                dealNumber: d.dealNumber,
+                clientName: d.clientName,
+                companyName: d.companyName,
+                stageName: d.stageName,
+                doName: d.doName,
+                grossPremium: Number(d.grossPremium || 0),
+                taggedPremium: Number(d.taggedPremium || 0),
+                createdAt: String(d.createdAt).slice(0, 10),
+              }))}
+            />
+            <Link href="/deals/new">
+              <Button size="sm">
+                <Plus className="w-4 h-4 mr-1.5" /> New Deal
+              </Button>
+            </Link>
+          </div>
         </div>
 
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
