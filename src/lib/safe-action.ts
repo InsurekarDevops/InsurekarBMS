@@ -38,7 +38,11 @@ export async function safeActionHandler<T>(
       err instanceof Error &&
       (err.message.startsWith("Unauthorized:") ||
         err.message.startsWith("Forbidden:") ||
-        err.message.startsWith("Validation:"))
+        err.message.startsWith("Validation:") ||
+        err.message.startsWith("Duplicate ") ||
+        err.message.startsWith("Transfer Mismatch:") ||
+        err.message.startsWith("Custom Installment") ||
+        err.message.startsWith("Not found:"))
     ) {
       return { error: err.message };
     }
