@@ -1,7 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { softDeleteDealAction } from "@/actions/deals.actions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { TableExportButton } from "@/components/shared/TableExportButton";
@@ -60,6 +64,8 @@ export function DealsClient({
   stageOptions,
   doOptions,
 }: DealsClientProps) {
+  const router = useRouter();
+  const [isDeleting, startDeleteTransition] = useTransition();
   const [search, setSearch] = useState("");
   const [clientId, setClientId] = useState("all");
   const [companyId, setCompanyId] = useState("all");
@@ -341,17 +347,46 @@ export function DealsClient({
                         {fmtDate(d.createdAt)}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button asChild variant="ghost" size="icon" className="h-8 w-8">
-                              <Link href={`/deals/${d.id}`}>
-                                <Eye className="h-4 w-4" />
-                                <span className="sr-only">View deal {d.dealNumber}</span>
-                              </Link>
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>View deal</TooltipContent>
-                        </Tooltip>
+                        <div className="inline-flex items-center justify-end gap-1">
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button asChild variant="ghost" size="icon" className="h-8 w-8">
+                                <Link href={`/deals/${d.id}`}>
+                                  <Eye className="h-4 w-4" />
+                                  <span className="sr-only">View deal {d.dealNumber}</span>
+                                </Link>
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>View deal</TooltipContent>
+                          </Tooltip>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                className="h-8 w-8 text-destructive hover:text-destructive"
+                                disabled={isDeleting}
+                                onClick={() => {
+                                  if (!window.confirm(`Delete deal ${d.dealNumber}?`)) return;
+                                  startDeleteTransition(async () => {
+                                    const res = await softDeleteDealAction({ dealId: d.id });
+                                    if (res.error) {
+                                      toast.error(res.error);
+                                      return;
+                                    }
+                                    toast.success(`Deal ${d.dealNumber} deleted.`);
+                                    router.refresh();
+                                  });
+                                }}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                                <span className="sr-only">Delete deal {d.dealNumber}</span>
+                              </Button>
+                            </TooltipTrigger>
+                            <TooltipContent>Delete deal</TooltipContent>
+                          </Tooltip>
+                        </div>
                       </TableCell>
                     </TableRow>
                   );
@@ -378,6 +413,35 @@ export function DealsClient({
           >
             <Download className="h-3.5 w-3.5" />
             Export CSV
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            className="rounded-full gap-1.5"
+            disabled={isDeleting}
+            onClick={() => {
+              const ids = Array.from(selectedIds);
+              if (ids.length === 0) return;
+              if (!window.confirm(`Delete ${ids.length} selected deal(s)?`)) return;
+              startDeleteTransition(async () => {
+                let failed = 0;
+                for (const id of ids) {
+                  const res = await softDeleteDealAction({ dealId: id });
+                  if (res.error) failed++;
+                }
+                if (failed > 0) {
+                  toast.error(`${failed} deal(s) could not be deleted (Admin/Management required).`);
+                } else {
+                  toast.success(`${ids.length} deal(s) deleted.`);
+                }
+                setSelectedIds(new Set());
+                router.refresh();
+              });
+            }}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete Selected
           </Button>
         </BulkActionBar>
       </div>
