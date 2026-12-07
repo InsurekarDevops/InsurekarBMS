@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { db } from "@/db";
@@ -215,7 +215,11 @@ export async function createDealAction(
       ? netDec.times(basePct.div(100))
       : new Decimal(0);
 
-    const dealNumber = `IB-${Date.now().toString().slice(-6)}`;
+    const latestDeal = await db.execute<{ max_num: string | null }>(
+      sql`SELECT MAX(CAST(SUBSTRING(deal_number FROM 6) AS INTEGER))::text AS max_num FROM deals WHERE deal_number ~ '^DEAL-[0-9]+$'`,
+    );
+    const nextNum = (Number(latestDeal[0]?.max_num || "1000") || 1000) + 1;
+    const dealNumber = `DEAL-${String(nextNum).padStart(6, "0")}`;
 
     // 7. Create deal with all extended fields
     const [created] = await db

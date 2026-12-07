@@ -697,7 +697,7 @@ export function DealDetailClient({
           </CardContent>
         </Card>
 
-        {!isTravel && (
+        {(canManage || !isTravel) && (
         <Card className="lg:col-span-1">
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-semibold">

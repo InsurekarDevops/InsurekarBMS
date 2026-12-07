@@ -5,6 +5,13 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -55,6 +62,16 @@ export function NewDealClient({
   const [submissionKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [createdDeal, setCreatedDeal] = useState<{
+    id: string;
+    dealNumber: string;
+    clientName: string;
+    companyName: string;
+    typeName: string;
+    stageName: string;
+    grossPremium: string;
+    netPremium: string;
+  } | null>(null);
 
   const [dealType, setDealType] = useState<"fresh" | "renewal">("fresh");
   const [clientId, setClientId] = useState("");
@@ -307,7 +324,20 @@ export function NewDealClient({
 
     setBusy(false);
     toast.success(`Deal ${res.data?.dealNumber ?? ""} created successfully.`);
-    router.push(createdDealId ? `/deals/${createdDealId}` : "/deals");
+    if (createdDealId) {
+      setCreatedDeal({
+        id: createdDealId,
+        dealNumber: res.data?.dealNumber ?? "",
+        clientName: clientOptions.find((c) => c.value === clientId)?.label ?? "—",
+        companyName: companyOptions.find((c) => c.value === companyId)?.label ?? "—",
+        typeName: typeOptions.find((t) => t.value === typeId)?.label ?? "—",
+        stageName: stageOptions.find((s) => s.value === stageId)?.label ?? "—",
+        grossPremium,
+        netPremium,
+      });
+    } else {
+      router.push("/deals");
+    }
   };
 
   return (
@@ -1051,6 +1081,66 @@ export function NewDealClient({
       </Card>
       )}
       </div>
+
+      <Dialog
+        open={Boolean(createdDeal)}
+        onOpenChange={(open) => {
+          if (!open && createdDeal) router.push(`/deals/${createdDeal.id}`);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Deal Created Successfully</DialogTitle>
+          </DialogHeader>
+          {createdDeal && (
+            <div className="space-y-2 text-sm">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Deal #</span>
+                <span className="font-semibold">{createdDeal.dealNumber}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Client</span>
+                <span className="font-medium">{createdDeal.clientName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Insurer</span>
+                <span>{createdDeal.companyName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Product</span>
+                <span>{createdDeal.typeName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Stage</span>
+                <span>{createdDeal.stageName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Gross Premium</span>
+                <span className="font-medium">{fmtPKR(Number(createdDeal.grossPremium || 0))}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Net Premium</span>
+                <span className="font-medium">{fmtPKR(Number(createdDeal.netPremium || 0))}</span>
+              </div>
+            </div>
+          )}
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => window.location.reload()}
+            >
+              Create Another
+            </Button>
+            <Button
+              type="button"
+              onClick={() => createdDeal && router.push(`/deals/${createdDeal.id}`)}
+            >
+              View Deal
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
