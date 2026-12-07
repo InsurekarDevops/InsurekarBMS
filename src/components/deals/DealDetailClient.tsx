@@ -19,6 +19,7 @@ import {
   type TravelRowItem,
 } from "./DealTravelAndBulkPoliciesCard";
 import { DealInvoicesCard, type DealInvoiceItem } from "./DealInvoicesCard";
+import { exportToBrandedPdf } from "@/lib/export-utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -636,6 +637,32 @@ export function DealDetailClient({
               disabled={stageBusy}
             />
           </div>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              void exportToBrandedPdf({
+                filename: `${deal.dealNumber}.pdf`,
+                title: `Deal Summary — ${deal.dealNumber}`,
+                subtitle: `${deal.clientName} · ${deal.stageName}`,
+                orientation: "portrait",
+                summaryPairs: [
+                  { label: "Deal #", value: deal.dealNumber },
+                  { label: "Client", value: deal.clientName },
+                  { label: "Deal Type", value: deal.dealType },
+                  { label: "Insurer", value: deal.companyName },
+                  { label: "Product", value: deal.typeName },
+                  { label: "Stage", value: deal.stageName },
+                  { label: "City", value: deal.city || "—" },
+                  { label: "Assigned DO", value: deal.doName },
+                  { label: "Gross Premium", value: fmtPKR(totalGrossDisplay.toNumber()) },
+                  { label: "Tagged Premium", value: fmtPKR(incomeStats.taggedAuto.toNumber()) },
+                ],
+              })
+            }
+          >
+            <Download className="w-3.5 h-3.5 mr-1.5" /> Download PDF
+          </Button>
           {canEditDeal && (
             <Button
               variant="outline"

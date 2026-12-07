@@ -1,0 +1,172 @@
+"use client";
+
+import ExcelJS from "exceljs";
+import jsPDF from "jspdf";
+import autoTable from "jspdf-autotable";
+
+export interface ExportColumn {
+  header: string;
+  key: string;
+  width?: number;
+}
+
+export async function exportToStyledExcel({
+  filename,
+  sheetName = "Report",
+  columns,
+  rows,
+}: {
+  filename: string;
+  sheetName?: string;
+  columns: ExportColumn[];
+  rows: Record<string, string | number | null | undefined>[];
+}) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet(sheetName);
+
+  ws.columns = columns.map((c) => ({
+    header: c.header,
+    key: c.key,
+    width: c.width ?? Math.max(c.header.length + 4, 16),
+  }));
+
+  const headerRow = ws.getRow(1);
+  headerRow.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  headerRow.fill = {
+    type: "pattern",
+    pattern: "solid",
+    fgColor: { argb: "FF0F294A" },
+  };
+  headerRow.alignment = { vertical: "middle", horizontal: "left" };
+  headerRow.height = 24;
+
+  for (const r of rows) {
+    ws.addRow(r);
+  }
+
+  ws.views = [{ state: "frozen", ySplit: 1 }];
+
+  const buffer = await wb.xlsx.writeBuffer();
+  const blob = new Blob([buffer], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename.endsWith(".xlsx") ? filename : `${filename}.xlsx`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function loadLogoDataUrl(): Promise<string | null> {
+  try {
+    const res = await fetch("/favicon.png");
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+export async function exportToBrandedPdf({
+  filename,
+  title,
+  subtitle,
+  summaryPairs,
+  columns,
+  rows,
+  orientation = "landscape",
+}: {
+  filename: string;
+  title: string;
+  subtitle?: string;
+  summaryPairs?: { label: string; value: string }[];
+  columns?: ExportColumn[];
+  rows?: Record<string, string | number | null | undefined>[];
+  orientation?: "portrait" | "landscape";
+}) {
+  const doc = new jsPDF({ orientation, unit: "mm", format: "a4" });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const margin = 14;
+
+  // Light background header band with Insurekar logo
+  doc.setFillColor(248, 250, 252);
+  doc.rect(0, 0, pageWidth, 28, "F");
+  doc.setDrawColor(226, 232, 240);
+  doc.line(0, 28, pageWidth, 28);
+
+  const logo = await loadLogoDataUrl();
+  let textStartX = margin;
+  if (logo) {
+    doc.addImage(logo, "PNG", margin, 6, 16, 16);
+    textStartX = margin + 20;
+  }
+
+  doc.setTextColor(15, 23, 42);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(14);
+  doc.text("Insurekar BMS", textStartX, 13);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(10);
+  doc.setTextColor(71, 85, 105);
+  doc.text(title, textStartX, 19);
+
+  if (subtitle) {
+    doc.setFontSize(8.5);
+    doc.text(subtitle, pageWidth - margin, 19, { align: "right" });
+  }
+
+  let cursorY = 35;
+
+  if (summaryPairs && summaryPairs.length > 0) {
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: margin, right: margin },
+      theme: "grid",
+      styles: { fontSize: 8.5, cellPadding: 2.5, textColor: [15, 23, 42] },
+      columnStyles: {
+        0: { fontStyle: "bold", fillColor: [248, 250, 252], cellWidth: 45 },
+      },
+      body: summaryPairs.map((p) => [p.label, p.value]),
+    });
+    cursorY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY
+      ? ((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6)
+      : cursorY + 20;
+  }
+
+  if (columns && rows && columns.length > 0) {
+    autoTable(doc, {
+      startY: cursorY,
+      margin: { left: margin, right: margin },
+      head: [columns.map((c) => c.header)],
+      body: rows.map((r) => columns.map((c) => String(r[c.key] ?? "—"))),
+      styles: { fontSize: 8, cellPadding: 2.2, textColor: [15, 23, 42] },
+      headStyles: {
+        fillColor: [15, 41, 74],
+        textColor: [255, 255, 255],
+        fontStyle: "bold",
+      },
+      alternateRowStyles: { fillColor: [248, 250, 252] },
+      didDrawPage: (data) => {
+        const pageCount = doc.getNumberOfPages();
+        doc.setFontSize(8);
+        doc.setTextColor(100, 116, 139);
+        doc.text(
+          `Page ${data.pageNumber} of ${pageCount} · Generated ${new Date().toLocaleDateString()}`,
+          pageWidth - margin,
+          doc.internal.pageSize.getHeight() - 8,
+          { align: "right" },
+        );
+      },
+    });
+  }
+
+  doc.save(filename.endsWith(".pdf") ? filename : `${filename}.pdf`);
+}
