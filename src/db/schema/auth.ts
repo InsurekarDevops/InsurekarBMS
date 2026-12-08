@@ -3,6 +3,7 @@ import {
   uuid,
   text,
   boolean,
+  integer,
   numeric,
   date,
   timestamp,
@@ -47,6 +48,12 @@ export const profiles = pgTable(
     }),
     employmentStatus: text("employment_status"),
     joiningDate: date("joining_date"),
+    cnicNumber: text("cnic_number"),
+    cnicExpiryDate: date("cnic_expiry_date"),
+    dateOfBirth: date("date_of_birth"),
+    address: text("address"),
+    emergencyContact: text("emergency_contact"),
+    profilePictureUrl: text("profile_picture_url"),
     bankName: text("bank_name"),
     accountTitle: text("account_title"),
     iban: text("iban"),
@@ -91,3 +98,36 @@ export const userTargets = pgTable(
     index("idx_user_targets_user_period").on(table.userId, table.periodMonth),
   ],
 );
+
+export const employeeDocuments = pgTable("employee_documents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  docType: text("doc_type").notNull(),
+  fileName: text("file_name").notNull(),
+  fileSizeBytes: integer("file_size_bytes").notNull().default(0),
+  storagePath: text("storage_path").notNull(),
+  uploadedBy: uuid("uploaded_by").references(() => profiles.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const employeeDependents = pgTable("employee_dependents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  fullName: text("full_name").notNull(),
+  relationship: text("relationship").notNull(),
+  cnicNumber: text("cnic_number"),
+  dateOfBirth: date("date_of_birth"),
+  phone: text("phone"),
+  isNominee: boolean("is_nominee").notNull().default(false),
+  nomineeSharePercentage: numeric("nominee_share_percentage", {
+    precision: 5,
+    scale: 2,
+  })
+    .notNull()
+    .default("0"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});

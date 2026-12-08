@@ -1,0 +1,714 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Download,
+  FileText,
+  Plus,
+  Save,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { toast } from "sonner";
+import {
+  addEmployeeDependentAction,
+  deleteEmployeeDependentAction,
+  deleteEmployeeDocumentAction,
+  recordEmployeeDocumentAction,
+  updateEmployeeProfileDetailsAction,
+} from "@/actions/employee-profile.actions";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { exportToBrandedPdf } from "@/lib/export-utils";
+import { fmtDate } from "@/lib/format";
+
+const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_TOTAL_BYTES = 10 * 1024 * 1024; // 10 MB
+
+export interface EmployeeProfileData {
+  id: string;
+  fullName: string;
+  email: string;
+  role: string;
+  teamName: string | null;
+  phone: string | null;
+  department: string | null;
+  designation: string | null;
+  employmentStatus: string | null;
+  joiningDate: string | null;
+  cnicNumber: string | null;
+  cnicExpiryDate: string | null;
+  dateOfBirth: string | null;
+  address: string | null;
+  emergencyContact: string | null;
+}
+
+export interface EmployeeDocItem {
+  id: string;
+  docType: string;
+  fileName: string;
+  fileSizeBytes: number;
+  storagePath: string;
+  createdAt: string;
+}
+
+export interface EmployeeDependentItem {
+  id: string;
+  fullName: string;
+  relationship: string;
+  cnicNumber: string | null;
+  dateOfBirth: string | null;
+  phone: string | null;
+  isNominee: boolean;
+  nomineeSharePercentage: string;
+}
+
+export function EmployeeProfileClient({
+  profile,
+  documents,
+  dependents,
+}: {
+  profile: EmployeeProfileData;
+  documents: EmployeeDocItem[];
+  dependents: EmployeeDependentItem[];
+}) {
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+
+  const [form, setForm] = useState({
+    fullName: profile.fullName,
+    phone: profile.phone ?? "",
+    department: profile.department ?? "",
+    designation: profile.designation ?? "",
+    employmentStatus: profile.employmentStatus ?? "active",
+    joiningDate: profile.joiningDate ?? "",
+    cnicNumber: profile.cnicNumber ?? "",
+    cnicExpiryDate: profile.cnicExpiryDate ?? "",
+    dateOfBirth: profile.dateOfBirth ?? "",
+    address: profile.address ?? "",
+    emergencyContact: profile.emergencyContact ?? "",
+  });
+
+  const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
+  const [uploadPercent, setUploadPercent] = useState<number>(0);
+
+  const DOC_SLOTS = [
+    "Profile Picture",
+    "CNIC",
+    "Educational Document",
+    "CV / Resume",
+    "Experience Letter",
+  ] as const;
+
+  const [depName, setDepName] = useState("");
+  const [depRel, setDepRel] = useState("");
+  const [depCnic, setDepCnic] = useState("");
+  const [depDob, setDepDob] = useState("");
+  const [depPhone, setDepPhone] = useState("");
+  const [depNominee, setDepNominee] = useState(false);
+  const [depShare, setDepShare] = useState("100");
+
+  // CNIC Expiry 1-month alert calculation
+  const cnicAlert = (() => {
+    if (!form.cnicExpiryDate) return null;
+    const expiry = new Date(form.cnicExpiryDate);
+    if (Number.isNaN(expiry.getTime())) return null;
+    const daysLeft = Math.ceil(
+      (expiry.getTime() - Date.now()) / (1000 * 60 * 60 * 24),
+    );
+    if (daysLeft < 0) {
+      return {
+        expired: true,
+        message: `CNIC expired ${Math.abs(daysLeft)} day(s) ago (${fmtDate(form.cnicExpiryDate)}). Please upload renewed CNIC.`,
+      };
+    }
+    if (daysLeft <= 30) {
+      return {
+        expired: false,
+        message: `CNIC expires in ${daysLeft} day(s) (${fmtDate(form.cnicExpiryDate)}). Renewal reminder triggered (within 1 month).`,
+      };
+    }
+    return null;
+  })();
+
+  const usedBytes = documents.reduce((acc, d) => acc + d.fileSizeBytes, 0);
+  const usedMb = (usedBytes / (1024 * 1024)).toFixed(2);
+  const pctUsed = Math.min(100, Math.round((usedBytes / MAX_TOTAL_BYTES) * 100));
+
+  const handleSaveProfile = () => {
+    startTransition(async () => {
+      const res = await updateEmployeeProfileDetailsAction({
+        profileId: profile.id,
+        fullName: form.fullName,
+        phone: form.phone || null,
+        department: form.department || null,
+        designation: form.designation || null,
+        employmentStatus: form.employmentStatus || null,
+        joiningDate: form.joiningDate || null,
+        cnicNumber: form.cnicNumber || null,
+        cnicExpiryDate: form.cnicExpiryDate || null,
+        dateOfBirth: form.dateOfBirth || null,
+        address: form.address || null,
+        emergencyContact: form.emergencyContact || null,
+      });
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Employee profile saved.");
+      router.refresh();
+    });
+  };
+
+  const handleSlotUpload = (
+    slotType: (typeof DOC_SLOTS)[number],
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (file.size > MAX_FILE_BYTES) {
+      toast.error("File exceeds the 2 MB per-file limit. Please compress and retry.");
+      return;
+    }
+    if (usedBytes + file.size > MAX_TOTAL_BYTES) {
+      toast.error("Employee storage quota (10 MB max) exceeded. Delete an old file first.");
+      return;
+    }
+
+    setUploadingSlot(slotType);
+    setUploadPercent(0);
+
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("folder", "employees");
+    fd.append("entityId", profile.id);
+    fd.append("docType", slotType);
+
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/r2/upload");
+    xhr.upload.onprogress = (ev) => {
+      if (ev.lengthComputable) {
+        setUploadPercent(Math.round((ev.loaded / ev.total) * 100));
+      }
+    };
+    xhr.onload = async () => {
+      try {
+        const up = JSON.parse(xhr.responseText || "{}") as {
+          storagePath?: string;
+          key?: string;
+          error?: string;
+        };
+        const storagePath = up.storagePath || up.key;
+        if (xhr.status < 200 || xhr.status >= 300 || up.error || !storagePath) {
+          toast.error(up.error ?? "Upload failed.");
+          setUploadingSlot(null);
+          return;
+        }
+        setUploadPercent(100);
+        const rec = await recordEmployeeDocumentAction({
+          profileId: profile.id,
+          docType: slotType,
+          fileName: file.name,
+          fileSizeBytes: file.size,
+          storagePath,
+        });
+        setUploadingSlot(null);
+        if (rec.error) {
+          toast.error(rec.error);
+          return;
+        }
+        toast.success(`${slotType} uploaded.`);
+        router.refresh();
+      } catch {
+        setUploadingSlot(null);
+        toast.error("Upload failed.");
+      }
+    };
+    xhr.onerror = () => {
+      setUploadingSlot(null);
+      toast.error("Network error during upload.");
+    };
+    xhr.send(fd);
+  };
+
+  const handleAddDependent = () => {
+    if (!depName.trim() || !depRel.trim()) {
+      toast.error("Dependent name and relationship are required.");
+      return;
+    }
+    startTransition(async () => {
+      const res = await addEmployeeDependentAction({
+        profileId: profile.id,
+        fullName: depName.trim(),
+        relationship: depRel.trim(),
+        cnicNumber: depCnic.trim() || null,
+        dateOfBirth: depDob || null,
+        phone: depPhone.trim() || null,
+        isNominee: depNominee,
+        nomineeSharePercentage: depNominee ? depShare : "0",
+      });
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Dependent added.");
+      setDepName("");
+      setDepRel("");
+      setDepCnic("");
+      setDepDob("");
+      setDepPhone("");
+      setDepNominee(false);
+      setDepShare("100");
+      router.refresh();
+    });
+  };
+
+  return (
+    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <Link
+            href="/users"
+            className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Back to Users
+          </Link>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight">
+              {profile.fullName || profile.email}
+            </h1>
+            <Badge variant="secondary" className="capitalize">
+              {profile.role.replace("_", " ")}
+            </Badge>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {profile.email} {profile.teamName ? `· ${profile.teamName}` : ""}
+          </p>
+        </div>
+
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            void exportToBrandedPdf({
+              filename: `Employee-${profile.fullName.replace(/\s+/g, "_")}.pdf`,
+              title: `Employee Profile — ${profile.fullName}`,
+              subtitle: profile.designation || profile.role,
+              orientation: "portrait",
+              summaryPairs: [
+                { label: "Full Name", value: form.fullName },
+                { label: "Email", value: profile.email },
+                { label: "Phone", value: form.phone || "—" },
+                { label: "CNIC", value: form.cnicNumber || "—" },
+                { label: "CNIC Expiry", value: form.cnicExpiryDate || "—" },
+                { label: "Department", value: form.department || "—" },
+                { label: "Designation", value: form.designation || "—" },
+                { label: "Joining Date", value: form.joiningDate || "—" },
+                { label: "Emergency Contact", value: form.emergencyContact || "—" },
+                { label: "Address", value: form.address || "—" },
+                {
+                  label: "Uploaded Documents",
+                  value:
+                    documents.length > 0
+                      ? documents.map((d) => `${d.docType} (${d.fileName})`).join(", ")
+                      : "None",
+                },
+              ],
+              columns:
+                dependents.length > 0
+                  ? [
+                      { header: "Dependent Name", key: "fullName" },
+                      { header: "Relationship", key: "relationship" },
+                      { header: "CNIC", key: "cnicNumber" },
+                      { header: "DOB", key: "dateOfBirth" },
+                      { header: "Nominee", key: "nominee" },
+                    ]
+                  : undefined,
+              rows:
+                dependents.length > 0
+                  ? dependents.map((d) => ({
+                      fullName: d.fullName,
+                      relationship: d.relationship,
+                      cnicNumber: d.cnicNumber || "—",
+                      dateOfBirth: d.dateOfBirth ? fmtDate(d.dateOfBirth) : "—",
+                      nominee: d.isNominee
+                        ? `Yes (${d.nomineeSharePercentage}%)`
+                        : "No",
+                    }))
+                  : undefined,
+            })
+          }
+        >
+          <Download className="h-3.5 w-3.5 mr-1.5" />
+          Download Profile PDF
+        </Button>
+      </div>
+
+      {cnicAlert && (
+        <div
+          className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-sm ${
+            cnicAlert.expired
+              ? "border-rose-300 bg-rose-50 text-rose-800"
+              : "border-amber-300 bg-amber-50 text-amber-900"
+          }`}
+        >
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>{cnicAlert.message}</span>
+        </div>
+      )}
+
+      {/* General Info & Company Info */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between pb-3">
+          <CardTitle className="text-base">
+            General Information &amp; Company Details
+          </CardTitle>
+          <Button size="sm" disabled={isPending} onClick={handleSaveProfile}>
+            <Save className="h-3.5 w-3.5 mr-1.5" />
+            Save Profile
+          </Button>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          <div className="space-y-1">
+            <Label className="text-xs">Full Name *</Label>
+            <Input
+              value={form.fullName}
+              onChange={(e) => setForm({ ...form, fullName: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Phone</Label>
+            <Input
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">CNIC Number</Label>
+            <Input
+              placeholder="XXXXX-XXXXXXX-X"
+              value={form.cnicNumber}
+              onChange={(e) => setForm({ ...form, cnicNumber: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">CNIC Expiry Date (1-month alert)</Label>
+            <Input
+              type="date"
+              value={form.cnicExpiryDate}
+              onChange={(e) =>
+                setForm({ ...form, cnicExpiryDate: e.target.value })
+              }
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Date of Birth</Label>
+            <Input
+              type="date"
+              value={form.dateOfBirth}
+              onChange={(e) =>
+                setForm({ ...form, dateOfBirth: e.target.value })
+              }
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Emergency Contact</Label>
+            <Input
+              value={form.emergencyContact}
+              onChange={(e) =>
+                setForm({ ...form, emergencyContact: e.target.value })
+              }
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Department</Label>
+            <Input
+              value={form.department}
+              onChange={(e) => setForm({ ...form, department: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Designation</Label>
+            <Input
+              value={form.designation}
+              onChange={(e) =>
+                setForm({ ...form, designation: e.target.value })
+              }
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Joining Date</Label>
+            <Input
+              type="date"
+              value={form.joiningDate}
+              onChange={(e) =>
+                setForm({ ...form, joiningDate: e.target.value })
+              }
+            />
+          </div>
+          <div className="space-y-1 sm:col-span-2 lg:col-span-3">
+            <Label className="text-xs">Residential Address</Label>
+            <Input
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Employee Documents (5 Dedicated Slots, Quota-controlled R2) */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Employee Documents</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Max 2 MB per file · Storage used: {usedMb} MB / 10 MB ({pctUsed}%)
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+            <div
+              className={`h-full ${pctUsed > 85 ? "bg-rose-500" : "bg-primary"}`}
+              style={{ width: `${pctUsed}%` }}
+            />
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {DOC_SLOTS.map((slot) => {
+              const slotDoc = documents.find((d) => d.docType === slot);
+              const isUploadingThis = uploadingSlot === slot;
+              return (
+                <div
+                  key={slot}
+                  className="rounded-lg border p-3.5 flex flex-col justify-between gap-3 bg-white"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-medium">{slot}</div>
+                      <div className="text-[11px] text-muted-foreground">
+                        {slotDoc
+                          ? `${(slotDoc.fileSizeBytes / 1024).toFixed(0)} KB · ${fmtDate(slotDoc.createdAt)}`
+                          : "Not uploaded yet"}
+                      </div>
+                    </div>
+                    <Badge variant={slotDoc ? "default" : "outline"} className="text-[10px]">
+                      {slotDoc ? "Uploaded" : "Pending"}
+                    </Badge>
+                  </div>
+
+                  {/* View Placeholder */}
+                  <div className="rounded-md border border-dashed bg-slate-50/70 p-2.5 text-xs flex items-center justify-between gap-2 min-h-[44px]">
+                    {slotDoc ? (
+                      <>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FileText className="h-4 w-4 text-primary shrink-0" />
+                          <span className="truncate font-medium">
+                            {slotDoc.fileName}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                            <a
+                              href={`/api/r2/download?key=${encodeURIComponent(slotDoc.storagePath)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                            >
+                              View
+                            </a>
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-destructive"
+                            disabled={isPending}
+                            onClick={() =>
+                              startTransition(async () => {
+                                await deleteEmployeeDocumentAction({
+                                  docId: slotDoc.id,
+                                  profileId: profile.id,
+                                });
+                                toast.success(`${slot} removed.`);
+                                router.refresh();
+                              })
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </>
+                    ) : (
+                      <span className="text-muted-foreground">
+                        No file uploaded for {slot}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Upload progress % */}
+                  {isUploadingThis && (
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px] font-medium text-primary">
+                        <span>Uploading...</span>
+                        <span>{uploadPercent}%</span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className="h-full bg-primary transition-all"
+                          style={{ width: `${uploadPercent}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <Button
+                    asChild
+                    size="sm"
+                    variant={slotDoc ? "outline" : "default"}
+                    disabled={Boolean(uploadingSlot)}
+                    className="w-full"
+                  >
+                    <label className="cursor-pointer">
+                      <Upload className="h-3.5 w-3.5 mr-1.5" />
+                      {isUploadingThis
+                        ? `Uploading ${uploadPercent}%`
+                        : slotDoc
+                          ? `Replace ${slot}`
+                          : `Upload ${slot}`}
+                      <input
+                        type="file"
+                        className="hidden"
+                        accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                        onChange={(e) => handleSlotUpload(slot, e)}
+                      />
+                    </label>
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Dependents & Nominees */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">Dependents &amp; Nominees</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
+            <Input
+              placeholder="Full Name *"
+              value={depName}
+              onChange={(e) => setDepName(e.target.value)}
+            />
+            <Input
+              placeholder="Relationship *"
+              value={depRel}
+              onChange={(e) => setDepRel(e.target.value)}
+            />
+            <Input
+              placeholder="CNIC"
+              value={depCnic}
+              onChange={(e) => setDepCnic(e.target.value)}
+            />
+            <Input
+              type="date"
+              value={depDob}
+              onChange={(e) => setDepDob(e.target.value)}
+            />
+            <div className="flex items-center gap-2 h-9 px-2 border rounded-md">
+              <Checkbox
+                id="depNominee"
+                checked={depNominee}
+                onCheckedChange={(v) => setDepNominee(Boolean(v))}
+              />
+              <Label htmlFor="depNominee" className="text-xs cursor-pointer">
+                Nominee
+              </Label>
+              {depNominee && (
+                <Input
+                  className="h-7 w-16 text-xs"
+                  placeholder="%"
+                  value={depShare}
+                  onChange={(e) => setDepShare(e.target.value)}
+                />
+              )}
+            </div>
+            <Button size="sm" disabled={isPending} onClick={handleAddDependent}>
+              <Plus className="h-3.5 w-3.5 mr-1" /> Add
+            </Button>
+          </div>
+
+          {dependents.length > 0 && (
+            <div className="border rounded-md overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/50">
+                  <tr>
+                    <th className="text-left p-2.5">Name</th>
+                    <th className="text-left p-2.5">Relationship</th>
+                    <th className="text-left p-2.5">CNIC</th>
+                    <th className="text-left p-2.5">DOB</th>
+                    <th className="text-left p-2.5">Nominee</th>
+                    <th className="p-2.5" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {dependents.map((d) => (
+                    <tr key={d.id} className="border-t">
+                      <td className="p-2.5 font-medium">{d.fullName}</td>
+                      <td className="p-2.5">{d.relationship}</td>
+                      <td className="p-2.5">{d.cnicNumber ?? "—"}</td>
+                      <td className="p-2.5">{d.dateOfBirth ? fmtDate(d.dateOfBirth) : "—"}</td>
+                      <td className="p-2.5">
+                        {d.isNominee ? (
+                          <Badge variant="default">
+                            Nominee ({d.nomineeSharePercentage}%)
+                          </Badge>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="p-2.5 text-right">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-6 w-6 text-destructive"
+                          disabled={isPending}
+                          onClick={() =>
+                            startTransition(async () => {
+                              await deleteEmployeeDependentAction({
+                                dependentId: d.id,
+                                profileId: profile.id,
+                              });
+                              router.refresh();
+                            })
+                          }
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

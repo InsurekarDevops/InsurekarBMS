@@ -118,6 +118,20 @@ export function TargetsClient({
   selectedMonth: string;
 }) {
   const router = useRouter();
+  const [selectedUserId, setSelectedUserId] = useState<string>("all");
+
+  const userOptions: SearchableOption[] = [
+    { value: "all", label: "All users" },
+    ...rows.map((r) => ({
+      value: r.userId,
+      label: `${r.fullName} (${r.roleLabel})`,
+    })),
+  ];
+
+  const visibleRows =
+    selectedUserId === "all"
+      ? rows
+      : rows.filter((r) => r.userId === selectedUserId);
 
   return (
     <div className="space-y-4">
@@ -131,6 +145,16 @@ export function TargetsClient({
               onValueChange={(value) => router.push(`/targets?month=${encodeURIComponent(value)}`)}
               placeholder="Select month"
               searchPlaceholder="Search month..."
+            />
+          </div>
+          <span className="text-sm text-muted-foreground ml-2">User:</span>
+          <div className="w-[260px]">
+            <SearchableSelect
+              options={userOptions}
+              value={selectedUserId}
+              onValueChange={setSelectedUserId}
+              placeholder="All users"
+              searchPlaceholder="Search user..."
             />
           </div>
         </CardContent>
@@ -150,14 +174,14 @@ export function TargetsClient({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visibleRows.map((row) => (
                 <TargetRow
                   key={`${selectedMonth}-${row.userId}`}
                   row={row}
                   periodMonth={selectedMonth}
                 />
               ))}
-              {rows.length === 0 && (
+              {visibleRows.length === 0 && (
                 <tr>
                   <td colSpan={6} className="text-center py-12 text-muted-foreground">
                     No Team Leads or DOs found.

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Eye, EyeOff, KeyRound, Lock, Plus, Trash2, Unlock } from "lucide-react";
@@ -17,6 +18,7 @@ import {
   resetUserPasswordAction,
   updateUserAction,
 } from "@/actions/admin.actions";
+import { updateEmployeeProfileDetailsAction } from "@/actions/employee-profile.actions";
 import { fmtDate } from "@/lib/format";
 
 export interface UserRowItem {
@@ -56,6 +58,10 @@ export function UsersClient({
   const [showCreatePass, setShowCreatePass] = useState(false);
   const [phone, setPhone] = useState("");
   const [designation, setDesignation] = useState("");
+  const [department, setDepartment] = useState("");
+  const [cnicNumber, setCnicNumber] = useState("");
+  const [cnicExpiryDate, setCnicExpiryDate] = useState("");
+  const [joiningDate, setJoiningDate] = useState("");
   const [role, setRole] = useState<"admin" | "management" | "team_lead" | "do">("do");
   const [teamId, setTeamId] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
@@ -101,12 +107,31 @@ export function UsersClient({
       toast.error(res.error);
       return;
     }
+    if (
+      res.data?.id &&
+      (department.trim() || cnicNumber.trim() || cnicExpiryDate || joiningDate)
+    ) {
+      await updateEmployeeProfileDetailsAction({
+        profileId: res.data.id,
+        fullName: fullName.trim(),
+        phone: phone.trim() || null,
+        designation: designation.trim() || null,
+        department: department.trim() || null,
+        cnicNumber: cnicNumber.trim() || null,
+        cnicExpiryDate: cnicExpiryDate || null,
+        joiningDate: joiningDate || null,
+      });
+    }
     toast.success("User created.");
     setFullName("");
     setEmail("");
     setPassword("");
     setPhone("");
     setDesignation("");
+    setDepartment("");
+    setCnicNumber("");
+    setCnicExpiryDate("");
+    setJoiningDate("");
     setRole("do");
     setTeamId("");
     setOpen(false);
@@ -242,7 +267,11 @@ export function UsersClient({
                         return <span className="text-xs tabular-nums">{Math.floor(diffSec / 3600)}h ago</span>;
                       }
                       return (
-                        <span className="text-xs tabular-nums" title={new Date(u.lastLoginAt).toLocaleString()}>
+                        <span
+                          suppressHydrationWarning
+                          className="text-xs tabular-nums"
+                          title={new Date(u.lastLoginAt).toLocaleString()}
+                        >
                           {fmtDate(u.lastLoginAt)} {new Date(u.lastLoginAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
                         </span>
                       );
@@ -254,6 +283,17 @@ export function UsersClient({
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="inline-flex items-center gap-1">
+                      <Button
+                        asChild
+                        size="icon"
+                        variant="ghost"
+                        title="View employee profile"
+                        aria-label={`View profile for ${u.fullName}`}
+                      >
+                        <Link href={`/users/${u.id}`}>
+                          <Eye className="h-4 w-4 text-muted-foreground" />
+                        </Link>
+                      </Button>
                       <Button
                         size="icon"
                         variant="ghost"
@@ -388,6 +428,45 @@ export function UsersClient({
                 />
               </div>
             </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="u-dept">Department</Label>
+                <Input
+                  id="u-dept"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="u-join">Joining Date</Label>
+                <Input
+                  id="u-join"
+                  type="date"
+                  value={joiningDate}
+                  onChange={(e) => setJoiningDate(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="u-cnic">CNIC Number</Label>
+                <Input
+                  id="u-cnic"
+                  placeholder="XXXXX-XXXXXXX-X"
+                  value={cnicNumber}
+                  onChange={(e) => setCnicNumber(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="u-cnic-exp">CNIC Expiry Date</Label>
+                <Input
+                  id="u-cnic-exp"
+                  type="date"
+                  value={cnicExpiryDate}
+                  onChange={(e) => setCnicExpiryDate(e.target.value)}
+                />
+              </div>
+            </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel
@@ -473,6 +552,45 @@ export function UsersClient({
                 >
                   {showResetPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="u-dept">Department</Label>
+                <Input
+                  id="u-dept"
+                  value={department}
+                  onChange={(e) => setDepartment(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="u-join">Joining Date</Label>
+                <Input
+                  id="u-join"
+                  type="date"
+                  value={joiningDate}
+                  onChange={(e) => setJoiningDate(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="u-cnic">CNIC Number</Label>
+                <Input
+                  id="u-cnic"
+                  placeholder="XXXXX-XXXXXXX-X"
+                  value={cnicNumber}
+                  onChange={(e) => setCnicNumber(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="u-cnic-exp">CNIC Expiry Date</Label>
+                <Input
+                  id="u-cnic-exp"
+                  type="date"
+                  value={cnicExpiryDate}
+                  onChange={(e) => setCnicExpiryDate(e.target.value)}
+                />
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">

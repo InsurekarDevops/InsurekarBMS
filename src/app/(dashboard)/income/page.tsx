@@ -23,7 +23,24 @@ export default async function IncomePage() {
   ]);
 
   const wonSet = new Set(stages.filter((s) => s.isWon).map((s) => s.id));
-  const wonDeals = dealRows.filter((d) => d.stageId && wonSet.has(d.stageId));
+  const lostSet = new Set(stages.filter((s) => s.isLost).map((s) => s.id));
+  const activeDeals = dealRows.filter(
+    (d) => !d.deletedAt && !(d.stageId && lostSet.has(d.stageId)),
+  );
+  const wonDeals = activeDeals.filter((d) => d.stageId && wonSet.has(d.stageId));
+  const pendingDeals = activeDeals.filter(
+    (d) => !(d.stageId && wonSet.has(d.stageId)),
+  );
+
+  let totalActivePremium = new Decimal(0);
+  for (const d of activeDeals) {
+    totalActivePremium = totalActivePremium.plus(new Decimal(d.grossPremium || 0));
+  }
+
+  let pendingCommission = new Decimal(0);
+  for (const d of pendingDeals) {
+    pendingCommission = pendingCommission.plus(new Decimal(d.totalIncome || 0));
+  }
 
   let totalGross = new Decimal(0);
   let totalNet = new Decimal(0);
@@ -97,6 +114,49 @@ export default async function IncomePage() {
           Management &amp; Admin executive revenue summary across{" "}
           {wonDeals.length} won deals.
         </p>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs uppercase text-muted-foreground">
+              Total Premium (Excl. Lost)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-2xl font-bold">
+            {fmtPKR(Number(totalActivePremium.toFixed(2)))}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs uppercase text-muted-foreground">
+              Commission Earned
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-2xl font-bold">
+            {fmtPKR(Number(totalIncome.toFixed(2)))}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs uppercase text-muted-foreground">
+              Pending Commission (Est.)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-2xl font-bold">
+            {fmtPKR(Number(pendingCommission.toFixed(2)))}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-xs uppercase text-muted-foreground">
+              Active Deals (Excl. Lost)
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="text-2xl font-bold">
+            {activeDeals.length}
+          </CardContent>
+        </Card>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

@@ -415,7 +415,9 @@ export function PermissionsClient({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {auditRows.map((a) => (
+                  {auditRows
+                    .filter((a) => !selectedUserId || a.targetUserId === selectedUserId)
+                    .map((a) => (
                     <TableRow key={a.id}>
                       <TableCell className="text-muted-foreground whitespace-nowrap">
                         {fmtDate(a.createdAt)}

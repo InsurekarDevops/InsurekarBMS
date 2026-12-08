@@ -1,5 +1,5 @@
 import "server-only";
-import { desc, eq, inArray, or } from "drizzle-orm";
+import { desc, eq, inArray, lt, or } from "drizzle-orm";
 import { db } from "@/db";
 import {
   permissionAuditLog,
@@ -67,6 +67,12 @@ export async function getTicketsList(scope: ServerVisibilityScope, section?: str
 }
 
 export async function getPermissionsOverview() {
+  const cutoff = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+  await db
+    .delete(permissionAuditLog)
+    .where(lt(permissionAuditLog.createdAt, cutoff))
+    .catch(() => {});
+
   const [rawUsers, perms, auditRows] = await Promise.all([
     db
       .select({
@@ -97,7 +103,7 @@ export async function getPermissionsOverview() {
       })
       .from(permissionAuditLog)
       .orderBy(desc(permissionAuditLog.createdAt))
-      .limit(30)
+      .limit(200)
       .catch(() => []),
   ]);
 
