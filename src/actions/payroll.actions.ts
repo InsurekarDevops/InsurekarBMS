@@ -14,6 +14,7 @@ import {
 } from "@/db/schema";
 import { assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
+import { applyAdvanceDeduction } from "@/lib/services/payroll-and-travel.service";
 
 const UpdateSalaryProfileSchema = z.object({
   profileId: z.string().uuid(),
@@ -256,6 +257,35 @@ export async function markPayrollPaidAction(input: {
         paidAt: now,
       })
       .where(eq(payrollRuns.id, input.runId));
+
+    // Decrement active salary_advances FIFO and mark settled when balance hits 0
+    let remainingToDeduct = new Decimal(run.advanceDeduction || "0");
+    if (remainingToDeduct.gt(0)) {
+      const empAdvances = await db
+        .select()
+        .from(salaryAdvances)
+        .where(
+          and(
+            eq(salaryAdvances.profileId, run.profileId),
+            eq(salaryAdvances.status, "active"),
+          ),
+        );
+      for (const adv of empAdvances) {
+        if (remainingToDeduct.lte(0)) break;
+        const applied = applyAdvanceDeduction(
+          adv.remainingBalance,
+          remainingToDeduct.toFixed(2),
+        );
+        await db
+          .update(salaryAdvances)
+          .set({
+            remainingBalance: applied.newBalance,
+            status: applied.status,
+          })
+          .where(eq(salaryAdvances.id, adv.id));
+        remainingToDeduct = remainingToDeduct.minus(new Decimal(applied.deducted));
+      }
+    }
 
     // Accounts integration: post paid salary to expenses
     await db.insert(expenses).values({

@@ -80,6 +80,7 @@ export function PipelineClient({
   const [selectedCity, setSelectedCity] = useState<string>("all");
   const [selectedStageId, setSelectedStageId] = useState<string>("all");
   const [showEmptyStages, setShowEmptyStages] = useState<boolean>(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
   const [mobileStageId, setMobileStageId] = useState<string>(stages[0]?.id ?? "");
   const [mobileFunnelMode, setMobileFunnelMode] = useState<"total" | "fresh" | "renewal">("total");
 
@@ -294,8 +295,28 @@ export function PipelineClient({
 
       {/* Unified Filter Bar */}
       <Card>
-        <CardContent className="p-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-center">
+        <CardContent className="p-3 space-y-2.5">
+          <div className="flex md:hidden items-center justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+            >
+              Filters
+              {(() => {
+                const active = [
+                  selectedUserId !== "all",
+                  selectedCity !== "all",
+                  selectedStageId !== "all",
+                ].filter(Boolean).length;
+                return active > 0 ? ` · ${active}` : "";
+              })()}
+            </Button>
+          </div>
+          <div
+            className={`${mobileFiltersOpen ? "grid" : "hidden"} md:grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 items-center`}
+          >
             <SearchableSelect
               value={selectedUserId}
               onValueChange={setSelectedUserId}

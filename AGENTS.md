@@ -3,6 +3,8 @@
 - **Framework & Auth Architecture:** The application runs on **Next.js 15 (App Router)** with **Clerk (`@clerk/nextjs`)** headless authentication (`useSignIn` in `src/app/(auth)/sign-in/page.tsx`) and **Drizzle ORM** (`src/db/`) over pooled PostgreSQL (`prepare: false` for Supavisor/PgBouncer port `6543`).
 - **4-Tier RBAC Enforcement:** All Server Components, Server Actions, and Route Handlers must enforce `requireSession()`, `assertAdmin()`, `assertCanDeleteMasterData()`, `assertManagementOrAdmin()`, or `assertTeamLeadOrAbove()` from `src/lib/rbac.ts` against PostgreSQL directly (never rely solely on middleware or JWT claims). **Management cannot delete master data** (`insurance_companies`, `insurance_types`, `deal_stages`, `lead_sources`).
 - **Strict UI Invariance & Searchable Dropdowns:** Preserve exact existing layouts, colors, typography, and component structure. All dynamic database dropdowns (Clients, Insurers, Insurance Types, Stages, Teams, DOs/Team Leads, Lead Sources, Referral Partners) must use `SearchableSelect` (`src/components/shared/SearchableSelect.tsx`).
+we are only using searchable select for more than 5 items or dynamic data 
+
 - **Safe Schema Migrations:** Never run `drizzle-kit push` against a database containing custom PostgreSQL triggers, RLS policies, and RPCs. Author idempotent SQL migrations in `drizzle/migrations/`.
 - **Client Edits:** Client creation and editing submit only changed fields (`updateClientDeltaAction`), preserving ownership, permissions, and linked deal data.
 - **Deal Corrections & Idempotency:** Deal correction controls use an explicit schema-field catalog, exclude generated financial and audit-identity fields, and enforce `submission_key` idempotency on new deals.

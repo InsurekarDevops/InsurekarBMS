@@ -5,6 +5,7 @@ import { format } from "date-fns";
 import { Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { TableExportButton } from "@/components/shared/TableExportButton";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -138,6 +139,25 @@ export function TicketsListClient({
             <SelectItem value="urgent">Urgent</SelectItem>
           </SelectContent>
         </Select>
+        <TableExportButton
+          title="Support Tickets"
+          filename="tickets-export"
+          dateKey="createdAt"
+          columns={[
+            { header: "Ticket #", key: "ticketNumber", width: 16 },
+            { header: "Subject", key: "subject", width: 30 },
+            { header: "Priority", key: "priority", width: 12 },
+            { header: "Status", key: "status", width: 14 },
+            { header: "Created", key: "createdAt", width: 14 },
+          ]}
+          rows={filteredTickets.map((t) => ({
+            ticketNumber: t.ticketNumber,
+            subject: t.subject,
+            priority: t.priority,
+            status: t.status,
+            createdAt: String(t.createdAt).slice(0, 10),
+          }))}
+        />
         <Button onClick={() => router.push("/tickets/new")}>
           <Plus className="mr-2 h-4 w-4" />
           New Ticket

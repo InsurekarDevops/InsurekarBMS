@@ -20,6 +20,7 @@ import {
   tickets,
   travelPostingRows,
   travelPostings,
+  travelTransfers,
 } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import { DealDetailClient } from "@/components/deals/DealDetailClient";
@@ -223,6 +224,13 @@ export default async function DealDetailPage({
       .from(dealStageRemarks)
       .where(eq(dealStageRemarks.dealId, deal.id))
       .orderBy(desc(dealStageRemarks.createdAt));
+    const transferRows = await db
+      .select()
+      .from(travelTransfers)
+      .where(
+        and(eq(travelTransfers.dealId, deal.id), isNull(travelTransfers.deletedAt)),
+      )
+      .orderBy(asc(travelTransfers.transferDate));
 
   const stageMap = new Map(stages.map((s) => [s.id, s.name]));
   const companyMap = new Map(companies.map((c) => [c.id, c.name]));
@@ -247,6 +255,14 @@ export default async function DealDetailPage({
         commissionPercentage: String(r.commissionPercentage),
         commissionApproval: r.commissionApproval,
         remarks: r.remarks,
+      }))}
+      travelTransfers={transferRows.map((t) => ({
+        id: t.id,
+        transferDate: String(t.transferDate),
+        transferMode: t.transferMode,
+        transferRef: t.transferRef,
+        amount: String(t.amount),
+        remarks: t.remarks,
       }))}
       dealPolicies={policyItems.map((p) => ({
         id: p.id,

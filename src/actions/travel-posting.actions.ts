@@ -9,6 +9,7 @@ import {
   dealPolicies,
   travelPostingRows,
   travelPostings,
+  travelTransfers,
 } from "@/db/schema";
 import { assertManagementOrAdmin, getServerVisibilityScope } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
@@ -153,6 +154,56 @@ export async function deleteDealPolicyAction(input: {
   return safeActionHandler(async () => {
     await getServerVisibilityScope();
     await db.delete(dealPolicies).where(eq(dealPolicies.id, input.policyId));
+    revalidatePath(`/deals/${input.dealId}`);
+    return { deleted: true };
+  });
+}
+
+const AddTravelTransferSchema = z.object({
+  dealId: z.string().uuid(),
+  transferDate: z.string().min(1),
+  transferMode: z.string().trim().min(1),
+  transferRef: z.string().trim().optional().nullable(),
+  amount: z.string(),
+  remarks: z.string().trim().optional().nullable(),
+});
+
+export async function addTravelTransferAction(
+  input: z.infer<typeof AddTravelTransferSchema>,
+) {
+  return safeActionHandler(async () => {
+    const scope = await getServerVisibilityScope();
+    const parsed = AddTravelTransferSchema.parse(input);
+    const amt = new Decimal(parsed.amount || "0");
+    if (amt.lte(0)) throw new Error("Validation: Transfer amount must be greater than 0.");
+
+    const [created] = await db
+      .insert(travelTransfers)
+      .values({
+        dealId: parsed.dealId,
+        transferDate: parsed.transferDate,
+        transferMode: parsed.transferMode,
+        transferRef: parsed.transferRef || null,
+        amount: amt.toFixed(2),
+        remarks: parsed.remarks || null,
+        createdBy: scope.profileId,
+      })
+      .returning();
+
+    revalidatePath(`/deals/${parsed.dealId}`);
+    return created;
+  });
+}
+
+export async function deleteTravelTransferAction(input: {
+  transferId: string;
+  dealId: string;
+}) {
+  return safeActionHandler(async () => {
+    await getServerVisibilityScope();
+    await db
+      .delete(travelTransfers)
+      .where(eq(travelTransfers.id, input.transferId));
     revalidatePath(`/deals/${input.dealId}`);
     return { deleted: true };
   });

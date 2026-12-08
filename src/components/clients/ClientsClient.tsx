@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Plus } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { TableExportButton } from "@/components/shared/TableExportButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -173,6 +174,24 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
             value={search}
             onChange={setSearch}
             placeholder="Search client name, phone, or CNIC..."
+          />
+          <TableExportButton
+            title="Clients"
+            filename="clients-export"
+            columns={[
+              { header: "Name", key: "name", width: 24 },
+              { header: "Type", key: "clientType", width: 14 },
+              { header: "Phone", key: "phone", width: 18 },
+              { header: "Email", key: "email", width: 24 },
+              { header: "City", key: "city", width: 16 },
+            ]}
+            rows={filtered.map((c) => ({
+              name: c.companyName || c.fullName || "—",
+              clientType: c.clientType,
+              phone: c.phone || "—",
+              email: c.email || "—",
+              city: c.city || "—",
+            }))}
           />
           <Button size="sm" onClick={() => setOpen(true)}>
             <Plus className="mr-1.5 h-4 w-4" />

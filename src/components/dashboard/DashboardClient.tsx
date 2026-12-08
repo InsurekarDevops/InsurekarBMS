@@ -138,6 +138,7 @@ export function DashboardClient({
   const [selectedQuarter, setSelectedQuarter] = useState<string>("all");
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
   const [selectedStageId, setSelectedStageId] = useState<string>("all");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [drillDown, setDrillDown] = useState<{
     rowKey: string;
     rowTitle: string;
@@ -579,8 +580,31 @@ export function DashboardClient({
 
       {/* Filter Bar */}
       <Card>
-        <CardContent className="pt-4">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6">
+        <CardContent className="pt-4 space-y-3">
+          <div className="flex md:hidden items-center justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setMobileFiltersOpen((v) => !v)}
+            >
+              Filters
+              {(() => {
+                const active = [
+                  selectedYear !== "all",
+                  periodMode === "quarter"
+                    ? selectedQuarter !== "all"
+                    : selectedMonth !== "all",
+                  selectedUserId !== "all",
+                  selectedStageId !== "all",
+                ].filter(Boolean).length;
+                return active > 0 ? ` · ${active}` : "";
+              })()}
+            </Button>
+          </div>
+          <div
+            className={`${mobileFiltersOpen ? "grid" : "hidden"} md:grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6`}
+          >
             <SearchableSelect
               options={[
                 { value: "month", label: "Month Wise" },

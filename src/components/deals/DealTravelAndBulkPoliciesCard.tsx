@@ -8,9 +8,11 @@ import { toast } from "sonner";
 import {
   addDealPolicyAction,
   addTravelPostingRowAction,
+  addTravelTransferAction,
   approveTravelCommissionAction,
   deleteDealPolicyAction,
   deleteTravelPostingRowAction,
+  deleteTravelTransferAction,
 } from "@/actions/travel-posting.actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,6 +27,15 @@ export interface TravelRowItem {
   premium: string;
   commissionPercentage: string;
   commissionApproval: boolean;
+  remarks: string | null;
+}
+
+export interface TravelTransferItem {
+  id: string;
+  transferDate: string;
+  transferMode: string;
+  transferRef: string | null;
+  amount: string;
   remarks: string | null;
 }
 
@@ -45,6 +56,7 @@ export function DealTravelAndBulkPoliciesCard({
   canManage,
   approvalRequired,
   travelRows,
+  travelTransfers = [],
   policies,
 }: {
   dealId: string;
@@ -54,6 +66,7 @@ export function DealTravelAndBulkPoliciesCard({
   canManage: boolean;
   approvalRequired: boolean;
   travelRows: TravelRowItem[];
+  travelTransfers?: TravelTransferItem[];
   policies: DealPolicyItem[];
 }) {
   const router = useRouter();
@@ -70,6 +83,17 @@ export function DealTravelAndBulkPoliciesCard({
   const [bulkRemarks, setBulkRemarks] = useState("");
   const [bulkGross, setBulkGross] = useState("");
   const [bulkNet, setBulkNet] = useState("");
+
+  const [trDate, setTrDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [trMode, setTrMode] = useState("IBFT");
+  const [trRef, setTrRef] = useState("");
+  const [trAmount, setTrAmount] = useState("");
+  const [trRemarks, setTrRemarks] = useState("");
+
+  const totalTransferred = travelTransfers.reduce(
+    (acc, t) => acc.plus(new Decimal(t.amount || 0)),
+    new Decimal(0),
+  );
 
   const postedNet = travelRows.reduce(
     (acc, r) => acc.plus(new Decimal(r.premium || 0)),
@@ -284,6 +308,129 @@ export function DealTravelAndBulkPoliciesCard({
                               startTransition(async () => {
                                 await deleteTravelPostingRowAction({
                                   rowId: r.id,
+                                  dealId,
+                                });
+                                router.refresh();
+                              })
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {isTravel && (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+            <CardTitle className="text-base">Amount Transfer Details</CardTitle>
+            <Badge
+              variant={
+                totalTransferred.minus(postedNet).isZero()
+                  ? "secondary"
+                  : "destructive"
+              }
+            >
+              Transferred: {fmtPKR(Number(totalTransferred.toFixed(2)))}
+            </Badge>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              <Input
+                type="date"
+                value={trDate}
+                onChange={(e) => setTrDate(e.target.value)}
+              />
+              <Input
+                placeholder="Mode / Bank"
+                value={trMode}
+                onChange={(e) => setTrMode(e.target.value)}
+              />
+              <Input
+                placeholder="TID / Ref"
+                value={trRef}
+                onChange={(e) => setTrRef(e.target.value)}
+              />
+              <Input
+                placeholder="Amount (PKR)"
+                value={trAmount}
+                onChange={(e) => setTrAmount(e.target.value)}
+              />
+              <div className="flex gap-1">
+                <Input
+                  placeholder="Remarks"
+                  value={trRemarks}
+                  onChange={(e) => setTrRemarks(e.target.value)}
+                />
+                <Button
+                  size="icon"
+                  disabled={isPending}
+                  onClick={() =>
+                    startTransition(async () => {
+                      const res = await addTravelTransferAction({
+                        dealId,
+                        transferDate: trDate,
+                        transferMode: trMode.trim() || "IBFT",
+                        transferRef: trRef.trim() || null,
+                        amount: trAmount.trim() || "0",
+                        remarks: trRemarks.trim() || null,
+                      });
+                      if (res.error) {
+                        toast.error(res.error);
+                        return;
+                      }
+                      toast.success("Transfer added");
+                      setTrRef("");
+                      setTrAmount("");
+                      setTrRemarks("");
+                      router.refresh();
+                    })
+                  }
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+            {travelTransfers.length > 0 && (
+              <div className="border rounded-md overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th className="text-left p-2">Date</th>
+                      <th className="text-left p-2">Mode / Bank</th>
+                      <th className="text-left p-2">TID / Ref</th>
+                      <th className="text-right p-2">Amount</th>
+                      <th className="text-left p-2">Remarks</th>
+                      <th className="p-2" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {travelTransfers.map((t) => (
+                      <tr key={t.id} className="border-t">
+                        <td className="p-2">{t.transferDate}</td>
+                        <td className="p-2">{t.transferMode}</td>
+                        <td className="p-2">{t.transferRef ?? "—"}</td>
+                        <td className="p-2 text-right tabular-nums">
+                          {fmtPKR(Number(t.amount))}
+                        </td>
+                        <td className="p-2">{t.remarks ?? "—"}</td>
+                        <td className="p-2 text-right">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-6 w-6"
+                            disabled={isPending}
+                            onClick={() =>
+                              startTransition(async () => {
+                                await deleteTravelTransferAction({
+                                  transferId: t.id,
                                   dealId,
                                 });
                                 router.refresh();
