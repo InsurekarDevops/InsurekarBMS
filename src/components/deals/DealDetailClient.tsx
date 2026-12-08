@@ -611,7 +611,7 @@ export function DealDetailClient({
     rows.length > 0 ? planSummary.grossAll : incomeStats.gross;
 
   return (
-    <div className="p-6 max-w-[1280px] mx-auto space-y-5">
+    <div className="p-6 max-w-[1440px] mx-auto space-y-5">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>

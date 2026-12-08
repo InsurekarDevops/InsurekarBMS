@@ -1,0 +1,97 @@
+import { notFound, redirect } from "next/navigation";
+import { desc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  employeeDependents,
+  employeeDocuments,
+  profiles,
+  teams,
+  userRoles,
+} from "@/db/schema";
+import { requireSession } from "@/lib/rbac";
+import { EmployeeProfileClient } from "@/components/admin/EmployeeProfileClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function HrmsEmployeeDetailPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const session = await requireSession();
+  const { id } = await params;
+
+  const canAccess =
+    session.role === "admin" ||
+    session.role === "management" ||
+    session.profileId === id;
+
+  if (!canAccess) {
+    redirect("/hrms/employees");
+  }
+
+  const [profileRow, roleRow, docRows, depRows] = await Promise.all([
+    db.query.profiles.findFirst({ where: eq(profiles.id, id) }),
+    db.query.userRoles.findFirst({ where: eq(userRoles.userId, id) }),
+    db
+      .select()
+      .from(employeeDocuments)
+      .where(eq(employeeDocuments.profileId, id))
+      .orderBy(desc(employeeDocuments.createdAt)),
+    db
+      .select()
+      .from(employeeDependents)
+      .where(eq(employeeDependents.profileId, id))
+      .orderBy(desc(employeeDependents.createdAt)),
+  ]);
+
+  if (!profileRow) notFound();
+
+  const teamRow = profileRow.teamId
+    ? await db.query.teams.findFirst({
+        where: eq(teams.id, profileRow.teamId),
+      })
+    : null;
+
+  return (
+    <EmployeeProfileClient
+      profile={{
+          id: profileRow.id,
+          fullName: profileRow.fullName,
+          email: profileRow.email,
+          role: roleRow?.role ?? "do",
+          teamName: teamRow?.name ?? null,
+          phone: profileRow.phone,
+          department: profileRow.department,
+          designation: profileRow.designation,
+          employmentStatus: profileRow.employmentStatus,
+          joiningDate: profileRow.joiningDate ? String(profileRow.joiningDate) : null,
+          cnicNumber: profileRow.cnicNumber,
+          cnicExpiryDate: profileRow.cnicExpiryDate
+            ? String(profileRow.cnicExpiryDate)
+            : null,
+          dateOfBirth: profileRow.dateOfBirth ? String(profileRow.dateOfBirth) : null,
+          address: profileRow.address,
+          emergencyContact: profileRow.emergencyContact,
+        }}
+        documents={docRows.map((d) => ({
+          id: d.id,
+          docType: d.docType,
+          fileName: d.fileName,
+          fileSizeBytes: d.fileSizeBytes,
+          storagePath: d.storagePath,
+          createdAt: d.createdAt.toISOString(),
+        }))}
+        dependents={depRows.map((dep) => ({
+          id: dep.id,
+          fullName: dep.fullName,
+          relationship: dep.relationship,
+          cnicNumber: dep.cnicNumber,
+          dateOfBirth: dep.dateOfBirth ? String(dep.dateOfBirth) : null,
+          phone: dep.phone,
+          isNominee: dep.isNominee,
+          nomineeSharePercentage: dep.nomineeSharePercentage,
+        }))}
+      />
+  );
+}

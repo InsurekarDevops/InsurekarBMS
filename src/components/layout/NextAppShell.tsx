@@ -93,12 +93,6 @@ const groups: NavGroup[] = [
       { to: "/clients", label: "Clients", icon: Building2 },
       { to: "/leads/referral", label: "Referral Leads", icon: Inbox },
       {
-        to: "/leads/referral/upload",
-        label: "Bulk Upload Leads",
-        icon: Upload,
-        roles: ["admin", "management"],
-      },
-      {
         to: "/leads/unassigned",
         label: "Unassigned Leads",
         icon: Inbox,
@@ -118,6 +112,19 @@ const groups: NavGroup[] = [
         icon: DollarSign,
         roles: ["admin", "management"],
       },
+    ],
+  },
+  {
+    label: "HRMS",
+    icon: UsersRound,
+    items: [
+      { to: "/hrms/employees", label: "Employees", icon: Users },
+      { to: "/hrms/expenses", label: "Expenses", icon: Receipt },
+      { to: "/hrms/attendance", label: "Attendance", icon: CalendarClock },
+      { to: "/hrms/payroll", label: "Loans & Perks", icon: HandCoins },
+      { to: "/hrms/asset-requests", label: "Asset Requests", icon: Boxes },
+      { to: "/hrms/performance", label: "KPIs & OKRs", icon: Award },
+      { to: "/hrms/queries", label: "Query Tracking", icon: LifeBuoy },
     ],
   },
   {
@@ -149,6 +156,12 @@ const groups: NavGroup[] = [
         to: "/accounts/payables",
         label: "Payables",
         icon: Wallet,
+        roles: ["admin", "management"],
+      },
+      {
+        to: "/hrms/expenses",
+        label: "Employee Expenses",
+        icon: ReceiptText,
         roles: ["admin", "management"],
       },
       {

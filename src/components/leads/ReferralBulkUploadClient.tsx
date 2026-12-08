@@ -71,7 +71,7 @@ export function ReferralBulkUploadClient() {
   };
 
   return (
-    <div className="p-6 max-w-[1100px] mx-auto space-y-6">
+    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
       <div className="flex items-center justify-between">
         <div className="space-y-1">
           <Link

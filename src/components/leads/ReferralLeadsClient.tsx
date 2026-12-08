@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
+import * as XLSX from "xlsx";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -23,9 +23,17 @@ import {
   assignLeadsToDoAction,
   assignLeadsToTeamLeadAction,
   convertReferralLeadToClientAction,
+  uploadReferralLeadsBatchAction,
 } from "@/actions/leads.actions";
+import {
+  allotReferralCommissionAction,
+  createReferralPartnerAction,
+} from "@/actions/hrms.actions";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { ArrowRightCircle, Upload, UserCheck, X } from "lucide-react";
+import { ArrowRightCircle, Coins, Download, Plus, Upload, UserCheck, X } from "lucide-react";
 import type { UserRole } from "@/lib/rbac";
 
 export interface ReferralLeadItem {
@@ -165,6 +173,114 @@ export function ReferralLeadsClient({
     router.refresh();
   };
 
+  const [partnerModalOpen, setPartnerModalOpen] = useState(false);
+  const [bulkModalOpen, setBulkModalOpen] = useState(false);
+  const [uploadFileName, setUploadFileName] = useState("");
+  const [uploadRows, setUploadRows] = useState<Array<Record<string, unknown>>>([]);
+  const [commLead, setCommLead] = useState<ReferralLeadItem | null>(null);
+  const [commAmount, setCommAmount] = useState("");
+
+  const handleBulkFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadFileName(file.name);
+    const buffer = await file.arrayBuffer();
+    const workbook = XLSX.read(buffer, { type: "array" });
+    const firstSheet = workbook.SheetNames[0];
+    const parsed = XLSX.utils.sheet_to_json<Record<string, unknown>>(
+      workbook.Sheets[firstSheet],
+      { defval: "" },
+    );
+    setUploadRows(parsed);
+  };
+
+  const handleDownloadTemplate = () => {
+    const sample = [
+      {
+        "Referral Partner": "Bank Alfalah",
+        "Client Name": "Ahmed Raza",
+        Phone: "0300-1234567",
+        Email: "ahmed@example.com",
+        CNIC: "42101-1234567-1",
+        "Estimated Premium": "125000",
+        Notes: "Motor comprehensive quote",
+      },
+    ];
+    const ws = XLSX.utils.json_to_sheet(sample);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, "ReferralLeads");
+    XLSX.writeFile(wb, "referral-leads-template.xlsx");
+  };
+
+  const handleBulkUploadSubmit = async () => {
+    if (uploadRows.length === 0) return;
+    setBusy(true);
+    const res = await uploadReferralLeadsBatchAction({
+      fileName: uploadFileName || "upload.xlsx",
+      rows: uploadRows,
+    });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(
+      `Batch ${res.data?.batchNumber}: imported ${res.data?.insertedCount} leads.`,
+    );
+    setUploadRows([]);
+    setUploadFileName("");
+    setBulkModalOpen(false);
+    router.refresh();
+  };
+
+  const handleAllotCommission = async () => {
+    if (!commLead) return;
+    setBusy(true);
+    const res = await allotReferralCommissionAction({
+      leadId: commLead.id,
+      commissionAmount: commAmount || "0",
+    });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(
+      `Allotted PKR ${commAmount || "0"} commission to ${commLead.referralPartnerName}.`,
+    );
+    setCommLead(null);
+    setCommAmount("");
+    router.refresh();
+  };
+  const [partnerName, setPartnerName] = useState("");
+  const [partnerPhone, setPartnerPhone] = useState("");
+  const [partnerEmail, setPartnerEmail] = useState("");
+  const [partnerCommType, setPartnerCommType] = useState<"fixed" | "percentage">("fixed");
+  const [partnerCommVal, setPartnerCommVal] = useState("0");
+
+  const handleCreatePartner = async () => {
+    setBusy(true);
+    const res = await createReferralPartnerAction({
+      name: partnerName,
+      phone: partnerPhone || undefined,
+      email: partnerEmail || undefined,
+      defaultCommissionType: partnerCommType,
+      defaultCommissionValue: partnerCommVal || "0",
+    });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(`Referral partner "${partnerName}" created.`);
+    setPartnerName("");
+    setPartnerPhone("");
+    setPartnerEmail("");
+    setPartnerCommVal("0");
+    setPartnerModalOpen(false);
+    router.refresh();
+  };
+
   const handleConvert = async (leadId: string) => {
     setBusy(true);
     const res = await convertReferralLeadToClientAction(leadId);
@@ -192,11 +308,14 @@ export function ReferralLeadsClient({
             </p>
           </div>
           {isAdminOrMgmt && (
-            <Link href="/leads/referral/upload">
-              <Button size="sm">
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => setPartnerModalOpen(true)}>
+                <Plus className="w-4 h-4 mr-1.5" /> Add Referral Partner
+              </Button>
+              <Button size="sm" onClick={() => setBulkModalOpen(true)}>
                 <Upload className="w-4 h-4 mr-1.5" /> Bulk Upload Leads
               </Button>
-            </Link>
+            </div>
           )}
         </div>
 
@@ -391,7 +510,30 @@ export function ReferralLeadsClient({
                             <TooltipContent>Convert to Client</TooltipContent>
                           </Tooltip>
                         ) : (
-                          <StatusBadge status="converted" />
+                          <div className="inline-flex items-center gap-1">
+                            <StatusBadge status="converted" />
+                            {isAdminOrMgmt && (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="h-8 w-8"
+                                    onClick={() => {
+                                      setCommLead(l);
+                                      setCommAmount("");
+                                    }}
+                                    aria-label={`Allot commission to ${l.referralPartnerName}`}
+                                  >
+                                    <Coins className="w-4 h-4 text-amber-600" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  Allot Partner Commission
+                                </TooltipContent>
+                              </Tooltip>
+                            )}
+                          </div>
                         )}
                       </TableCell>
                     </TableRow>
@@ -409,6 +551,151 @@ export function ReferralLeadsClient({
           </CardContent>
         </Card>
       </div>
+
+      <Dialog open={partnerModalOpen} onOpenChange={setPartnerModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Create Referral Partner Profile</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1">
+              <Label>Partner Name *</Label>
+              <Input value={partnerName} onChange={(e) => setPartnerName(e.target.value)} placeholder="e.g. Ahmed Enterprises" />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Phone</Label>
+                <Input value={partnerPhone} onChange={(e) => setPartnerPhone(e.target.value)} placeholder="03xx-xxxxxxx" />
+              </div>
+              <div className="space-y-1">
+                <Label>Email</Label>
+                <Input value={partnerEmail} onChange={(e) => setPartnerEmail(e.target.value)} placeholder="partner@email.com" />
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label>Commission Type</Label>
+                <SearchableSelect
+                  options={[
+                    { value: "fixed", label: "Fixed (PKR)" },
+                    { value: "percentage", label: "Percentage (%)" },
+                  ]}
+                  value={partnerCommType}
+                  onValueChange={(v) => setPartnerCommType(v as "fixed" | "percentage")}
+                />
+              </div>
+              <div className="space-y-1">
+                <Label>Default Commission</Label>
+                <Input value={partnerCommVal} onChange={(e) => setPartnerCommVal(e.target.value)} placeholder="0" />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setPartnerModalOpen(false)}>Cancel</Button>
+              <Button disabled={busy} onClick={handleCreatePartner}>Create Partner</Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Merged Bulk Upload Modal */}
+      <Dialog open={bulkModalOpen} onOpenChange={setBulkModalOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Bulk Upload Referral Leads</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="flex items-center justify-between rounded-lg border p-3 bg-muted/30">
+              <div className="text-xs">
+                <div className="font-medium">Excel / CSV Template</div>
+                <div className="text-muted-foreground">
+                  Download the standard referral columns sheet.
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleDownloadTemplate}
+              >
+                <Download className="h-3.5 w-3.5 mr-1.5" />
+                Template
+              </Button>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Select Excel / CSV File</Label>
+              <Input
+                type="file"
+                accept=".xlsx,.xls,.csv"
+                onChange={handleBulkFileChange}
+              />
+              {uploadRows.length > 0 && (
+                <p className="text-xs text-emerald-600 font-medium">
+                  {uploadRows.length} rows ready to import from {uploadFileName}
+                </p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setBulkModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={busy || uploadRows.length === 0}
+                onClick={handleBulkUploadSubmit}
+              >
+                {busy ? "Importing..." : `Import ${uploadRows.length || ""} Leads`}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Allot Referral Partner Commission Modal */}
+      <Dialog
+        open={Boolean(commLead)}
+        onOpenChange={(o) => !o && setCommLead(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Allot Referral Partner Commission</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="rounded-lg border p-3 bg-muted/30 text-xs space-y-1">
+              <div>
+                <span className="text-muted-foreground">Referral Partner:</span>{" "}
+                <span className="font-semibold">{commLead?.referralPartnerName}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Closed Client:</span>{" "}
+                <span className="font-medium">{commLead?.clientName}</span>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Commission Amount (PKR)</Label>
+              <Input
+                type="text"
+                inputMode="decimal"
+                value={commAmount}
+                onChange={(e) =>
+                  setCommAmount(e.target.value.replace(/[^0-9.]/g, ""))
+                }
+                placeholder="0"
+                className="h-10 tabular-nums"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setCommLead(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={busy || !commAmount}
+                onClick={handleAllotCommission}
+              >
+                {busy ? "Saving..." : "Allot Commission"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </TooltipProvider>
   );
 }

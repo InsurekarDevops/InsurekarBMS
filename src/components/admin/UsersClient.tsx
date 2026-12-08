@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Eye, EyeOff, KeyRound, Lock, Plus, Trash2, Unlock } from "lucide-react";
+import { Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Trash2, Unlock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,6 +17,7 @@ import {
   deleteUserAction,
   resetUserPasswordAction,
   updateUserAction,
+  updateUserProfileAction,
 } from "@/actions/admin.actions";
 import { updateEmployeeProfileDetailsAction } from "@/actions/employee-profile.actions";
 import { fmtDate } from "@/lib/format";
@@ -66,6 +67,27 @@ export function UsersClient({
   const [teamId, setTeamId] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [resetUser, setResetUser] = useState<UserRowItem | null>(null);
+  const [editUser, setEditUser] = useState<UserRowItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editDesignation, setEditDesignation] = useState("");
+
+  const handleSaveEditUser = async () => {
+    if (!editUser) return;
+    const res = await updateUserProfileAction({
+      profileId: editUser.id,
+      fullName: editName,
+      phone: editPhone || null,
+      designation: editDesignation || null,
+    });
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("User profile updated.");
+    setEditUser(null);
+    router.refresh();
+  };
   const [resetPass, setResetPass] = useState("");
   const [showResetPass, setShowResetPass] = useState(false);
 
@@ -293,6 +315,19 @@ export function UsersClient({
                         <Link href={`/users/${u.id}`}>
                           <Eye className="h-4 w-4 text-muted-foreground" />
                         </Link>
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        title="Edit user name, phone & designation"
+                        onClick={() => {
+                          setEditUser(u);
+                          setEditName(u.fullName);
+                          setEditPhone(u.phone ?? "");
+                          setEditDesignation(u.designation ?? "");
+                        }}
+                      >
+                        <Pencil className="h-4 w-4 text-muted-foreground" />
                       </Button>
                       <Button
                         size="icon"
@@ -607,6 +642,35 @@ export function UsersClient({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(editUser)} onOpenChange={(o) => !o && setEditUser(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit User Profile</DialogTitle>
+            <DialogDescription>
+              Update full name, phone number, and designation.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1">
+              <Label>Full Name *</Label>
+              <Input value={editName} onChange={(e) => setEditName(e.target.value)} />
+            </div>
+            <div className="space-y-1">
+              <Label>Phone Number</Label>
+              <Input value={editPhone} onChange={(e) => setEditPhone(e.target.value)} placeholder="03xx-xxxxxxx" />
+            </div>
+            <div className="space-y-1">
+              <Label>Designation</Label>
+              <Input value={editDesignation} onChange={(e) => setEditDesignation(e.target.value)} placeholder="e.g. Senior DO" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setEditUser(null)}>Cancel</Button>
+              <Button onClick={handleSaveEditUser}>Save Changes</Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

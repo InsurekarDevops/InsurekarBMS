@@ -703,7 +703,11 @@ export function DashboardClient({
               </div>
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-9">
-                {row.stageStats.map((st) => {
+                {row.stageStats
+                  .filter(
+                    (st) => selectedStageId === "all" || st.id === selectedStageId,
+                  )
+                  .map((st) => {
                   const bgClass = st.isWon
                     ? "bg-emerald-50/80 border-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-800/60"
                     : st.isLost
@@ -742,6 +746,7 @@ export function DashboardClient({
                     </button>
                   );
                 })}
+                {selectedStageId === "all" && (
                 <button
                   type="button"
                   onClick={() =>
@@ -764,6 +769,7 @@ export function DashboardClient({
                     {row.outstandingCount} deals due
                   </p>
                 </button>
+                )}
               </div>
 
               <p className="mt-2 text-xs text-muted-foreground">

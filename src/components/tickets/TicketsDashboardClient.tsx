@@ -91,9 +91,9 @@ export function TicketsDashboardClient({
   };
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="space-y-6">
       {/* KPI Cards */}
-      <div className="grid grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <div className="rounded-lg border bg-card p-4">
           <div className="text-sm text-muted-foreground">Total Tickets</div>
           <div className="mt-1 text-2xl font-semibold tabular-nums">

@@ -8,4 +8,5 @@ export * from "./accounts";
 export * from "./operations";
 export * from "./support";
 export * from "./travel";
+export * from "./hrms";
 export * from "./relations";

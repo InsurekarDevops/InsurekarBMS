@@ -101,7 +101,7 @@ export function TicketsListClient({
   };
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="space-y-6">
       {/* Filters & Create */}
       <div className="flex items-center gap-3">
         <div className="relative flex-1">

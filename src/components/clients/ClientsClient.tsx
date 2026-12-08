@@ -63,6 +63,7 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
   const [cnic, setCnic] = useState("");
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
+  const [renewalDate, setRenewalDate] = useState("");
 
   const corporateCount = useMemo(
     () => clients.filter((c) => c.clientType === "corporate").length,
@@ -84,6 +85,7 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
     setCnic("");
     setAddress("");
     setNotes("");
+    setRenewalDate("");
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -112,7 +114,9 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
       email: email.trim() || null,
       city: city.trim() || null,
       address: address.trim() || null,
-      notes: notes.trim() || null,
+      notes: renewalDate
+        ? `${notes.trim() ? `${notes.trim()} | ` : ""}Next-Year Renewal Date (45d Reminder): ${renewalDate}`
+        : notes.trim() || null,
     });
     setBusy(false);
 
@@ -352,6 +356,18 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
                 id="cl-address"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="cl-renewal">
+                Next-Year Renewal Date (45-Day Reminder)
+              </Label>
+              <Input
+                id="cl-renewal"
+                type="date"
+                value={renewalDate}
+                onChange={(e) => setRenewalDate(e.target.value)}
               />
             </div>
 

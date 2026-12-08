@@ -5,7 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BarChart3, LayoutGrid, MessageSquarePlus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
-import { addDealStageRemarkAction } from "@/actions/deals.actions";
+import {
+  addDealStageRemarkAction,
+  updateDealStageAction,
+} from "@/actions/deals.actions";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,6 +19,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtDate, fmtPKR } from "@/lib/format";
 
@@ -79,7 +84,58 @@ export function PipelineClient({
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
   const [selectedCity, setSelectedCity] = useState<string>("all");
   const [selectedStageId, setSelectedStageId] = useState<string>("all");
-  const [showEmptyStages, setShowEmptyStages] = useState<boolean>(false);
+  const [showEmptyStages, setShowEmptyStages] = useState<boolean>(true);
+  const [dragDeal, setDragDeal] = useState<PipelineDeal | null>(null);
+  const [dropTargetStageId, setDropTargetStageId] = useState<string | null>(null);
+  const [wonPrompt, setWonPrompt] = useState<{
+    deal: PipelineDeal;
+    stage: PipelineStage;
+  } | null>(null);
+  const [wonDate, setWonDate] = useState<string>(
+    new Date().toISOString().slice(0, 10),
+  );
+  const [wonPayMode, setWonPayMode] = useState<string>("Bank Transfer");
+  const [wonRef, setWonRef] = useState<string>("");
+  const [wonRemarks, setWonRemarks] = useState<string>("");
+  const [lostPrompt, setLostPrompt] = useState<{
+    deal: PipelineDeal;
+    stage: PipelineStage;
+  } | null>(null);
+  const [lostReasonText, setLostReasonText] = useState<string>("");
+
+  const handleStageDrop = (deal: PipelineDeal, targetStage: PipelineStage) => {
+    setDropTargetStageId(null);
+    setDragDeal(null);
+    if (deal.stageId === targetStage.id) return;
+
+    if (/^(won|policy issued)$/i.test(targetStage.name.trim())) {
+      setWonDate(new Date().toISOString().slice(0, 10));
+      setWonPayMode("Bank Transfer");
+      setWonRef("");
+      setWonRemarks("");
+      setWonPrompt({ deal, stage: targetStage });
+      return;
+    }
+
+    if (/lost/i.test(targetStage.name)) {
+      setLostReasonText("");
+      setLostPrompt({ deal, stage: targetStage });
+      return;
+    }
+
+    startTransition(async () => {
+      const res = await updateDealStageAction({
+        dealId: deal.id,
+        stageId: targetStage.id,
+      });
+      if (res.error) {
+        toast.error(res.error);
+      } else {
+        toast.success(`${deal.dealNumber} moved to ${targetStage.name}.`);
+        router.refresh();
+      }
+    });
+  };
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState<boolean>(false);
   const [mobileStageId, setMobileStageId] = useState<string>(stages[0]?.id ?? "");
   const [mobileFunnelMode, setMobileFunnelMode] = useState<"total" | "fresh" | "renewal">("total");
@@ -198,7 +254,13 @@ export function PipelineClient({
     return (
       <div
         key={d.id}
-        className="rounded-lg border border-slate-200 bg-white p-3 shadow-xs hover:border-primary/40 transition-colors space-y-2"
+        draggable
+        onDragStart={() => setDragDeal(d)}
+        onDragEnd={() => {
+          setDragDeal(null);
+          setDropTargetStageId(null);
+        }}
+        className="rounded-lg border border-border bg-card p-3 shadow-xs hover:border-primary/40 transition-colors space-y-2 cursor-grab active:cursor-grabbing"
       >
         <Link href={`/deals/${d.id}`} className="block space-y-1.5">
           {/* Line 1: Deal # + Fresh/Renewal pill */}
@@ -404,14 +466,33 @@ export function PipelineClient({
               return (
                 <div
                   key={stage.id}
-                  className="flex flex-col rounded-xl border border-slate-200/80 bg-slate-100/75 max-h-[560px]"
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dropTargetStageId !== stage.id) {
+                      setDropTargetStageId(stage.id);
+                    }
+                  }}
+                  onDragLeave={() => {
+                    if (dropTargetStageId === stage.id) {
+                      setDropTargetStageId(null);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    if (dragDeal) handleStageDrop(dragDeal, stage);
+                  }}
+                  className={`flex flex-col rounded-xl border max-h-[560px] transition-colors ${
+                    dropTargetStageId === stage.id
+                      ? "border-primary bg-primary/5 ring-1 ring-primary/30"
+                      : "border-border bg-muted/40"
+                  }`}
                 >
-                  <div className="sticky top-0 z-10 rounded-t-xl border-b border-slate-200/80 bg-slate-100/95 backdrop-blur px-3.5 py-3">
+                  <div className="sticky top-0 z-10 rounded-t-xl border-b border-border bg-muted/80 backdrop-blur px-3.5 py-3">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-sm font-semibold text-foreground truncate">
                         {stage.name}
                       </span>
-                      <Badge variant="secondary" className="bg-white">
+                      <Badge variant="secondary" className="bg-card">
                         {stageDeals.length}
                       </Badge>
                     </div>
@@ -580,6 +661,152 @@ export function PipelineClient({
                   {isPending ? "Saving..." : "Add Remark"}
                 </Button>
               </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Won Stage Transition Popup */}
+      <Dialog
+        open={Boolean(wonPrompt)}
+        onOpenChange={(o) => !o && setWonPrompt(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Mark {wonPrompt?.deal.dealNumber} as {wonPrompt?.stage.name}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <Label>Won / Payment Receive Date</Label>
+              <Input
+                type="date"
+                value={wonDate}
+                onChange={(e) => setWonDate(e.target.value)}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Payment Mode</Label>
+              <SearchableSelect
+                options={[
+                  { value: "Bank Transfer", label: "Bank Transfer" },
+                  { value: "Cheque", label: "Cheque" },
+                  { value: "Cash", label: "Cash" },
+                  { value: "Online / IBFT", label: "Online / IBFT" },
+                ]}
+                value={wonPayMode}
+                onValueChange={setWonPayMode}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Transaction / Cheque Reference</Label>
+              <Input
+                value={wonRef}
+                onChange={(e) => setWonRef(e.target.value)}
+                placeholder="TID / Cheque number..."
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Payment Remarks (Optional)</Label>
+              <Input
+                value={wonRemarks}
+                onChange={(e) => setWonRemarks(e.target.value)}
+                placeholder="Optional collection notes..."
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setWonPrompt(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={isPending || !wonRef.trim()}
+                onClick={() => {
+                  if (!wonPrompt) return;
+                  startTransition(async () => {
+                    const res = await updateDealStageAction({
+                      dealId: wonPrompt.deal.id,
+                      stageId: wonPrompt.stage.id,
+                      wonDate,
+                      paymentMode: wonPayMode,
+                      transactionReference: wonRef.trim(),
+                      paymentRemarks: wonRemarks.trim() || null,
+                    });
+                    if (res.error) {
+                      toast.error(res.error);
+                    } else {
+                      toast.success(
+                        `${wonPrompt.deal.dealNumber} marked as ${wonPrompt.stage.name}.`,
+                      );
+                      setWonPrompt(null);
+                      router.refresh();
+                    }
+                  });
+                }}
+              >
+                {isPending ? "Saving..." : "Confirm & Mark Won"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Lost with Reason Popup */}
+      <Dialog
+        open={Boolean(lostPrompt)}
+        onOpenChange={(o) => !o && setLostPrompt(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Mark {lostPrompt?.deal.dealNumber} as {lostPrompt?.stage.name}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-2">
+            <div className="space-y-1.5">
+              <Label>Lost Reason</Label>
+              <Textarea
+                rows={3}
+                value={lostReasonText}
+                onChange={(e) => setLostReasonText(e.target.value)}
+                placeholder="Enter reason why this deal was lost..."
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setLostPrompt(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={isPending || !lostReasonText.trim()}
+                onClick={() => {
+                  if (!lostPrompt) return;
+                  startTransition(async () => {
+                    const reason = lostReasonText.trim();
+                    const res = await updateDealStageAction({
+                      dealId: lostPrompt.deal.id,
+                      stageId: lostPrompt.stage.id,
+                      lostReason: reason,
+                    });
+                    if (res.error) {
+                      toast.error(res.error);
+                    } else {
+                      await addDealStageRemarkAction({
+                        dealId: lostPrompt.deal.id,
+                        stageId: lostPrompt.stage.id,
+                        remark: `Lost Reason: ${reason}`,
+                      });
+                      toast.success(
+                        `${lostPrompt.deal.dealNumber} marked as Lost.`,
+                      );
+                      setLostPrompt(null);
+                      router.refresh();
+                    }
+                  });
+                }}
+              >
+                {isPending ? "Saving..." : "Confirm Lost"}
+              </Button>
             </div>
           </div>
         </DialogContent>

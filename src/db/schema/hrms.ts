@@ -1,0 +1,139 @@
+import {
+  boolean,
+  date,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { profiles } from "./auth";
+import { deals } from "./deals";
+
+export const referralPartners = pgTable("referral_partners", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  phone: text("phone"),
+  email: text("email"),
+  defaultCommissionType: text("default_commission_type").notNull().default("fixed"),
+  defaultCommissionValue: numeric("default_commission_value", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
+  notes: text("notes"),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const employeeProfiles = pgTable("employee_profiles", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .unique()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  employeeCode: text("employee_code"),
+  department: text("department"),
+  joiningDate: date("joining_date"),
+  cnicNumber: text("cnic_number"),
+  cnicExpiryDate: date("cnic_expiry_date"),
+  emergencyContactName: text("emergency_contact_name"),
+  emergencyContactPhone: text("emergency_contact_phone"),
+  baseSalary: numeric("base_salary", { precision: 14, scale: 2 }).notNull().default("0"),
+  lineManagerId: uuid("line_manager_id").references(() => profiles.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const employeeExpenses = pgTable("employee_expenses", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  expenseType: text("expense_type").notNull(),
+  projectTag: text("project_tag").notNull(),
+  dealId: uuid("deal_id").references(() => deals.id, { onDelete: "set null" }),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
+  description: text("description"),
+  status: text("status").notNull().default("submitted"),
+  lineManagerApprovedBy: uuid("line_manager_approved_by"),
+  adminOpsApprovedBy: uuid("admin_ops_approved_by"),
+  accountsSettledBy: uuid("accounts_settled_by"),
+  accountsNotes: text("accounts_notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const employeeAttendance = pgTable("employee_attendance", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  attendanceDate: date("attendance_date").notNull(),
+  status: text("status").notNull().default("present"),
+  notes: text("notes"),
+  markedBy: uuid("marked_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const employeeLoansPerks = pgTable("employee_loans_perks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  entryType: text("entry_type").notNull(),
+  title: text("title").notNull(),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  monthlyDeduction: numeric("monthly_deduction", { precision: 14, scale: 2 }).notNull().default("0"),
+  remainingBalance: numeric("remaining_balance", { precision: 14, scale: 2 }).notNull().default("0"),
+  isActive: boolean("is_active").notNull().default(true),
+  notes: text("notes"),
+  createdBy: uuid("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const assetRequests = pgTable("asset_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  assetCategory: text("asset_category").notNull(),
+  justification: text("justification").notNull(),
+  urgency: text("urgency").notNull().default("medium"),
+  status: text("status").notNull().default("pending"),
+  approvedBy: uuid("approved_by"),
+  adminNotes: text("admin_notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const performanceReviews = pgTable("performance_reviews", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  quarter: text("quarter").notNull(),
+  reviewYear: integer("review_year").notNull(),
+  kpis: jsonb("kpis").notNull().default([]),
+  okrs: jsonb("okrs").notNull().default([]),
+  overallScore: numeric("overall_score", { precision: 5, scale: 2 }).notNull().default("0"),
+  reviewerNotes: text("reviewer_notes"),
+  reviewedBy: uuid("reviewed_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const queryLogs = pgTable("query_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id").references(() => profiles.id, { onDelete: "set null" }),
+  subject: text("subject").notNull(),
+  category: text("category").notNull().default("general"),
+  priority: text("priority").notNull().default("medium"),
+  status: text("status").notNull().default("open"),
+  assignedTo: uuid("assigned_to").references(() => profiles.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  resolutionNotes: text("resolution_notes"),
+});

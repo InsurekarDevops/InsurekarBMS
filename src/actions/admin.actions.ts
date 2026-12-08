@@ -56,6 +56,38 @@ export async function updateTeamLeadAction(input: { teamId: string; leadId: stri
   });
 }
 
+export async function updateUserProfileAction(input: {
+  profileId: string;
+  fullName: string;
+  phone?: string | null;
+  designation?: string | null;
+}) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = z
+      .object({
+        profileId: z.string().uuid("Validation: Invalid user ID"),
+        fullName: z.string().trim().min(1, "Validation: Full name is required").max(160),
+        phone: z.string().trim().max(40).optional().nullable(),
+        designation: z.string().trim().max(120).optional().nullable(),
+      })
+      .parse(input);
+
+    await db
+      .update(profiles)
+      .set({
+        fullName: parsed.fullName,
+        phone: parsed.phone || null,
+        designation: parsed.designation || null,
+        updatedAt: new Date(),
+      })
+      .where(eq(profiles.id, parsed.profileId));
+
+    revalidatePath("/users");
+    return { updated: true };
+  });
+}
+
 export async function deleteTeamAction(teamId: string) {
   return safeActionHandler(async () => {
     await assertAdmin();

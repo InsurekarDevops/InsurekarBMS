@@ -29,6 +29,10 @@ export interface AssetItem {
   name: string;
   category: string;
   serialNumber: string;
+  assetCode?: string;
+  imeiNumber?: string;
+  chassisNumber?: string;
+  registrationNumber?: string;
   purchaseDate: string;
   purchaseCost: string;
   salvageValue: string;
@@ -108,6 +112,10 @@ export function AssetsClient({
   const [name, setName] = useState("");
   const [category, setCategory] = useState("IT Equipment");
   const [serialNumber, setSerialNumber] = useState("");
+  const [assetCode, setAssetCode] = useState("");
+  const [imeiNumber, setImeiNumber] = useState("");
+  const [chassisNumber, setChassisNumber] = useState("");
+  const [registrationNumber, setRegistrationNumber] = useState("");
   const [purchaseDate, setPurchaseDate] = useState(
     new Date().toISOString().slice(0, 10),
   );
@@ -171,6 +179,10 @@ export function AssetsClient({
       name: name.trim(),
       category,
       serialNumber: serialNumber.trim(),
+      assetCode: assetCode.trim() || undefined,
+      imeiNumber: imeiNumber.trim() || undefined,
+      chassisNumber: chassisNumber.trim() || undefined,
+      registrationNumber: registrationNumber.trim() || undefined,
       purchaseDate,
       purchaseCost: purchaseCost || "0",
       salvageValue: salvageValue || "0",
@@ -186,6 +198,10 @@ export function AssetsClient({
       toast.success("Asset saved.");
       setName("");
       setSerialNumber("");
+      setAssetCode("");
+      setImeiNumber("");
+      setChassisNumber("");
+      setRegistrationNumber("");
       setPurchaseCost("");
       setSalvageValue("0");
       setNotes("");
@@ -286,7 +302,15 @@ export function AssetsClient({
                         {a.category}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {a.serialNumber || "—"}
+                        {[
+                          a.assetCode,
+                          a.serialNumber,
+                          a.imeiNumber ? `IMEI: ${a.imeiNumber}` : "",
+                          a.chassisNumber ? `Chassis: ${a.chassisNumber}` : "",
+                          a.registrationNumber ? `Reg: ${a.registrationNumber}` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(" · ") || "—"}
                       </td>
                       <td className="px-4 py-3">{a.assignedToName}</td>
                       <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
@@ -438,6 +462,42 @@ export function AssetsClient({
                   id="a-serial"
                   value={serialNumber}
                   onChange={(e) => setSerialNumber(e.target.value)}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-code">Asset Code</Label>
+                <Input
+                  id="a-code"
+                  value={assetCode}
+                  onChange={(e) => setAssetCode(e.target.value)}
+                  placeholder="AST-001"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-imei">IMEI (Phone)</Label>
+                <Input
+                  id="a-imei"
+                  value={imeiNumber}
+                  onChange={(e) => setImeiNumber(e.target.value)}
+                  placeholder="IMEI number..."
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-chassis">Chassis No. (Car/Bike)</Label>
+                <Input
+                  id="a-chassis"
+                  value={chassisNumber}
+                  onChange={(e) => setChassisNumber(e.target.value)}
+                  placeholder="Chassis number..."
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="a-reg">Reg / Plate No. (Car/Bike)</Label>
+                <Input
+                  id="a-reg"
+                  value={registrationNumber}
+                  onChange={(e) => setRegistrationNumber(e.target.value)}
+                  placeholder="e.g. LEA-1234"
                 />
               </div>
               <div className="space-y-1.5">
