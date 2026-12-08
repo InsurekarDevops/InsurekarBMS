@@ -28,6 +28,7 @@ export interface UserRowItem {
   teamId: string | null;
   role: "admin" | "management" | "team_lead" | "do";
   isLocked: boolean;
+  isOnline?: boolean;
   lastLoginAt: string | null;
 }
 
@@ -217,7 +218,12 @@ export function UsersClient({
                     />
                   </td>
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
-                    {u.lastLoginAt ? (() => {
+                    {u.isOnline ? (
+                      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-50 gap-1.5">
+                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                        Online
+                      </Badge>
+                    ) : u.lastLoginAt ? (() => {
                       const diffSec = Math.max(0, Math.floor((Date.now() - new Date(u.lastLoginAt).getTime()) / 1000));
                       if (diffSec < 300) {
                         return (

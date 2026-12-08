@@ -9,8 +9,9 @@ import { UsersClient, type UserRowItem } from "@/components/admin/UsersClient";
 export const dynamic = "force-dynamic";
 
 export default async function UsersPage() {
+  let session: Awaited<ReturnType<typeof assertAdmin>>;
   try {
-    await assertAdmin();
+    session = await assertAdmin();
   } catch {
     redirect("/dashboard");
   }
@@ -45,17 +46,24 @@ export default async function UsersPage() {
 
   const lastLoginByClerkId = new Map<string, string | null>();
   const lastLoginByEmail = new Map<string, string | null>();
+  const onlineByClerkId = new Map<string, boolean>();
+  const onlineByEmail = new Map<string, boolean>();
 
   try {
     const clerk = await clerkClient();
     const clerkUsers = await clerk.users.getUserList({ limit: 500 });
+    const nowMs = Date.now();
     for (const cu of clerkUsers.data) {
-      const iso = cu.lastSignInAt
-        ? new Date(cu.lastSignInAt).toISOString()
-        : null;
+      const latestMs = Math.max(cu.lastActiveAt ?? 0, cu.lastSignInAt ?? 0);
+      const iso = latestMs > 0 ? new Date(latestMs).toISOString() : null;
+      const isOnline =
+        cu.lastActiveAt != null && nowMs - cu.lastActiveAt < 15 * 60 * 1000;
       lastLoginByClerkId.set(cu.id, iso);
+      onlineByClerkId.set(cu.id, isOnline);
       for (const addr of cu.emailAddresses) {
-        lastLoginByEmail.set(addr.emailAddress.toLowerCase(), iso);
+        const lower = addr.emailAddress.toLowerCase();
+        lastLoginByEmail.set(lower, iso);
+        onlineByEmail.set(lower, isOnline);
       }
     }
   } catch (err) {
@@ -69,6 +77,12 @@ export default async function UsersPage() {
           (p.clerkUserId ? lastLoginByClerkId.get(p.clerkUserId) : undefined) ??
           lastLoginByEmail.get(p.email.toLowerCase()) ??
           null;
+        const isOnline =
+          p.id === session.profileId ||
+          Boolean(
+            (p.clerkUserId ? onlineByClerkId.get(p.clerkUserId) : undefined) ??
+              onlineByEmail.get(p.email.toLowerCase()),
+          );
         return {
           id: p.id,
           fullName: p.fullName || p.email,
@@ -78,6 +92,7 @@ export default async function UsersPage() {
           teamId: p.teamId ?? null,
           role: (p.role as UserRowItem["role"]) ?? "do",
           isLocked: p.isLocked,
+          isOnline,
           lastLoginAt,
         };
       })}
