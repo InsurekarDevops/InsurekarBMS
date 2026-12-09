@@ -14,15 +14,26 @@ import {
   TICKET_PRIORITIES,
 } from "@/lib/service-desk";
 
-const CreateTaskSchema = z.object({
-  title: z.string().min(2, "Task title is required").max(200),
-  description: z.string().max(1000).optional(),
-  priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
-  dueDate: z.string().optional(),
-  assignedTo: z.string().uuid().optional(),
-  dealId: z.string().uuid().optional(),
-  clientId: z.string().uuid().optional(),
-});
+const TaskDateSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Enter a valid date");
+
+const CreateTaskSchema = z
+  .object({
+    title: z.string().min(2, "Task title is required").max(200),
+    description: z.string().max(1000).optional(),
+    priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
+    startDate: TaskDateSchema,
+    dueDate: TaskDateSchema,
+    assignedTo: z.string().uuid().optional(),
+    dealId: z.string().uuid().optional(),
+    clientId: z.string().uuid().optional(),
+  })
+  .refine((data) => data.startDate <= data.dueDate, {
+    message: "Validation: Due date must be on or after the start date.",
+    path: ["dueDate"],
+  });
 
 const UpdateTaskStatusSchema = z.object({
   id: z.string().uuid(),
@@ -47,7 +58,8 @@ export async function createTaskAction(input: z.infer<typeof CreateTaskSchema>) 
         title: parsed.title,
         description: parsed.description ?? null,
         priority: parsed.priority,
-        dueDate: parsed.dueDate || null,
+        startDate: parsed.startDate,
+        dueDate: parsed.dueDate,
         dealId: parsed.dealId ?? null,
         clientId: parsed.clientId ?? null,
         assignedTo: parsed.assignedTo || session.profileId,

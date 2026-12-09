@@ -10,18 +10,10 @@ export default async function TasksPage() {
   const scope = await getServerVisibilityScope();
   const taskWhere = scope.all
     ? undefined
-    : or(
-        eq(tasks.createdBy, scope.profileId),
-        eq(tasks.assignedTo, scope.profileId),
-      );
+    : or(eq(tasks.createdBy, scope.profileId), eq(tasks.assignedTo, scope.profileId));
 
   const [rows, clientRows, dealRows, profileRows] = await Promise.all([
-    db
-      .select()
-      .from(tasks)
-      .where(taskWhere)
-      .orderBy(desc(tasks.createdAt))
-      .limit(200),
+    db.select().from(tasks).where(taskWhere).orderBy(desc(tasks.createdAt)).limit(200),
     db
       .select({
         id: clients.id,
@@ -48,9 +40,7 @@ export default async function TasksPage() {
   const clientMap = new Map(
     clientRows.map((c) => [c.id, c.companyName || c.fullName || "Unnamed"]),
   );
-  const profileMap = new Map(
-    profileRows.map((p) => [p.id, p.fullName || p.email]),
-  );
+  const profileMap = new Map(profileRows.map((p) => [p.id, p.fullName || p.email]));
 
   return (
     <TasksClient
@@ -59,6 +49,7 @@ export default async function TasksPage() {
         id: r.id,
         title: r.title,
         description: r.description ?? null,
+        startDate: r.startDate ?? null,
         dueDate: r.dueDate ?? null,
         priority: r.priority,
         status: r.status,

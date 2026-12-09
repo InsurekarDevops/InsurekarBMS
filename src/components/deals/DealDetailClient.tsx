@@ -1698,6 +1698,7 @@ function AddTaskDialog({
 }) {
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<"low" | "medium" | "high" | "urgent">("medium");
+  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dueDate, setDueDate] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
   const [description, setDescription] = useState("");
@@ -1705,11 +1706,20 @@ function AddTaskDialog({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!startDate || !dueDate) {
+      toast.error("Start date and due date are required.");
+      return;
+    }
+    if (startDate > dueDate) {
+      toast.error("Due date must be on or after the start date.");
+      return;
+    }
     setBusy(true);
     const res = await createTaskAction({
       title,
       priority,
-      dueDate: dueDate || undefined,
+      startDate,
+      dueDate,
       assignedTo: assignedTo || undefined,
       description: description || undefined,
       dealId,
@@ -1722,6 +1732,7 @@ function AddTaskDialog({
     toast.success("Task added.");
     setTitle("");
     setDescription("");
+    setStartDate(new Date().toISOString().slice(0, 10));
     setDueDate("");
     onOpenChange(false);
     onCreated();
@@ -1763,7 +1774,11 @@ function AddTaskDialog({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Due Date</Label>
+              <Label>Start Date *</Label>
+              <DateField value={startDate} onChange={setStartDate} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Due Date *</Label>
               <DateField value={dueDate} onChange={setDueDate} />
             </div>
           </div>
