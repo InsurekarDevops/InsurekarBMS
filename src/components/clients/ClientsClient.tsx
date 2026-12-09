@@ -9,12 +9,7 @@ import { Button } from "@/components/ui/button";
 import { TableExportButton } from "@/components/shared/TableExportButton";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { createClientAction } from "@/actions/clients.actions";
 import {
@@ -38,6 +33,7 @@ export interface ClientListItem {
   email: string | null;
   cnic: string | null;
   city: string | null;
+  renewalDate: string | null;
   createdAt: string;
 }
 
@@ -91,13 +87,10 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy) return;
-    const primaryName =
-      clientType === "corporate" ? companyName.trim() : fullName.trim();
+    const primaryName = clientType === "corporate" ? companyName.trim() : fullName.trim();
     if (!primaryName) {
       toast.error(
-        clientType === "corporate"
-          ? "Company Name is required."
-          : "Full Name is required.",
+        clientType === "corporate" ? "Company Name is required." : "Full Name is required.",
       );
       return;
     }
@@ -114,9 +107,8 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
       email: email.trim() || null,
       city: city.trim() || null,
       address: address.trim() || null,
-      notes: renewalDate
-        ? `${notes.trim() ? `${notes.trim()} | ` : ""}Next-Year Renewal Date (45d Reminder): ${renewalDate}`
-        : notes.trim() || null,
+      notes: notes.trim() || null,
+      renewalDate: renewalDate || null,
     });
     setBusy(false);
 
@@ -188,6 +180,7 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
               { header: "Phone", key: "phone", width: 18 },
               { header: "Email", key: "email", width: 24 },
               { header: "City", key: "city", width: 16 },
+              { header: "Renewal Date", key: "renewalDate", width: 16 },
             ]}
             rows={filtered.map((c) => ({
               name: c.companyName || c.fullName || "—",
@@ -195,6 +188,7 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
               phone: c.phone || "—",
               email: c.email || "—",
               city: c.city || "—",
+              renewalDate: c.renewalDate ? fmtDate(c.renewalDate) : "—",
             }))}
           />
           <Button size="sm" onClick={() => setOpen(true)}>
@@ -206,18 +200,12 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
 
       <Tabs
         value={typeFilter}
-        onValueChange={(v) =>
-          setTypeFilter(v as "all" | "corporate" | "individual")
-        }
+        onValueChange={(v) => setTypeFilter(v as "all" | "corporate" | "individual")}
       >
         <TabsList>
           <TabsTrigger value="all">All ({clients.length})</TabsTrigger>
-          <TabsTrigger value="corporate">
-            Corporate ({corporateCount})
-          </TabsTrigger>
-          <TabsTrigger value="individual">
-            Individual ({individualCount})
-          </TabsTrigger>
+          <TabsTrigger value="corporate">Corporate ({corporateCount})</TabsTrigger>
+          <TabsTrigger value="individual">Individual ({individualCount})</TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -286,19 +274,11 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="c-city">City *</Label>
-                  <Input
-                    id="c-city"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                  />
+                  <Input id="c-city" value={city} onChange={(e) => setCity(e.target.value)} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="c-ntn">NTN (Optional)</Label>
-                  <Input
-                    id="c-ntn"
-                    value={ntn}
-                    onChange={(e) => setNtn(e.target.value)}
-                  />
+                  <Input id="c-ntn" value={ntn} onChange={(e) => setNtn(e.target.value)} />
                 </div>
               </div>
             ) : (
@@ -341,28 +321,18 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
                 </div>
                 <div className="space-y-1.5 sm:col-span-2">
                   <Label htmlFor="i-city">City *</Label>
-                  <Input
-                    id="i-city"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                  />
+                  <Input id="i-city" value={city} onChange={(e) => setCity(e.target.value)} />
                 </div>
               </div>
             )}
 
             <div className="space-y-1.5">
               <Label htmlFor="cl-address">Address</Label>
-              <Input
-                id="cl-address"
-                value={address}
-                onChange={(e) => setAddress(e.target.value)}
-              />
+              <Input id="cl-address" value={address} onChange={(e) => setAddress(e.target.value)} />
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="cl-renewal">
-                Next-Year Renewal Date (45-Day Reminder)
-              </Label>
+              <Label htmlFor="cl-renewal">Next-Year Renewal Date (45-Day Reminder)</Label>
               <Input
                 id="cl-renewal"
                 type="date"
@@ -373,19 +343,11 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
 
             <div className="space-y-1.5">
               <Label htmlFor="cl-notes">Notes</Label>
-              <Input
-                id="cl-notes"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
+              <Input id="cl-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </div>
 
             <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={busy}>
@@ -411,6 +373,7 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
                 <TableHead>Phone</TableHead>
                 <TableHead>CNIC</TableHead>
                 <TableHead>City</TableHead>
+                <TableHead>Renewal</TableHead>
                 <SortableHead
                   label="Created"
                   active={sortKey === "createdAt"}
@@ -434,13 +397,16 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
                   </TableCell>
                   <TableCell className="text-muted-foreground">{c.city ?? "—"}</TableCell>
                   <TableCell className="text-muted-foreground whitespace-nowrap">
+                    {c.renewalDate ? fmtDate(c.renewalDate) : "—"}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground whitespace-nowrap">
                     {fmtDate(c.createdAt)}
                   </TableCell>
                 </TableRow>
               ))}
               {filtered.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
+                  <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
                     No clients found.
                   </TableCell>
                 </TableRow>

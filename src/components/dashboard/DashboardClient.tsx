@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { fmtPKR } from "@/lib/format";
+import { fmtDate, fmtPKR } from "@/lib/format";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import {
   matchesProductionScope,
@@ -44,11 +44,20 @@ export interface DashboardDealRow extends FinancialDealInput {
   stageId: string | null;
   insuranceCompanyName: string;
   policyEndDate: string | null;
+  renewalDate?: string | null;
   assignedDoId: string | null;
   teamLeadId: string | null;
   teamId: string | null;
   paymentReceiveDate?: string | null;
   createdAt: string;
+}
+
+export interface RenewalReminderRow {
+  id: string;
+  kind: "Client" | "Deal";
+  label: string;
+  renewalDate: string;
+  href: string;
 }
 
 export interface DashboardStageRow {
@@ -67,6 +76,7 @@ interface DashboardClientProps {
   installments: FinancialInstallmentInput[];
   staffOptions: SearchableOption[];
   defaultBasePercentage: string;
+  renewalReminders?: RenewalReminderRow[];
 }
 
 type FilterMode = "all" | "my_personal" | "team_do_rollup" | "specific_do";
@@ -112,6 +122,7 @@ export function DashboardClient({
   installments,
   staffOptions,
   defaultBasePercentage,
+  renewalReminders = [],
 }: DashboardClientProps) {
   const router = useRouter();
   const [filterMode, setFilterMode] = useState<FilterMode>(role === "do" ? "my_personal" : "all");
@@ -240,15 +251,17 @@ export function DashboardClient({
     [filteredDeals, installmentsMap, defaultBasePercentage],
   );
 
-  // Renewal pipeline (next 60 days)
+  // Renewal pipeline (next 45 days)
   const upcomingRenewalsCount = useMemo(() => {
     const now = new Date();
-    const in60Days = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+    now.setHours(0, 0, 0, 0);
+    const in45Days = new Date(now.getTime() + 45 * 24 * 60 * 60 * 1000);
     return deals.filter((d) => {
       if (!matchesProductionScope(d, productionScope)) return false;
-      if (d.isLost || !d.policyEndDate) return false;
-      const end = new Date(d.policyEndDate);
-      return end >= now && end <= in60Days;
+      const renewalDate = d.renewalDate ?? d.policyEndDate;
+      if (d.isLost || !renewalDate) return false;
+      const end = new Date(`${renewalDate.slice(0, 10)}T00:00:00`);
+      return end >= now && end <= in45Days;
     }).length;
   }, [deals, productionScope]);
 
@@ -537,16 +550,38 @@ export function DashboardClient({
         </div>
       </div>
 
-      {/* Renewal pipeline (next 60 days) banner */}
-      <div className="flex items-center gap-2 rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900">
-        <Bell className="h-4 w-4 shrink-0 text-sky-600" />
-        <span>
-          <strong>Renewal pipeline (next 60 days):</strong>{" "}
-          <Link href="/renewals" className="underline hover:text-sky-700">
-            {upcomingRenewalsCount} {upcomingRenewalsCount === 1 ? "policy" : "policies"}
-          </Link>{" "}
-          · Lost deals are excluded from all financial totals below
-        </span>
+      {/* Renewal reminders (next 45 days) */}
+      <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900">
+        <div className="flex items-center gap-2">
+          <Bell className="h-4 w-4 shrink-0 text-sky-600" />
+          <span>
+            <strong>Renewal reminders (next 45 days):</strong>{" "}
+            <Link href="/renewals" className="underline hover:text-sky-700">
+              {upcomingRenewalsCount} {upcomingRenewalsCount === 1 ? "policy" : "policies"}
+            </Link>{" "}
+            · Lost deals are excluded from all financial totals below
+          </span>
+        </div>
+        {renewalReminders.length > 0 && (
+          <ul className="mt-2 space-y-1 border-t border-sky-200 pt-2 text-xs">
+            {renewalReminders.slice(0, 6).map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-3">
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
+                    {r.kind}
+                  </span>
+                  <Link href={r.href} className="truncate hover:underline">
+                    {r.label}
+                  </Link>
+                </span>
+                <span className="shrink-0 tabular-nums text-sky-700">{fmtDate(r.renewalDate)}</span>
+              </li>
+            ))}
+            {renewalReminders.length > 6 && (
+              <li className="text-sky-700/80">+{renewalReminders.length - 6} more renewals</li>
+            )}
+          </ul>
+        )}
       </div>
 
       {/* Filter Bar */}

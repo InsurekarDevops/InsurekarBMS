@@ -13,12 +13,7 @@ import {
 import { dealTypeEnum, policyTypeKindEnum } from "./enums";
 import { profiles, teams } from "./auth";
 import { clients } from "./clients";
-import {
-  dealStages,
-  insuranceCompanies,
-  insuranceTypes,
-  leadSources,
-} from "./master";
+import { dealStages, insuranceCompanies, insuranceTypes, leadSources } from "./master";
 
 export const deals = pgTable(
   "deals",
@@ -40,18 +35,16 @@ export const deals = pgTable(
     sourceId: uuid("source_id").references(() => leadSources.id, {
       onDelete: "set null",
     }),
-    insuranceCompanyId: uuid("insurance_company_id").references(
-      () => insuranceCompanies.id,
-      { onDelete: "set null" },
-    ),
+    insuranceCompanyId: uuid("insurance_company_id").references(() => insuranceCompanies.id, {
+      onDelete: "set null",
+    }),
     insuranceCompanyIdPayment: uuid("insurance_company_id_payment").references(
       () => insuranceCompanies.id,
       { onDelete: "set null" },
     ),
-    insuranceTypeId: uuid("insurance_type_id").references(
-      () => insuranceTypes.id,
-      { onDelete: "set null" },
-    ),
+    insuranceTypeId: uuid("insurance_type_id").references(() => insuranceTypes.id, {
+      onDelete: "set null",
+    }),
 
     /** Attribution: originating DO vs supervisory Team Lead */
     assignedDoId: uuid("assigned_do_id").references(() => profiles.id, {
@@ -63,21 +56,15 @@ export const deals = pgTable(
     teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
 
     /** Financial metrics (numeric strings to prevent IEEE 754 float drift) */
-    grossPremium: numeric("gross_premium", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
-    netPremium: numeric("net_premium", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
+    grossPremium: numeric("gross_premium", { precision: 14, scale: 2 }).notNull().default("0"),
+    netPremium: numeric("net_premium", { precision: 14, scale: 2 }).notNull().default("0"),
     underwrittenPremium: numeric("underwritten_premium", {
       precision: 14,
       scale: 2,
     })
       .notNull()
       .default("0"),
-    loading: numeric("loading", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
+    loading: numeric("loading", { precision: 14, scale: 2 }).notNull().default("0"),
 
     basePercentage: numeric("base_percentage", { precision: 7, scale: 4 }),
     basePremium: numeric("base_premium", { precision: 14, scale: 2 }),
@@ -119,9 +106,7 @@ export const deals = pgTable(
       scale: 2,
     }),
 
-    b2bCommission: numeric("b2b_commission", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
+    b2bCommission: numeric("b2b_commission", { precision: 14, scale: 2 }).notNull().default("0"),
     b2bCommissionPercentage: numeric("b2b_commission_percentage", {
       precision: 7,
       scale: 4,
@@ -132,15 +117,9 @@ export const deals = pgTable(
     b2bTakerId: uuid("b2b_taker_id"),
     b2bTakerName: text("b2b_taker_name"),
     b2bTaxDeduct: boolean("b2b_tax_deduct").notNull().default(false),
-    b2bTaxRate: numeric("b2b_tax_rate", { precision: 7, scale: 4 })
-      .notNull()
-      .default("0"),
-    b2bTaxAmount: numeric("b2b_tax_amount", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
-    b2bNetAmount: numeric("b2b_net_amount", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
+    b2bTaxRate: numeric("b2b_tax_rate", { precision: 7, scale: 4 }).notNull().default("0"),
+    b2bTaxAmount: numeric("b2b_tax_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+    b2bNetAmount: numeric("b2b_net_amount", { precision: 14, scale: 2 }).notNull().default("0"),
     b2bTransferStatus: text("b2b_transfer_status").notNull().default("pending"),
     b2bTransferDate: date("b2b_transfer_date"),
 
@@ -149,6 +128,7 @@ export const deals = pgTable(
 
     policyStartDate: date("policy_start_date"),
     policyEndDate: date("policy_end_date"),
+    renewalDate: date("renewal_date"),
     paymentDestination: text("payment_destination").notNull().default("company"),
     paymentMode: text("payment_mode"),
     paymentSchedule: text("payment_schedule"),
@@ -193,24 +173,16 @@ export const dealInstallments = pgTable(
     installmentNumber: integer("installment_number").notNull(),
     label: text("label"),
     amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
-    grossPremium: numeric("gross_premium", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
-    netPremium: numeric("net_premium", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
+    grossPremium: numeric("gross_premium", { precision: 14, scale: 2 }).notNull().default("0"),
+    netPremium: numeric("net_premium", { precision: 14, scale: 2 }).notNull().default("0"),
     underwrittenAmount: numeric("underwritten_amount", {
       precision: 14,
       scale: 2,
     })
       .notNull()
       .default("0"),
-    loading: numeric("loading", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
-    commission: numeric("commission", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
+    loading: numeric("loading", { precision: 14, scale: 2 }).notNull().default("0"),
+    commission: numeric("commission", { precision: 14, scale: 2 }).notNull().default("0"),
     commissionPercentage: numeric("commission_percentage", {
       precision: 7,
       scale: 4,
@@ -220,13 +192,9 @@ export const dealInstallments = pgTable(
     marketingBudget: numeric("marketing_budget", { precision: 14, scale: 2 })
       .notNull()
       .default("0"),
-    b2bCommission: numeric("b2b_commission", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
+    b2bCommission: numeric("b2b_commission", { precision: 14, scale: 2 }).notNull().default("0"),
     b2bTakerName: text("b2b_taker_name"),
-    paidAmount: numeric("paid_amount", { precision: 14, scale: 2 })
-      .notNull()
-      .default("0"),
+    paidAmount: numeric("paid_amount", { precision: 14, scale: 2 }).notNull().default("0"),
     paymentStatus: text("payment_status").notNull().default("pending"),
     dueDate: date("due_date"),
     paidDate: date("paid_date"),
@@ -303,7 +271,6 @@ export const dealDocuments = pgTable(
   (table) => [index("idx_deal_documents_deal").on(table.dealId)],
 );
 
-
 export const dealStageRemarks = pgTable("deal_stage_remarks", {
   id: uuid("id").primaryKey().defaultRandom(),
   dealId: uuid("deal_id")
@@ -316,7 +283,5 @@ export const dealStageRemarks = pgTable("deal_stage_remarks", {
   createdBy: uuid("created_by").references(() => profiles.id, {
     onDelete: "set null",
   }),
-  createdAt: timestamp("created_at", { withTimezone: true })
-    .defaultNow()
-    .notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

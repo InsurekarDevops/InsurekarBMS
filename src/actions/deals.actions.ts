@@ -99,6 +99,11 @@ const CreateDealSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
     .nullable(),
+  renewalDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
 
   // Payment fields
   paymentDestination: z.enum(["company", "insurance_company"]).default("company"),
@@ -213,12 +218,8 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
     const baseSetting = await db.query.appSettings.findFirst({
       where: eq(appSettings.key, "tagged_premium_base_percentage"),
     });
-    const targetStage = await db.query.dealStages.findFirst({
-      where: eq(dealStages.id, parsed.stageId),
-    });
     const basePct = new Decimal(baseSetting?.value ?? "13");
     const netDec = new Decimal(parsed.netPremium);
-    const taggedDec = targetStage?.isWon ? netDec.times(basePct.div(100)) : new Decimal(0);
 
     const latestDeal = await db.execute<{ max_num: string | null }>(
       sql`SELECT MAX(CAST(SUBSTRING(deal_number FROM 6) AS INTEGER))::text AS max_num FROM deals WHERE deal_number ~ '^DEAL-[0-9]+$'`,
@@ -264,6 +265,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
         coverNoteNumber: parsed.coverNoteNumber ?? null,
         policyStartDate: parsed.policyStartDate ?? null,
         policyEndDate: parsed.policyEndDate ?? null,
+        renewalDate: parsed.renewalDate ?? null,
 
         // Payment fields
         paymentDestination: parsed.paymentDestination,
@@ -511,6 +513,7 @@ const UpdateDealDetailsSchema = z.object({
   teamId: z.string().uuid().optional().nullable(),
   policyStartDate: z.string().optional().nullable(),
   policyEndDate: z.string().optional().nullable(),
+  renewalDate: z.string().optional().nullable(),
   grossPremium: MoneyStringSchema,
   netPremium: MoneyStringSchema,
   commissionPercentage: MoneyStringSchema,
@@ -547,18 +550,11 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
     const mktPct = new Decimal(parsed.marketingBudgetPercentage);
     const loading = new Decimal(parsed.loading);
     const b2bComm = new Decimal(parsed.b2bCommission);
-    const basePct = new Decimal(existing.basePercentage ?? "13");
 
-    const commissionBeforeTax = net.mul(commPct).div(100);
-    const commissionTax = commissionBeforeTax.mul("0.17");
-    const commissionAfterTax = commissionBeforeTax.sub(commissionTax);
-    const marketingBeforeTax = net.mul(mktPct).div(100);
-    const marketingTax = marketingBeforeTax.mul("0.09");
-    const marketingAfterTax = marketingBeforeTax.sub(marketingTax);
-    const totalIncome = commissionAfterTax.add(marketingAfterTax);
-    const incomePercentage = net.gt(0) ? totalIncome.div(net).mul(100) : new Decimal(0);
-    const taggedPremium = net.mul(basePct).div(100);
-
+    // Commission/marketing tax, total income, income % and tagged premium are
+    // PostgreSQL GENERATED ALWAYS columns. Writing to them raises
+    // "column ... can only be updated to DEFAULT", so let the database
+    // recompute them from the input columns below.
     const [updated] = await db
       .update(deals)
       .set({
@@ -575,6 +571,7 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
         teamId: parsed.teamId || null,
         policyStartDate: parsed.policyStartDate || null,
         policyEndDate: parsed.policyEndDate || null,
+        renewalDate: parsed.renewalDate || null,
         grossPremium: gross.toFixed(2),
         netPremium: net.toFixed(2),
         basePremium: net.toFixed(2),
@@ -583,15 +580,6 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
         loading: loading.toFixed(2),
         b2bCommission: b2bComm.toFixed(2),
         b2bTakerName: parsed.b2bTakerName || null,
-        commissionBeforeTax: commissionBeforeTax.toFixed(2),
-        commissionTax: commissionTax.toFixed(2),
-        commissionAfterTax: commissionAfterTax.toFixed(2),
-        marketingBeforeTax: marketingBeforeTax.toFixed(2),
-        marketingTax: marketingTax.toFixed(2),
-        marketingAfterTax: marketingAfterTax.toFixed(2),
-        totalIncome: totalIncome.toFixed(2),
-        incomePercentage: incomePercentage.toFixed(4),
-        taggedPremium: taggedPremium.toFixed(2),
         notes: parsed.notes || null,
         updatedAt: new Date(),
       })
