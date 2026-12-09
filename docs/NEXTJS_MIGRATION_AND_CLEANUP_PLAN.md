@@ -1872,3 +1872,4 @@ export async function softDeleteDeal(dealId: string, reason?: string) {
 * **30-Day Retention & R2 Cleanup:** A weekly/nightly `pg_cron` or Trigger.dev job finds rows where `deleted_at < NOW() - INTERVAL '30 days'`:
   1. Deletes any linked media objects (`deal_documents`, `refund_documents`, etc.) from Cloudflare R2 (`insurekar-media`).
   2. Permanently purges the expired rows from PostgreSQL (while keeping the immutable `audit_events` row for compliance).
+teste
