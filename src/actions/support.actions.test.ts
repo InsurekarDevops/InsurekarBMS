@@ -52,11 +52,31 @@ describe("support.actions", () => {
     const res = await createTaskAction({
       title: "Follow up on renewal",
       priority: "high",
+      startDate: "2026-12-01",
+      dueDate: "2026-12-15",
     });
 
     expect(res.data?.id).toBe("t-1");
     expect(mocks.insertedPayloads).toHaveLength(1);
     expect(mocks.revalidatePath).toHaveBeenCalledWith("/tasks");
+  });
+
+  it("rejects a task whose due date is before its start date", async () => {
+    mocks.requireSession.mockResolvedValue({
+      profileId: "11111111-1111-4111-8111-111111111111",
+      role: "do",
+    });
+
+    const res = await createTaskAction({
+      title: "Impossible timeline",
+      priority: "medium",
+      startDate: "2026-12-20",
+      dueDate: "2026-12-10",
+    });
+
+    expect(res.error).toBeTruthy();
+    expect(res.data).toBeUndefined();
+    expect(mocks.insertedPayloads).toHaveLength(0);
   });
 
   it("sets completedAt when marking task done", async () => {

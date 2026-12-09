@@ -5,13 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
 import { toast } from "sonner";
-import {
-  ArrowLeft,
-  Download,
-  Pencil,
-  Plus,
-  Trash2,
-} from "lucide-react";
+import { ArrowLeft, Download, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   DealTravelAndBulkPoliciesCard,
@@ -42,10 +36,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  SearchableSelect,
-  type SearchableOption,
-} from "@/components/shared/SearchableSelect";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import { DateField } from "@/components/shared/DateField";
 import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
 import { MoneyInput } from "@/components/shared/MoneyInput";
@@ -129,6 +120,7 @@ interface DealInfo {
   teamName: string;
   policyStartDate: string | null;
   policyEndDate: string | null;
+  renewalDate?: string | null;
   paymentSchedule: string | null;
   grossPremium: string;
   netPremium: string;
@@ -269,9 +261,7 @@ function IncomeRow({
   return (
     <div className="flex items-center justify-between gap-4 py-1 text-sm">
       <span className="text-muted-foreground">{label}</span>
-      <span className={bold ? "font-semibold tabular-nums" : "tabular-nums"}>
-        {value}
-      </span>
+      <span className={bold ? "font-semibold tabular-nums" : "tabular-nums"}>{value}</span>
     </div>
   );
 }
@@ -279,9 +269,7 @@ function IncomeRow({
 function SummaryBox({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md border border-border bg-background px-3 py-2.5">
-      <div className="text-[11px] text-muted-foreground leading-tight">
-        {label}
-      </div>
+      <div className="text-[11px] text-muted-foreground leading-tight">{label}</div>
       <div className="mt-1 text-sm font-semibold tabular-nums">{value}</div>
     </div>
   );
@@ -317,12 +305,8 @@ export function DealDetailClient({
   const [wonPayMode, setWonPayMode] = useState(deal.paymentMode ?? "");
   const [wonTxnRef, setWonTxnRef] = useState(deal.transactionReference ?? "");
   const [wonRemarks, setWonRemarks] = useState(deal.paymentRemarks ?? "");
-  const [lostDialogStageId, setLostDialogStageId] = useState<string | null>(
-    null,
-  );
-  const [lostReasonInput, setLostReasonInput] = useState(
-    deal.lostReason ?? "",
-  );
+  const [lostDialogStageId, setLostDialogStageId] = useState<string | null>(null);
+  const [lostReasonInput, setLostReasonInput] = useState(deal.lostReason ?? "");
 
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -348,9 +332,7 @@ export function DealDetailClient({
       id: i.id,
       label: i.label || `Instalment ${i.installmentNumber}`,
       dueDate: i.dueDate ?? "",
-      amount: String(
-        Number(i.amount) > 0 ? i.amount : i.grossPremium || "0",
-      ),
+      amount: String(Number(i.amount) > 0 ? i.amount : i.grossPremium || "0"),
       paidDate: i.paidDate ?? "",
       paidAmount: i.paidAmount ?? "0",
       paymentStatus:
@@ -518,9 +500,7 @@ export function DealDetailClient({
           ? totalIncome.div(net).mul(100)
           : new Decimal(0);
 
-    const taggedPct = net.gt(0)
-      ? taggedAuto.div(net).mul(100)
-      : new Decimal(0);
+    const taggedPct = net.gt(0) ? taggedAuto.div(net).mul(100) : new Decimal(0);
 
     return {
       gross,
@@ -575,12 +555,8 @@ export function DealDetailClient({
     }
     const outstanding = Decimal.max(0, grossAll.sub(collected));
     // Only paid instalments count toward income & tagged business
-    const paidRatio = incomeStats.gross.gt(0)
-      ? collected.div(incomeStats.gross)
-      : new Decimal(0);
-    const netAll = incomeStats.net.gt(0)
-      ? incomeStats.net.mul(paidRatio)
-      : collected;
+    const paidRatio = incomeStats.gross.gt(0) ? collected.div(incomeStats.gross) : new Decimal(0);
+    const netAll = incomeStats.net.gt(0) ? incomeStats.net.mul(paidRatio) : collected;
     const commBefore = netAll.mul(incomeStats.commPct).div(100);
     const commTax = commBefore.mul("0.17");
     const commAfter = commBefore.sub(commTax);
@@ -607,8 +583,7 @@ export function DealDetailClient({
     };
   }, [rows, incomeStats]);
 
-  const totalGrossDisplay =
-    rows.length > 0 ? planSummary.grossAll : incomeStats.gross;
+  const totalGrossDisplay = rows.length > 0 ? planSummary.grossAll : incomeStats.gross;
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-5">
@@ -621,9 +596,7 @@ export function DealDetailClient({
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to deals
           </Link>
-          <h1 className="text-2xl font-bold tracking-tight">
-            {deal.dealNumber}
-          </h1>
+          <h1 className="text-2xl font-bold tracking-tight">{deal.dealNumber}</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             {deal.clientName} · Created {fmtDate(deal.createdAt)}
           </p>
@@ -668,20 +641,12 @@ export function DealDetailClient({
             <Download className="w-3.5 h-3.5 mr-1.5" /> Download PDF
           </Button>
           {canEditDeal && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEditOpen(true)}
-            >
+            <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
               <Pencil className="w-3.5 h-3.5 mr-1.5" /> Edit Deal
             </Button>
           )}
           {canManage && (
-            <Button
-              variant="destructive"
-              size="sm"
-              onClick={() => setDeleteOpen(true)}
-            >
+            <Button variant="destructive" size="sm" onClick={() => setDeleteOpen(true)}>
               <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Delete Deal
             </Button>
           )}
@@ -692,16 +657,11 @@ export function DealDetailClient({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
         <Card className="lg:col-span-2">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">
-              Deal Information
-            </CardTitle>
+            <CardTitle className="text-base font-semibold">Deal Information</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-1">
-              <InfoPair
-                label="Cover Note #"
-                value={deal.coverNoteNumber || "—"}
-              />
+              <InfoPair label="Cover Note #" value={deal.coverNoteNumber || "—"} />
               <InfoPair label="Policy #" value={deal.policyNumber || "—"} />
               <InfoPair
                 label="Deal Type"
@@ -717,133 +677,101 @@ export function DealDetailClient({
               <InfoPair label="Stage" value={deal.stageName} />
               <InfoPair label="Assigned DO" value={deal.doName} />
               <InfoPair label="Team" value={deal.teamName} />
-              <InfoPair
-                label="Policy Start"
-                value={fmtDate(deal.policyStartDate)}
-              />
+              <InfoPair label="Policy Start" value={fmtDate(deal.policyStartDate)} />
               <InfoPair label="Policy End" value={fmtDate(deal.policyEndDate)} />
-              <InfoPair
-                label="Gross Premium"
-                value={fmtPKR(totalGrossDisplay.toNumber())}
-              />
+              <InfoPair label="Gross Premium" value={fmtPKR(totalGrossDisplay.toNumber())} />
               <InfoPair label="City" value={deal.city || "—"} />
-              {deal.lostReason && (
-                <InfoPair label="Lost Reason" value={deal.lostReason} />
-              )}
+              {deal.lostReason && <InfoPair label="Lost Reason" value={deal.lostReason} />}
             </div>
             {deal.notes && (
               <div className="mt-4 pt-3 border-t border-border text-sm">
                 <div className="text-xs text-muted-foreground mb-1">Notes</div>
-                <p className="text-foreground whitespace-pre-wrap">
-                  {deal.notes}
-                </p>
+                <p className="text-foreground whitespace-pre-wrap">{deal.notes}</p>
               </div>
             )}
           </CardContent>
         </Card>
 
         {(canManage || !isTravel) && (
-        <Card className="lg:col-span-1">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">
-              {canManage ? "Premium & Income" : "Tagged Premium"}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-0.5">
-            {!canManage ? (
-              <IncomeRow
-                label="Tagged Premium (auto)"
-                value={fmtPKR(incomeStats.taggedAuto.toNumber())}
-                bold
-              />
-            ) : (
-              <>
-            <IncomeRow
-              label="Gross Premium"
-              value={fmtPKR(incomeStats.gross.toNumber())}
-            />
-            <IncomeRow
-              label="Net Premium"
-              value={fmtPKR(incomeStats.net.toNumber())}
-            />
-            <IncomeRow
-              label="Tagged Premium (auto)"
-              value={fmtPKR(incomeStats.taggedAuto.toNumber())}
-              bold
-            />
-            <IncomeRow
-              label="Commission %"
-              value={`${incomeStats.commPct.toFixed(2)}%`}
-            />
-            <IncomeRow
-              label="Marketing %"
-              value={`${incomeStats.mktPct.toFixed(2)}%`}
-            />
-            <IncomeRow
-              label="Loading"
-              value={fmtPKR(incomeStats.loading.toNumber())}
-            />
-            <IncomeRow
-              label="B2B Commission"
-              value={fmtPKR(incomeStats.b2bComm.toNumber())}
-            />
-            <div className="flex items-center justify-between gap-4 py-1 text-sm">
-              <span className="text-muted-foreground">
-                Name of B2B Commission Taker
-              </span>
-              <span className="font-medium text-right">
-                {deal.b2bTakerName || "—"}
-              </span>
-            </div>
+          <Card className="lg:col-span-1">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base font-semibold">
+                {canManage ? "Premium & Income" : "Tagged Premium"}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-0.5">
+              {!canManage ? (
+                <IncomeRow
+                  label="Tagged Premium (auto)"
+                  value={fmtPKR(incomeStats.taggedAuto.toNumber())}
+                  bold
+                />
+              ) : (
+                <>
+                  <IncomeRow label="Gross Premium" value={fmtPKR(incomeStats.gross.toNumber())} />
+                  <IncomeRow label="Net Premium" value={fmtPKR(incomeStats.net.toNumber())} />
+                  <IncomeRow
+                    label="Tagged Premium (auto)"
+                    value={fmtPKR(incomeStats.taggedAuto.toNumber())}
+                    bold
+                  />
+                  <IncomeRow label="Commission %" value={`${incomeStats.commPct.toFixed(2)}%`} />
+                  <IncomeRow label="Marketing %" value={`${incomeStats.mktPct.toFixed(2)}%`} />
+                  <IncomeRow label="Loading" value={fmtPKR(incomeStats.loading.toNumber())} />
+                  <IncomeRow
+                    label="B2B Commission"
+                    value={fmtPKR(incomeStats.b2bComm.toNumber())}
+                  />
+                  <div className="flex items-center justify-between gap-4 py-1 text-sm">
+                    <span className="text-muted-foreground">Name of B2B Commission Taker</span>
+                    <span className="font-medium text-right">{deal.b2bTakerName || "—"}</span>
+                  </div>
 
-            <div className="my-2 border-t border-border" />
+                  <div className="my-2 border-t border-border" />
 
-            <IncomeRow
-              label="Commission Before Tax"
-              value={fmtPKR(incomeStats.commBefore.toNumber())}
-            />
-            <IncomeRow
-              label="Commission Tax (17%)"
-              value={fmtPKR(incomeStats.commTax.toNumber())}
-            />
-            <IncomeRow
-              label="Commission After Tax"
-              value={fmtPKR(incomeStats.commAfter.toNumber())}
-            />
-            <IncomeRow
-              label="Marketing Before Tax"
-              value={fmtPKR(incomeStats.mktBefore.toNumber())}
-            />
-            <IncomeRow
-              label="Marketing Tax (9%)"
-              value={fmtPKR(incomeStats.mktTax.toNumber())}
-            />
-            <IncomeRow
-              label="Marketing After Tax"
-              value={fmtPKR(incomeStats.mktAfter.toNumber())}
-            />
-            <IncomeRow
-              label="Total Income"
-              value={fmtPKR(incomeStats.totalIncome.toNumber())}
-              bold
-            />
-            <IncomeRow
-              label="Income %"
-              value={`${incomeStats.incomePct.toFixed(2)}%`}
-            />
-            <IncomeRow
-              label={`Tagged Premium % (base ${incomeStats.basePct.toFixed(0)}%)`}
-              value={`${incomeStats.taggedPct.toFixed(2)}%`}
-            />
-            <IncomeRow
-              label="Tagged Premium"
-              value={fmtPKR(incomeStats.taggedAuto.toNumber())}
-              bold
-            />
-              </>
-            )}
-          </CardContent>
-        </Card>
+                  <IncomeRow
+                    label="Commission Before Tax"
+                    value={fmtPKR(incomeStats.commBefore.toNumber())}
+                  />
+                  <IncomeRow
+                    label="Commission Tax (17%)"
+                    value={fmtPKR(incomeStats.commTax.toNumber())}
+                  />
+                  <IncomeRow
+                    label="Commission After Tax"
+                    value={fmtPKR(incomeStats.commAfter.toNumber())}
+                  />
+                  <IncomeRow
+                    label="Marketing Before Tax"
+                    value={fmtPKR(incomeStats.mktBefore.toNumber())}
+                  />
+                  <IncomeRow
+                    label="Marketing Tax (9%)"
+                    value={fmtPKR(incomeStats.mktTax.toNumber())}
+                  />
+                  <IncomeRow
+                    label="Marketing After Tax"
+                    value={fmtPKR(incomeStats.mktAfter.toNumber())}
+                  />
+                  <IncomeRow
+                    label="Total Income"
+                    value={fmtPKR(incomeStats.totalIncome.toNumber())}
+                    bold
+                  />
+                  <IncomeRow label="Income %" value={`${incomeStats.incomePct.toFixed(2)}%`} />
+                  <IncomeRow
+                    label={`Tagged Premium % (base ${incomeStats.basePct.toFixed(0)}%)`}
+                    value={`${incomeStats.taggedPct.toFixed(2)}%`}
+                  />
+                  <IncomeRow
+                    label="Tagged Premium"
+                    value={fmtPKR(incomeStats.taggedAuto.toNumber())}
+                    bold
+                  />
+                </>
+              )}
+            </CardContent>
+          </Card>
         )}
       </div>
 
@@ -860,21 +788,13 @@ export function DealDetailClient({
               <table className="w-full text-sm">
                 <thead className="border-b border-border text-xs text-muted-foreground">
                   <tr>
-                    <th className="text-left pb-2 pr-3 font-medium">
-                      Instalment
-                    </th>
-                    <th className="text-left pb-2 px-3 font-medium">
-                      Due Date
-                    </th>
+                    <th className="text-left pb-2 pr-3 font-medium">Instalment</th>
+                    <th className="text-left pb-2 px-3 font-medium">Due Date</th>
                     <th className="text-left pb-2 px-3 font-medium">Amount Due</th>
                     <th className="text-left pb-2 px-3 font-medium">Paid Date</th>
                     <th className="text-left pb-2 px-3 font-medium">Paid Amount</th>
-                    <th className="text-left pb-2 px-3 font-medium">
-                      Payment Status
-                    </th>
-                    <th className="text-left pb-2 px-3 font-medium">
-                      Tagged Month
-                    </th>
+                    <th className="text-left pb-2 px-3 font-medium">Payment Status</th>
+                    <th className="text-left pb-2 px-3 font-medium">Tagged Month</th>
                     <th className="text-right pb-2 pl-3 font-medium" />
                   </tr>
                 </thead>
@@ -891,9 +811,7 @@ export function DealDetailClient({
                           value={row.dueDate}
                           onChange={(d) =>
                             setRows((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, dueDate: d } : item,
-                              ),
+                              prev.map((item, i) => (i === idx ? { ...item, dueDate: d } : item)),
                             )
                           }
                         />
@@ -904,9 +822,7 @@ export function DealDetailClient({
                           onChange={(e) =>
                             setRows((prev) =>
                               prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, amount: e.target.value }
-                                  : item,
+                                i === idx ? { ...item, amount: e.target.value } : item,
                               ),
                             )
                           }
@@ -918,9 +834,7 @@ export function DealDetailClient({
                           value={row.paidDate}
                           onChange={(d) =>
                             setRows((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, paidDate: d } : item,
-                              ),
+                              prev.map((item, i) => (i === idx ? { ...item, paidDate: d } : item)),
                             )
                           }
                         />
@@ -931,9 +845,7 @@ export function DealDetailClient({
                           onChange={(e) =>
                             setRows((prev) =>
                               prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, paidAmount: e.target.value }
-                                  : item,
+                                i === idx ? { ...item, paidAmount: e.target.value } : item,
                               ),
                             )
                           }
@@ -949,8 +861,7 @@ export function DealDetailClient({
                                 i === idx
                                   ? {
                                       ...item,
-                                      paymentStatus:
-                                        v as EditableInstalment["paymentStatus"],
+                                      paymentStatus: v as EditableInstalment["paymentStatus"],
                                     }
                                   : item,
                               ),
@@ -969,11 +880,7 @@ export function DealDetailClient({
                         </Select>
                       </td>
                       <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
-                        {formatTaggedMonth(
-                          row.taggedMonth,
-                          row.taggedYear,
-                          row.dueDate,
-                        )}
+                        {formatTaggedMonth(row.taggedMonth, row.taggedYear, row.dueDate)}
                       </td>
                       <td className="py-3 pl-3 text-right">
                         <Button
@@ -981,9 +888,7 @@ export function DealDetailClient({
                           variant="ghost"
                           size="sm"
                           className="text-muted-foreground hover:text-destructive"
-                          onClick={() =>
-                            setRows((prev) => prev.filter((_, i) => i !== idx))
-                          }
+                          onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
                         >
                           Remove
                         </Button>
@@ -1022,27 +927,18 @@ export function DealDetailClient({
             >
               Add Instalment
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={savingPlan}
-              onClick={handleSavePlan}
-            >
+            <Button type="button" size="sm" disabled={savingPlan} onClick={handleSavePlan}>
               {savingPlan ? "Saving..." : "Save Instalment Plan"}
             </Button>
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Open any instalment to fill in its premium &amp; commission details
-            or mark it Paid — you can also add one or more new instalments
-            below.
+            Open any instalment to fill in its premium &amp; commission details or mark it Paid —
+            you can also add one or more new instalments below.
           </p>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
-            <SummaryBox
-              label="Collected (Paid)"
-              value={fmtPKR(planSummary.collected.toNumber())}
-            />
+            <SummaryBox label="Collected (Paid)" value={fmtPKR(planSummary.collected.toNumber())} />
             <SummaryBox
               label="Outstanding Premium"
               value={fmtPKR(planSummary.outstanding.toNumber())}
@@ -1055,14 +951,8 @@ export function DealDetailClient({
               label="Net Premium (all instalments)"
               value={fmtPKR(planSummary.netAll.toNumber())}
             />
-            <SummaryBox
-              label="B2B Commission"
-              value={fmtPKR(planSummary.b2b.toNumber())}
-            />
-            <SummaryBox
-              label="Tagged Premium"
-              value={fmtPKR(planSummary.tagged.toNumber())}
-            />
+            <SummaryBox label="B2B Commission" value={fmtPKR(planSummary.b2b.toNumber())} />
+            <SummaryBox label="Tagged Premium" value={fmtPKR(planSummary.tagged.toNumber())} />
             <SummaryBox
               label="Commission Before Tax"
               value={fmtPKR(planSummary.commBefore.toNumber())}
@@ -1079,22 +969,13 @@ export function DealDetailClient({
               label="Marketing Before Tax"
               value={fmtPKR(planSummary.mktBefore.toNumber())}
             />
-            <SummaryBox
-              label="Marketing Tax (9%)"
-              value={fmtPKR(planSummary.mktTax.toNumber())}
-            />
+            <SummaryBox label="Marketing Tax (9%)" value={fmtPKR(planSummary.mktTax.toNumber())} />
             <SummaryBox
               label="Marketing After Tax"
               value={fmtPKR(planSummary.mktAfter.toNumber())}
             />
-            <SummaryBox
-              label="Loading"
-              value={fmtPKR(planSummary.loading.toNumber())}
-            />
-            <SummaryBox
-              label="Total Income"
-              value={fmtPKR(planSummary.totalIncome.toNumber())}
-            />
+            <SummaryBox label="Loading" value={fmtPKR(planSummary.loading.toNumber())} />
+            <SummaryBox label="Total Income" value={fmtPKR(planSummary.totalIncome.toNumber())} />
           </div>
         </CardContent>
       </Card>
@@ -1103,18 +984,14 @@ export function DealDetailClient({
       {canManage && (
         <Card>
           <CardHeader className="pb-3 flex flex-row items-center gap-2">
-            <CardTitle className="text-base font-semibold">
-              Stage History
-            </CardTitle>
+            <CardTitle className="text-base font-semibold">Stage History</CardTitle>
             <Badge variant="secondary" className="text-[11px]">
               Admin &amp; Management
             </Badge>
           </CardHeader>
           <CardContent>
             {stageHistory.length === 0 ? (
-              <p className="text-xs text-muted-foreground">
-                No stage changes recorded yet.
-              </p>
+              <p className="text-xs text-muted-foreground">No stage changes recorded yet.</p>
             ) : (
               <div className="space-y-2 text-sm">
                 {stageHistory.map((h) => (
@@ -1123,14 +1000,10 @@ export function DealDetailClient({
                     className="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b border-border last:border-0"
                   >
                     <div>
-                      <span className="text-muted-foreground">
-                        {h.fromStageName}
-                      </span>{" "}
-                      → <span className="font-medium">{h.toStageName}</span>
+                      <span className="text-muted-foreground">{h.fromStageName}</span> →{" "}
+                      <span className="font-medium">{h.toStageName}</span>
                       {h.note && (
-                        <span className="text-xs text-muted-foreground ml-2">
-                          ({h.note})
-                        </span>
+                        <span className="text-xs text-muted-foreground ml-2">({h.note})</span>
                       )}
                     </div>
                     <div className="text-xs text-muted-foreground">
@@ -1157,9 +1030,7 @@ export function DealDetailClient({
             <thead className="border-y border-border bg-muted/40 text-xs text-muted-foreground">
               <tr>
                 <th className="text-left px-4 py-2.5 font-medium">Task</th>
-                <th className="text-left px-4 py-2.5 font-medium">
-                  Assigned To
-                </th>
+                <th className="text-left px-4 py-2.5 font-medium">Assigned To</th>
                 <th className="text-left px-4 py-2.5 font-medium">Priority</th>
                 <th className="text-left px-4 py-2.5 font-medium">Due</th>
                 <th className="text-left px-4 py-2.5 font-medium">Status</th>
@@ -1170,29 +1041,20 @@ export function DealDetailClient({
               {tasks.map((t) => (
                 <tr key={t.id}>
                   <td className="px-4 py-2.5 font-medium">{t.title}</td>
-                  <td className="px-4 py-2.5 text-muted-foreground">
-                    {t.assignedToName}
-                  </td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{t.assignedToName}</td>
                   <td className="px-4 py-2.5">
                     <StatusBadge status={t.priority} />
                   </td>
-                  <td className="px-4 py-2.5 text-muted-foreground">
-                    {fmtDate(t.dueDate)}
-                  </td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{fmtDate(t.dueDate)}</td>
                   <td className="px-4 py-2.5">
                     <StatusBadge status={t.status} />
                   </td>
-                  <td className="px-4 py-2.5 text-muted-foreground">
-                    {fmtDate(t.createdAt)}
-                  </td>
+                  <td className="px-4 py-2.5 text-muted-foreground">{fmtDate(t.createdAt)}</td>
                 </tr>
               ))}
               {tasks.length === 0 && (
                 <tr>
-                  <td
-                    colSpan={6}
-                    className="text-center py-6 text-xs text-muted-foreground"
-                  >
+                  <td colSpan={6} className="text-center py-6 text-xs text-muted-foreground">
                     No tasks for this deal yet
                   </td>
                 </tr>
@@ -1205,9 +1067,7 @@ export function DealDetailClient({
       {/* Related Tickets */}
       <Card>
         <CardHeader className="pb-3 flex flex-row items-center justify-between">
-          <CardTitle className="text-base font-semibold">
-            Related Tickets
-          </CardTitle>
+          <CardTitle className="text-base font-semibold">Related Tickets</CardTitle>
           <Link
             href={`/tickets/new?dealId=${deal.id}`}
             className="text-xs font-medium text-primary hover:underline"
@@ -1217,9 +1077,7 @@ export function DealDetailClient({
         </CardHeader>
         <CardContent>
           {tickets.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              No tickets linked to this record.
-            </p>
+            <p className="text-xs text-muted-foreground">No tickets linked to this record.</p>
           ) : (
             <div className="divide-y divide-border text-sm">
               {tickets.map((t) => (
@@ -1246,9 +1104,7 @@ export function DealDetailClient({
       {/* Documents & Receipts */}
       <Card>
         <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
-          <CardTitle className="text-base font-semibold">
-            Documents &amp; Receipts
-          </CardTitle>
+          <CardTitle className="text-base font-semibold">Documents &amp; Receipts</CardTitle>
           <div className="flex items-center gap-2">
             <Button
               type="button"
@@ -1284,9 +1140,7 @@ export function DealDetailClient({
         </CardHeader>
         <CardContent>
           {documents.length === 0 ? (
-            <p className="text-xs text-muted-foreground">
-              No documents or receipts uploaded yet.
-            </p>
+            <p className="text-xs text-muted-foreground">No documents or receipts uploaded yet.</p>
           ) : (
             <div className="divide-y divide-border">
               {documents.map((doc) => (
@@ -1336,9 +1190,7 @@ export function DealDetailClient({
                       size="sm"
                       className="text-destructive hover:text-destructive"
                       aria-label={`Delete ${doc.fileName}`}
-                      onClick={() =>
-                        setDeletingDoc({ id: doc.id, fileName: doc.fileName })
-                      }
+                      onClick={() => setDeletingDoc({ id: doc.id, fileName: doc.fileName })}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </Button>
@@ -1390,8 +1242,8 @@ export function DealDetailClient({
           <DialogHeader>
             <DialogTitle>Mark Deal Won — Payment Details</DialogTitle>
             <DialogDescription>
-              Won Date defaults to today (editable). Payment Mode and
-              Transaction Reference are required.
+              Won Date defaults to today (editable). Payment Mode and Transaction Reference are
+              required.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2">
@@ -1424,10 +1276,7 @@ export function DealDetailClient({
             </div>
             <div className="space-y-1.5">
               <Label>Payment Remarks</Label>
-              <Input
-                value={wonRemarks}
-                onChange={(e) => setWonRemarks(e.target.value)}
-              />
+              <Input value={wonRemarks} onChange={(e) => setWonRemarks(e.target.value)} />
             </div>
           </div>
           <DialogFooter>
@@ -1472,11 +1321,7 @@ export function DealDetailClient({
             >
               Cancel
             </Button>
-            <Button
-              variant="destructive"
-              onClick={confirmLostStage}
-              disabled={stageBusy}
-            >
+            <Button variant="destructive" onClick={confirmLostStage} disabled={stageBusy}>
               {stageBusy ? "Saving..." : "Confirm"}
             </Button>
           </DialogFooter>
@@ -1568,9 +1413,7 @@ function EditDealDialog({
   const [dealType, setDealType] = useState<"fresh" | "renewal">(
     deal.dealType === "renewal" ? "renewal" : "fresh",
   );
-  const [coverNoteNumber, setCoverNoteNumber] = useState(
-    deal.coverNoteNumber ?? "",
-  );
+  const [coverNoteNumber, setCoverNoteNumber] = useState(deal.coverNoteNumber ?? "");
   const [policyNumber, setPolicyNumber] = useState(deal.policyNumber ?? "");
   const [companyId, setCompanyId] = useState(deal.insuranceCompanyId ?? "");
   const [typeId, setTypeId] = useState(deal.insuranceTypeId ?? "");
@@ -1580,6 +1423,7 @@ function EditDealDialog({
   const [teamId, setTeamId] = useState(deal.teamId ?? "");
   const [startDate, setStartDate] = useState(deal.policyStartDate ?? "");
   const [endDate, setEndDate] = useState(deal.policyEndDate ?? "");
+  const [renewalDate, setRenewalDate] = useState(deal.renewalDate ?? "");
   const [gross, setGross] = useState(deal.grossPremium ?? "0");
   const [net, setNet] = useState(deal.netPremium ?? "0");
   const [commPct, setCommPct] = useState(deal.commissionPercentage ?? "0");
@@ -1606,6 +1450,7 @@ function EditDealDialog({
       teamId: teamId || null,
       policyStartDate: startDate || null,
       policyEndDate: endDate || null,
+      renewalDate: renewalDate || null,
       grossPremium: gross.trim() || "0",
       netPremium: net.trim() || "0",
       commissionPercentage: commPct.trim() || "0",
@@ -1638,10 +1483,7 @@ function EditDealDialog({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <Label>Deal Type</Label>
-              <Select
-                value={dealType}
-                onValueChange={(v) => setDealType(v as "fresh" | "renewal")}
-              >
+              <Select value={dealType} onValueChange={(v) => setDealType(v as "fresh" | "renewal")}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -1670,17 +1512,11 @@ function EditDealDialog({
             </div>
             <div className="space-y-1.5">
               <Label>Cover Note #</Label>
-              <Input
-                value={coverNoteNumber}
-                onChange={(e) => setCoverNoteNumber(e.target.value)}
-              />
+              <Input value={coverNoteNumber} onChange={(e) => setCoverNoteNumber(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label>Policy #</Label>
-              <Input
-                value={policyNumber}
-                onChange={(e) => setPolicyNumber(e.target.value)}
-              />
+              <Input value={policyNumber} onChange={(e) => setPolicyNumber(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label>Product</Label>
@@ -1729,10 +1565,7 @@ function EditDealDialog({
             </div>
             <div className="space-y-1.5">
               <Label>B2B Taker Name</Label>
-              <Input
-                value={b2bTaker}
-                onChange={(e) => setB2bTaker(e.target.value)}
-              />
+              <Input value={b2bTaker} onChange={(e) => setB2bTaker(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label>Policy Start</Label>
@@ -1742,29 +1575,23 @@ function EditDealDialog({
               <Label>Policy End</Label>
               <DateField value={endDate} onChange={setEndDate} />
             </div>
+            <div className="space-y-1.5">
+              <Label>Renewal Date (next year · 45-day reminder)</Label>
+              <DateField value={renewalDate} onChange={setRenewalDate} />
+            </div>
             <MoneyInput
               label="Gross Premium"
               value={gross}
               onChange={(e) => setGross(e.target.value)}
             />
-            <MoneyInput
-              label="Net Premium"
-              value={net}
-              onChange={(e) => setNet(e.target.value)}
-            />
+            <MoneyInput label="Net Premium" value={net} onChange={(e) => setNet(e.target.value)} />
             <div className="space-y-1.5">
               <Label>Commission %</Label>
-              <Input
-                value={commPct}
-                onChange={(e) => setCommPct(e.target.value)}
-              />
+              <Input value={commPct} onChange={(e) => setCommPct(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label>Marketing %</Label>
-              <Input
-                value={mktPct}
-                onChange={(e) => setMktPct(e.target.value)}
-              />
+              <Input value={mktPct} onChange={(e) => setMktPct(e.target.value)} />
             </div>
             <MoneyInput
               label="Loading"
@@ -1779,18 +1606,10 @@ function EditDealDialog({
           </div>
           <div className="space-y-1.5">
             <Label>Notes</Label>
-            <Textarea
-              rows={3}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-            />
+            <Textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
@@ -1838,8 +1657,8 @@ function DeleteDealDialog({
         <DialogHeader>
           <DialogTitle>Delete {dealNumber}?</DialogTitle>
           <DialogDescription>
-            This soft-deletes the deal (preserving audit history). You can
-            optionally record a reason below.
+            This soft-deletes the deal (preserving audit history). You can optionally record a
+            reason below.
           </DialogDescription>
         </DialogHeader>
         <div className="space-y-1.5">
@@ -1878,9 +1697,8 @@ function AddTaskDialog({
   onCreated: () => void;
 }) {
   const [title, setTitle] = useState("");
-  const [priority, setPriority] = useState<
-    "low" | "medium" | "high" | "urgent"
-  >("medium");
+  const [priority, setPriority] = useState<"low" | "medium" | "high" | "urgent">("medium");
+  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dueDate, setDueDate] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
   const [description, setDescription] = useState("");
@@ -1888,11 +1706,20 @@ function AddTaskDialog({
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!startDate || !dueDate) {
+      toast.error("Start date and due date are required.");
+      return;
+    }
+    if (startDate > dueDate) {
+      toast.error("Due date must be on or after the start date.");
+      return;
+    }
     setBusy(true);
     const res = await createTaskAction({
       title,
       priority,
-      dueDate: dueDate || undefined,
+      startDate,
+      dueDate,
       assignedTo: assignedTo || undefined,
       description: description || undefined,
       dealId,
@@ -1905,6 +1732,7 @@ function AddTaskDialog({
     toast.success("Task added.");
     setTitle("");
     setDescription("");
+    setStartDate(new Date().toISOString().slice(0, 10));
     setDueDate("");
     onOpenChange(false);
     onCreated();
@@ -1915,9 +1743,7 @@ function AddTaskDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add Deal Task</DialogTitle>
-          <DialogDescription>
-            Create a follow-up task linked to this deal.
-          </DialogDescription>
+          <DialogDescription>Create a follow-up task linked to this deal.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleCreate} className="space-y-3">
           <div className="space-y-1.5">
@@ -1934,9 +1760,7 @@ function AddTaskDialog({
               <Label>Priority</Label>
               <Select
                 value={priority}
-                onValueChange={(v) =>
-                  setPriority(v as "low" | "medium" | "high" | "urgent")
-                }
+                onValueChange={(v) => setPriority(v as "low" | "medium" | "high" | "urgent")}
               >
                 <SelectTrigger>
                   <SelectValue />
@@ -1950,7 +1774,11 @@ function AddTaskDialog({
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>Due Date</Label>
+              <Label>Start Date *</Label>
+              <DateField value={startDate} onChange={setStartDate} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Due Date *</Label>
               <DateField value={dueDate} onChange={setDueDate} />
             </div>
           </div>
@@ -1972,11 +1800,7 @@ function AddTaskDialog({
             />
           </div>
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
@@ -2050,9 +1874,7 @@ function UploadDealDocumentDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Add Document or Receipt</DialogTitle>
-          <DialogDescription>
-            Files are stored privately and linked to this deal.
-          </DialogDescription>
+          <DialogDescription>Files are stored privately and linked to this deal.</DialogDescription>
         </DialogHeader>
         <form onSubmit={handleUpload} className="space-y-4">
           <div className="space-y-1.5">
@@ -2082,17 +1904,12 @@ function UploadDealDocumentDialog({
             />
             {files.length > 0 && (
               <p className="text-xs text-muted-foreground">
-                {files.length} file(s) selected:{" "}
-                {files.map((f) => f.name).join(", ")}
+                {files.length} file(s) selected: {files.map((f) => f.name).join(", ")}
               </p>
             )}
           </div>
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy || files.length === 0}>
@@ -2146,11 +1963,7 @@ function EditDealDocumentDialog({
         <form onSubmit={handleSave} className="space-y-4">
           <div className="space-y-1.5">
             <Label>File Name</Label>
-            <Input
-              required
-              value={fileName}
-              onChange={(e) => setFileName(e.target.value)}
-            />
+            <Input required value={fileName} onChange={(e) => setFileName(e.target.value)} />
           </div>
           <div className="space-y-1.5">
             <Label>Document Type</Label>
@@ -2168,11 +1981,7 @@ function EditDealDocumentDialog({
             </Select>
           </div>
           <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={busy}>
@@ -2218,8 +2027,8 @@ function DeleteDealDocumentDialog({
         <DialogHeader>
           <DialogTitle>Remove Document?</DialogTitle>
           <DialogDescription>
-            &ldquo;{document.fileName}&rdquo; will be soft-deleted from this
-            deal&apos;s active documents.
+            &ldquo;{document.fileName}&rdquo; will be soft-deleted from this deal&apos;s active
+            documents.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

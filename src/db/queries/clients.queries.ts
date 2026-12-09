@@ -55,6 +55,7 @@ export async function getPaginatedClients(
         email: clients.email,
         cnic: clients.cnic,
         city: clients.city,
+        renewalDate: clients.renewalDate,
         createdAt: clients.createdAt,
       })
       .from(clients)
@@ -78,6 +79,7 @@ export async function getPaginatedClients(
       email: c.email,
       cnic: c.cnic,
       city: c.city,
+      renewalDate: c.renewalDate,
       createdAt: c.createdAt.toISOString(),
     })),
     totalCount: Number(totalResult[0]?.total ?? 0),

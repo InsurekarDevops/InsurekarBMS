@@ -8,16 +8,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  SearchableSelect,
-  type SearchableOption,
-} from "@/components/shared/SearchableSelect";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import {
   createTaskAction,
@@ -30,6 +22,7 @@ export interface TaskRow {
   id: string;
   title: string;
   description: string | null;
+  startDate: string | null;
   dueDate: string | null;
   priority: string;
   status: string;
@@ -51,14 +44,15 @@ export function TasksClient({
   clientOptions: SearchableOption[];
 }) {
   const router = useRouter();
-  const [filterMode, setFilterMode] = useState<
-    "open" | "assigned_to_me" | "completed" | "all"
-  >("open");
+  const [filterMode, setFilterMode] = useState<"open" | "assigned_to_me" | "completed" | "all">(
+    "open",
+  );
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [startDate, setStartDate] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [priority, setPriority] = useState<"low" | "medium" | "high">("medium");
   const [dealId, setDealId] = useState("");
@@ -76,11 +70,20 @@ export function TasksClient({
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim() || busy) return;
+    if (!startDate || !dueDate) {
+      toast.error("Start date and due date are required.");
+      return;
+    }
+    if (startDate > dueDate) {
+      toast.error("Due date must be on or after the start date.");
+      return;
+    }
     setBusy(true);
     const res = await createTaskAction({
       title: title.trim(),
       description: description.trim() || undefined,
-      dueDate: dueDate || undefined,
+      startDate,
+      dueDate,
       priority,
       dealId: dealId || undefined,
       clientId: clientId || undefined,
@@ -93,6 +96,7 @@ export function TasksClient({
     toast.success("Task created.");
     setTitle("");
     setDescription("");
+    setStartDate("");
     setDueDate("");
     setPriority("medium");
     setDealId("");
@@ -104,12 +108,9 @@ export function TasksClient({
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Tasks &amp; Reminders
-        </h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Tasks &amp; Reminders</h1>
         <p className="text-sm text-muted-foreground">
-          Every task you create is routed to Admin and Management for
-          visibility.
+          Every task you create is routed to Admin and Management for visibility.
         </p>
       </div>
 
@@ -125,9 +126,7 @@ export function TasksClient({
               ]}
               value={filterMode}
               onValueChange={(v) =>
-                setFilterMode(
-                  v as "open" | "assigned_to_me" | "completed" | "all",
-                )
+                setFilterMode(v as "open" | "assigned_to_me" | "completed" | "all")
               }
             />
           </div>
@@ -144,7 +143,7 @@ export function TasksClient({
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="text-left px-4 py-3">Task</th>
-                <th className="text-left px-4 py-3">Due</th>
+                <th className="text-left px-4 py-3">Timeline</th>
                 <th className="text-left px-4 py-3">Priority</th>
                 <th className="text-left px-4 py-3">Client</th>
                 <th className="text-left px-4 py-3">Created by</th>
@@ -158,21 +157,25 @@ export function TasksClient({
                   <td className="px-4 py-3">
                     <p className="font-medium text-foreground">{t.title}</p>
                     {t.description && (
-                      <p className="text-xs text-muted-foreground line-clamp-1">
-                        {t.description}
-                      </p>
+                      <p className="text-xs text-muted-foreground line-clamp-1">{t.description}</p>
                     )}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-muted-foreground">
-                    {t.dueDate ? fmtDate(t.dueDate) : "—"}
+                    {t.startDate || t.dueDate ? (
+                      <span className="tabular-nums">
+                        {t.startDate ? fmtDate(t.startDate) : "—"}
+                        <span className="mx-1.5 text-muted-foreground/60">→</span>
+                        {t.dueDate ? fmtDate(t.dueDate) : "—"}
+                      </span>
+                    ) : (
+                      "—"
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={t.priority} />
                   </td>
                   <td className="px-4 py-3">{t.clientName}</td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {t.createdByName}
-                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">{t.createdByName}</td>
                   <td className="px-4 py-3">
                     <StatusBadge status={t.status} />
                   </td>
@@ -219,10 +222,7 @@ export function TasksClient({
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td
-                    colSpan={7}
-                    className="px-4 py-10 text-center text-muted-foreground"
-                  >
+                  <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
                     No tasks found.
                   </td>
                 </tr>
@@ -259,12 +259,24 @@ export function TasksClient({
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <Label htmlFor="t-due">Due Date</Label>
+                <Label htmlFor="t-start">Start Date *</Label>
+                <Input
+                  id="t-start"
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="t-due">Due Date *</Label>
                 <Input
                   id="t-due"
                   type="date"
                   value={dueDate}
+                  min={startDate || undefined}
                   onChange={(e) => setDueDate(e.target.value)}
+                  required
                 />
               </div>
               <div className="space-y-1.5">
@@ -276,9 +288,7 @@ export function TasksClient({
                     { value: "high", label: "High" },
                   ]}
                   value={priority}
-                  onValueChange={(v) =>
-                    setPriority(v as "low" | "medium" | "high")
-                  }
+                  onValueChange={(v) => setPriority(v as "low" | "medium" | "high")}
                 />
               </div>
               <div className="space-y-1.5">
@@ -303,11 +313,7 @@ export function TasksClient({
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={busy}>

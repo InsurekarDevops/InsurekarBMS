@@ -54,6 +54,7 @@ import {
   Receipt,
   Search,
   Users,
+  X,
 } from "lucide-react";
 
 export type HrmsSection =
@@ -395,6 +396,7 @@ export function HrmsClient({
   const [lpType, setLpType] = React.useState<"loan" | "perk">("perk");
   const [lpTitle, setLpTitle] = React.useState("");
   const [lpAmount, setLpAmount] = React.useState("");
+  const [lpMonthlyDeduction, setLpMonthlyDeduction] = React.useState("");
   const [lpNotes, setLpNotes] = React.useState("");
 
   const now = new Date();
@@ -422,7 +424,9 @@ export function HrmsClient({
   const [prKpiRows, setPrKpiRows] = React.useState<
     { name: string; weight: string; managerScore: string; selfScore: string }[]
   >([{ name: "", weight: "50", managerScore: "80", selfScore: "80" }]);
-  const [prOkr, setPrOkr] = React.useState("");
+  const [prOkrRows, setPrOkrRows] = React.useState<
+    { objective: string; keyResult: string; target: string; actual: string }[]
+  >([{ objective: "", keyResult: "", target: "", actual: "" }]);
   const [prCycle, setPrCycle] = React.useState<"draft" | "self_review" | "manager_review">(
     "manager_review",
   );
@@ -2176,8 +2180,23 @@ export function HrmsClient({
                               <td className="py-3.5 px-4 font-medium">
                                 {rev.quarter} {rev.reviewYear}
                               </td>
-                              <td className="py-3.5 px-4 text-muted-foreground max-w-xs truncate">
-                                {kpiText}
+                              <td className="py-3.5 px-4 text-muted-foreground max-w-xs">
+                                <p className="truncate">{kpiText}</p>
+                                {(() => {
+                                  const okrList = Array.isArray(rev.okrs) ? rev.okrs : [];
+                                  const labels = okrList
+                                    .map((item) => {
+                                      const okr = item as { objective?: string; summary?: string };
+                                      return okr.objective || okr.summary || "";
+                                    })
+                                    .filter(Boolean);
+                                  if (labels.length === 0) return null;
+                                  return (
+                                    <p className="text-[11px] text-muted-foreground/80 truncate mt-0.5">
+                                      OKRs: {labels.join(", ")}
+                                    </p>
+                                  );
+                                })()}
                               </td>
                               <td className="py-3.5 px-4 text-right font-semibold tabular-nums">
                                 <span className="text-muted-foreground">{rev.selfScore}%</span>
@@ -2844,7 +2863,9 @@ export function HrmsClient({
                 />
               </div>
               <div className="space-y-1.5">
-                <Label>Amount (PKR)</Label>
+                <Label>
+                  {lpType === "loan" ? "Loan Amount (PKR)" : "Monthly Perk Amount (PKR)"}
+                </Label>
                 <Input
                   type="text"
                   inputMode="decimal"
@@ -2854,6 +2875,22 @@ export function HrmsClient({
                   className="h-10 tabular-nums"
                 />
               </div>
+              {lpType === "loan" && (
+                <div className="space-y-1.5">
+                  <Label>Monthly Deduction (PKR)</Label>
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    value={lpMonthlyDeduction}
+                    onChange={(e) => setLpMonthlyDeduction(e.target.value.replace(/[^0-9.]/g, ""))}
+                    placeholder="Amount recovered each payroll run"
+                    className="h-10 tabular-nums"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Deducted from net salary on each payroll run until the loan balance clears.
+                  </p>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label>Salary Notes (Optional)</Label>
                 <Input
@@ -2877,6 +2914,7 @@ export function HrmsClient({
                           entryType: lpType,
                           title: lpTitle,
                           amount: lpAmount || "0",
+                          monthlyDeduction: lpType === "loan" ? lpMonthlyDeduction || "0" : "0",
                           notes: lpNotes,
                         }),
                       "Loan/Perk attached to employee salary.",
@@ -3179,14 +3217,108 @@ export function HrmsClient({
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <Label>OKRs Summary</Label>
-                <Input
-                  value={prOkr}
-                  onChange={(e) => setPrOkr(e.target.value)}
-                  placeholder="Objectives and key results..."
-                  className="h-10"
-                />
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label>OKRs (Objectives &amp; Key Results)</Label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs gap-1"
+                    onClick={() =>
+                      setPrOkrRows((prev) => [
+                        ...prev,
+                        { objective: "", keyResult: "", target: "", actual: "" },
+                      ])
+                    }
+                  >
+                    <Plus className="h-3 w-3" />
+                    Key Result
+                  </Button>
+                </div>
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {prOkrRows.map((row, index) => (
+                    <div key={index} className="rounded-md border p-2 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={row.objective}
+                          onChange={(e) =>
+                            setPrOkrRows((prev) =>
+                              prev.map((item, i) =>
+                                i === index ? { ...item, objective: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder={`Objective ${index + 1}`}
+                          className="h-8 text-xs flex-1"
+                        />
+                        {prOkrRows.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                            onClick={() =>
+                              setPrOkrRows((prev) => prev.filter((_, i) => i !== index))
+                            }
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                      <Input
+                        value={row.keyResult}
+                        onChange={(e) =>
+                          setPrOkrRows((prev) =>
+                            prev.map((item, i) =>
+                              i === index ? { ...item, keyResult: e.target.value } : item,
+                            ),
+                          )
+                        }
+                        placeholder="Key result"
+                        className="h-8 text-xs"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <Label className="text-[10px] text-muted-foreground">Target</Label>
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            value={row.target}
+                            onChange={(e) =>
+                              setPrOkrRows((prev) =>
+                                prev.map((item, i) =>
+                                  i === index
+                                    ? { ...item, target: e.target.value.replace(/[^0-9.]/g, "") }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="h-8 text-xs tabular-nums"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[10px] text-muted-foreground">Actual</Label>
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            value={row.actual}
+                            onChange={(e) =>
+                              setPrOkrRows((prev) =>
+                                prev.map((item, i) =>
+                                  i === index
+                                    ? { ...item, actual: e.target.value.replace(/[^0-9.]/g, "") }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="h-8 text-xs tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
               <div className="space-y-1.5">
                 <Label>Reviewer Notes</Label>
@@ -3218,7 +3350,17 @@ export function HrmsClient({
                               managerScore: Number(row.managerScore || 0),
                               selfScore: Number(row.selfScore || 0),
                             })),
-                          okrSummary: prOkr,
+                          okrs: prOkrRows
+                            .filter(
+                              (row) =>
+                                row.objective.trim().length > 0 && row.keyResult.trim().length > 0,
+                            )
+                            .map((row) => ({
+                              objective: row.objective,
+                              keyResult: row.keyResult,
+                              target: Number(row.target || 0),
+                              actual: Number(row.actual || 0),
+                            })),
                           cycleStatus: prCycle,
                           reviewerNotes: prNotes,
                         }),

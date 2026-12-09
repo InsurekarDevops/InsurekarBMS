@@ -1,7 +1,8 @@
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { db } from "@/db";
 import {
   appSettings,
+  clients,
   dealInstallments,
   dealStages,
   deals,
@@ -9,10 +10,12 @@ import {
   profiles,
 } from "@/db/schema";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
+import { buildClientScopeWhere } from "@/db/queries/clients.queries";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import {
   DashboardClient,
   type DashboardDealRow,
+  type RenewalReminderRow,
 } from "@/components/dashboard/DashboardClient";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +24,7 @@ export default async function DashboardPage() {
   const scope = await getServerVisibilityScope();
   const whereClause = buildDealScopeWhere(scope);
 
-  const [dealRows, stages, insurers, settingRow, staffRows] = await Promise.all([
+  const [dealRows, stages, insurers, settingRow, staffRows, renewalClientRows] = await Promise.all([
     db
       .select({
         id: deals.id,
@@ -35,6 +38,7 @@ export default async function DashboardPage() {
         stageId: deals.stageId,
         insuranceCompanyId: deals.insuranceCompanyId,
         policyEndDate: deals.policyEndDate,
+        renewalDate: deals.renewalDate,
         paymentSchedule: deals.paymentSchedule,
         assignedDoId: deals.assignedDoId,
         teamLeadId: deals.teamLeadId,
@@ -69,6 +73,15 @@ export default async function DashboardPage() {
             .from(profiles)
             .where(inArray(profiles.teamId, scope.ledTeamIds))
         : Promise.resolve([]),
+    db
+      .select({
+        id: clients.id,
+        companyName: clients.companyName,
+        fullName: clients.fullName,
+        renewalDate: clients.renewalDate,
+      })
+      .from(clients)
+      .where(and(buildClientScopeWhere(scope), isNotNull(clients.renewalDate))),
   ]);
 
   const wonSet = new Set(stages.filter((s) => s.isWon).map((s) => s.id));
@@ -105,13 +118,14 @@ export default async function DashboardPage() {
       ? (insurerMap.get(d.insuranceCompanyId) ?? "Unassigned")
       : "Unassigned",
     policyEndDate: d.policyEndDate ?? null,
+    renewalDate: d.renewalDate ?? null,
     isWon: !!d.stageId && wonSet.has(d.stageId),
     isLost: !!d.stageId && lostSet.has(d.stageId),
     paymentSchedule: d.paymentSchedule,
     assignedDoId: d.assignedDoId,
     teamLeadId: d.teamLeadId,
     teamId: d.teamId,
-    createdAt: d.createdAt.toISOString(),
+    createdAt: d.createdAt ? d.createdAt.toISOString() : new Date().toISOString(),
   }));
 
   const serializedStages = stages.map((s) => ({
@@ -127,6 +141,38 @@ export default async function DashboardPage() {
     sublabel: p.email,
   }));
 
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const windowEnd = new Date(today);
+  windowEnd.setDate(windowEnd.getDate() + 45);
+
+  const inRenewalWindow = (value: string | null | undefined) => {
+    if (!value) return false;
+    const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+    return date >= today && date <= windowEnd;
+  };
+
+  const renewalReminders: RenewalReminderRow[] = [
+    ...renewalClientRows
+      .filter((c) => inRenewalWindow(c.renewalDate))
+      .map((c) => ({
+        id: `client-${c.id}`,
+        kind: "Client" as const,
+        label: c.companyName || c.fullName || "Client",
+        renewalDate: (c.renewalDate as string).slice(0, 10),
+        href: "/clients",
+      })),
+    ...serializedDeals
+      .filter((d) => !d.isLost && inRenewalWindow(d.renewalDate ?? d.policyEndDate))
+      .map((d) => ({
+        id: `deal-${d.id}`,
+        kind: "Deal" as const,
+        label: `${d.dealNumber} · ${d.insuranceCompanyName}`,
+        renewalDate: (d.renewalDate ?? d.policyEndDate)!.slice(0, 10),
+        href: `/deals/${d.id}`,
+      })),
+  ].sort((a, b) => a.renewalDate.localeCompare(b.renewalDate));
+
   return (
     <DashboardClient
       role={scope.role}
@@ -137,6 +183,7 @@ export default async function DashboardPage() {
       installments={instRows}
       staffOptions={staffOptions}
       defaultBasePercentage={settingRow?.value ?? "13"}
+      renewalReminders={renewalReminders}
     />
   );
 }

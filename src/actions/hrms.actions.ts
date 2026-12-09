@@ -59,6 +59,43 @@ function countWorkingDays(month: number, year: number) {
   return count;
 }
 
+type OkrInput = { objective: string; keyResult: string; target?: number; actual?: number };
+
+/**
+ * Groups flattened OKR rows by objective and stores each key result with a
+ * Decimal-computed progress percentage. Falls back to the legacy free-text
+ * summary so older rows keep rendering.
+ */
+function buildOkrPayload(rows: OkrInput[] | undefined, summary: string | undefined) {
+  const valid = (rows ?? []).filter(
+    (row) => row.objective.trim().length > 0 && row.keyResult.trim().length > 0,
+  );
+  if (valid.length === 0) {
+    return [{ summary: summary || "—" }];
+  }
+
+  const grouped = new Map<string, { objective: string; keyResults: unknown[] }>();
+  for (const row of valid) {
+    const objective = row.objective.trim();
+    const target = new Decimal(row.target ?? 0);
+    const actual = new Decimal(row.actual ?? 0);
+    const progress = target.gt(0)
+      ? Decimal.min(actual.div(target).mul(100), 100).toDecimalPlaces(2).toNumber()
+      : 0;
+
+    const bucket = grouped.get(objective) ?? { objective, keyResults: [] };
+    bucket.keyResults.push({
+      name: row.keyResult.trim(),
+      target: target.toNumber(),
+      actual: actual.toNumber(),
+      progress,
+    });
+    grouped.set(objective, bucket);
+  }
+
+  return Array.from(grouped.values());
+}
+
 export async function createReferralPartnerAction(input: {
   name: string;
   phone?: string;
@@ -340,12 +377,26 @@ export async function advanceExpenseStatusAction(input: {
 
     const expense = await db.query.employeeExpenses.findFirst({
       where: eq(employeeExpenses.id, parsed.expenseId),
-      columns: { profileId: true },
+      columns: { profileId: true, status: true },
     });
     if (!expense) {
       throw new Error("Not Found: Expense does not exist.");
     }
     await assertCanManageEmployee(expense.profileId);
+
+    // Approval order is fixed: line manager -> admin/ops -> accounts. A claim
+    // can be rejected at any stage but can never skip or regress.
+    const allowedNextStatuses: Record<string, string[]> = {
+      submitted: ["line_manager_approved", "rejected"],
+      line_manager_approved: ["admin_ops_approved", "rejected"],
+      admin_ops_approved: ["accounts_settled", "rejected"],
+    };
+    const allowedForCurrent = allowedNextStatuses[expense.status ?? "submitted"] ?? [];
+    if (!allowedForCurrent.includes(parsed.nextStatus)) {
+      throw new Error(
+        `Validation: An expense with status "${expense.status}" cannot move to "${parsed.nextStatus}".`,
+      );
+    }
 
     if (
       (parsed.nextStatus === "admin_ops_approved" || parsed.nextStatus === "accounts_settled") &&
@@ -522,6 +573,19 @@ export async function generatePayrollRunAction(input: {
       loanDeductionByProfile.set(loan.profileId, current.plus(due));
     }
 
+    // Active perks (fuel, phone, vehicle, etc.) are paid monthly on top of the
+    // base salary, so they flow into the payslip allowance column.
+    const perkRows = await db
+      .select({ profileId: employeeLoansPerks.profileId, amount: employeeLoansPerks.amount })
+      .from(employeeLoansPerks)
+      .where(and(eq(employeeLoansPerks.entryType, "perk"), eq(employeeLoansPerks.isActive, true)));
+
+    const allowanceByProfile = new Map<string, Decimal>();
+    for (const perk of perkRows) {
+      const current = allowanceByProfile.get(perk.profileId) ?? new Decimal(0);
+      allowanceByProfile.set(perk.profileId, current.plus(new Decimal(perk.amount || 0)));
+    }
+
     const workingDays = countWorkingDays(parsed.month, parsed.year);
     const values = activeStaff.map((employee) => {
       const base = new Decimal(employee.baseSalary || 0);
@@ -529,12 +593,13 @@ export async function generatePayrollRunAction(input: {
       const absentDays = absentDaysByProfile.get(employee.profileId) ?? new Decimal(0);
       const absentDeduction = perDayRate.mul(absentDays);
       const loanDeduction = loanDeductionByProfile.get(employee.profileId) ?? new Decimal(0);
-      const netPay = base.minus(absentDeduction).minus(loanDeduction);
+      const allowances = allowanceByProfile.get(employee.profileId) ?? new Decimal(0);
+      const netPay = base.plus(allowances).minus(absentDeduction).minus(loanDeduction);
 
       return {
         profileId: employee.profileId,
         baseSalary: base.toFixed(2),
-        allowances: "0.00",
+        allowances: allowances.toFixed(2),
         workingDays,
         absentDays: absentDays.toFixed(1),
         perDayRate: perDayRate.toFixed(2),
@@ -864,6 +929,10 @@ export async function addLoanOrPerkAction(input: {
       })
       .parse(input);
 
+    if (parsed.entryType === "loan" && Number(parsed.monthlyDeduction) <= 0) {
+      throw new Error("Validation: Monthly deduction must be greater than zero for a loan.");
+    }
+
     await db.insert(employeeLoansPerks).values({
       profileId: parsed.profileId,
       entryType: parsed.entryType,
@@ -973,6 +1042,7 @@ export async function savePerformanceReviewAction(input: {
   reviewYear: number;
   kpis?: { name: string; weight: number; managerScore: number; selfScore?: number }[];
   kpiSummary?: string;
+  okrs?: { objective: string; keyResult: string; target?: number; actual?: number }[];
   okrSummary?: string;
   overallScore?: string;
   selfScore?: string;
@@ -998,6 +1068,17 @@ export async function savePerformanceReviewAction(input: {
           .max(12)
           .optional(),
         kpiSummary: z.string().trim().max(500).optional(),
+        okrs: z
+          .array(
+            z.object({
+              objective: z.string().trim().min(1, "Validation: Objective is required").max(200),
+              keyResult: z.string().trim().min(1, "Validation: Key result is required").max(300),
+              target: z.number().min(0).max(1_000_000_000).default(0),
+              actual: z.number().min(0).max(1_000_000_000).default(0),
+            }),
+          )
+          .max(20)
+          .optional(),
         okrSummary: z.string().trim().max(500).optional(),
         overallScore: MoneySchema.optional(),
         selfScore: MoneySchema.optional(),
@@ -1060,7 +1141,7 @@ export async function savePerformanceReviewAction(input: {
       quarter: parsed.quarter,
       reviewYear: parsed.reviewYear,
       kpis: kpiPayload,
-      okrs: [{ summary: parsed.okrSummary || "—" }],
+      okrs: buildOkrPayload(parsed.okrs, parsed.okrSummary),
       overallScore: Decimal.max(managerScore, 0).toDecimalPlaces(2).toFixed(2),
       selfScore: Decimal.max(selfScore, 0).toDecimalPlaces(2).toFixed(2),
       cycleStatus: parsed.cycleStatus ?? "draft",

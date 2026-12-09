@@ -59,6 +59,7 @@ export const profiles = pgTable(
     iban: text("iban"),
     isLocked: boolean("is_locked").notNull().default(false),
     mustResetPassword: boolean("must_reset_password").notNull().default(false),
+    cnicReminderSentAt: timestamp("cnic_reminder_sent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
@@ -94,9 +95,7 @@ export const userTargets = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [
-    index("idx_user_targets_user_period").on(table.userId, table.periodMonth),
-  ],
+  (table) => [index("idx_user_targets_user_period").on(table.userId, table.periodMonth)],
 );
 
 export const employeeDocuments = pgTable("employee_documents", {

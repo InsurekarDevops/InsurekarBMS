@@ -25,6 +25,7 @@ export const clients = pgTable(
     pocDepartment: text("poc_department"),
     pocAddress: text("poc_address"),
     notes: text("notes"),
+    renewalDate: date("renewal_date"),
     doId: uuid("do_id").references(() => profiles.id, { onDelete: "set null" }),
     teamLeadId: uuid("team_lead_id").references(() => profiles.id, {
       onDelete: "set null",

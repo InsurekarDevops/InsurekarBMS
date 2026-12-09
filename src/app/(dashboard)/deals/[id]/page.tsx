@@ -27,11 +27,7 @@ import { DealDetailClient } from "@/components/deals/DealDetailClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function DealDetailPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function DealDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const scope = await getServerVisibilityScope();
 
@@ -51,16 +47,9 @@ export default async function DealDetailPage({
         : and(
             eq(deals.id, id),
             isNull(deals.deletedAt),
-            or(
-              eq(deals.teamLeadId, scope.profileId),
-              eq(deals.assignedDoId, scope.profileId),
-            ),
+            or(eq(deals.teamLeadId, scope.profileId), eq(deals.assignedDoId, scope.profileId)),
           )
-      : and(
-          eq(deals.id, id),
-          isNull(deals.deletedAt),
-          eq(deals.assignedDoId, scope.profileId),
-        );
+      : and(eq(deals.id, id), isNull(deals.deletedAt), eq(deals.assignedDoId, scope.profileId));
 
   const deal = await db.query.deals.findFirst({ where: scopeWhere });
   if (!deal) {
@@ -71,7 +60,12 @@ export default async function DealDetailPage({
 
   const [stages, companies, types, sources] = await Promise.all([
     db
-      .select({ id: dealStages.id, name: dealStages.name, isWon: dealStages.isWon, isLost: dealStages.isLost })
+      .select({
+        id: dealStages.id,
+        name: dealStages.name,
+        isWon: dealStages.isWon,
+        isLost: dealStages.isLost,
+      })
       .from(dealStages)
       .orderBy(asc(dealStages.sortOrder)),
     db
@@ -92,10 +86,7 @@ export default async function DealDetailPage({
   ]);
 
   const [teamRows, profileRows, instRows, clientRow] = await Promise.all([
-    db
-      .select({ id: teams.id, name: teams.name })
-      .from(teams)
-      .orderBy(asc(teams.name)),
+    db.select({ id: teams.id, name: teams.name }).from(teams).orderBy(asc(teams.name)),
     db
       .select({
         id: profiles.id,
@@ -140,12 +131,7 @@ export default async function DealDetailPage({
       : Promise.resolve(null),
   ]);
 
-  const [
-    historyRows,
-    taskRows,
-    ticketRows,
-    documentRows,
-  ] = await Promise.all([
+  const [historyRows, taskRows, ticketRows, documentRows] = await Promise.all([
     canSeeHistory
       ? db
           .select({
@@ -194,59 +180,51 @@ export default async function DealDetailPage({
         createdAt: dealDocuments.createdAt,
       })
       .from(dealDocuments)
-      .where(
-        and(eq(dealDocuments.dealId, deal.id), isNull(dealDocuments.deletedAt)),
-      )
+      .where(and(eq(dealDocuments.dealId, deal.id), isNull(dealDocuments.deletedAt)))
       .orderBy(desc(dealDocuments.createdAt)),
   ]);
-    const travelPostingRow = await db.query.travelPostings.findFirst({
-      where: eq(travelPostings.dealId, deal.id),
-    });
-    const travelRowItems = travelPostingRow
-      ? await db
-          .select()
-          .from(travelPostingRows)
-          .where(eq(travelPostingRows.postingId, travelPostingRow.id))
-          .orderBy(asc(travelPostingRows.createdAt))
-      : [];
-    const policyItems = await db
-      .select()
-      .from(dealPolicies)
-      .where(eq(dealPolicies.dealId, deal.id))
-      .orderBy(asc(dealPolicies.createdAt));
-    const invoiceItems = await db
-      .select()
-      .from(invoices)
-      .where(eq(invoices.dealId, deal.id))
-      .orderBy(desc(invoices.createdAt));
-    const remarkRows = await db
-      .select()
-      .from(dealStageRemarks)
-      .where(eq(dealStageRemarks.dealId, deal.id))
-      .orderBy(desc(dealStageRemarks.createdAt));
-    const transferRows = await db
-      .select()
-      .from(travelTransfers)
-      .where(
-        and(eq(travelTransfers.dealId, deal.id), isNull(travelTransfers.deletedAt)),
-      )
-      .orderBy(asc(travelTransfers.transferDate));
+  const travelPostingRow = await db.query.travelPostings.findFirst({
+    where: eq(travelPostings.dealId, deal.id),
+  });
+  const travelRowItems = travelPostingRow
+    ? await db
+        .select()
+        .from(travelPostingRows)
+        .where(eq(travelPostingRows.postingId, travelPostingRow.id))
+        .orderBy(asc(travelPostingRows.createdAt))
+    : [];
+  const policyItems = await db
+    .select()
+    .from(dealPolicies)
+    .where(eq(dealPolicies.dealId, deal.id))
+    .orderBy(asc(dealPolicies.createdAt));
+  const invoiceItems = await db
+    .select()
+    .from(invoices)
+    .where(eq(invoices.dealId, deal.id))
+    .orderBy(desc(invoices.createdAt));
+  const remarkRows = await db
+    .select()
+    .from(dealStageRemarks)
+    .where(eq(dealStageRemarks.dealId, deal.id))
+    .orderBy(desc(dealStageRemarks.createdAt));
+  const transferRows = await db
+    .select()
+    .from(travelTransfers)
+    .where(and(eq(travelTransfers.dealId, deal.id), isNull(travelTransfers.deletedAt)))
+    .orderBy(asc(travelTransfers.transferDate));
 
   const stageMap = new Map(stages.map((s) => [s.id, s.name]));
   const companyMap = new Map(companies.map((c) => [c.id, c.name]));
   const typeMap = new Map(types.map((t) => [t.id, t.name]));
   const sourceMap = new Map(sources.map((s) => [s.id, s.name]));
   const teamMap = new Map(teamRows.map((t) => [t.id, t.name]));
-  const profileMap = new Map(
-    profileRows.map((p) => [p.id, p.fullName || p.email]),
-  );
+  const profileMap = new Map(profileRows.map((p) => [p.id, p.fullName || p.email]));
 
   return (
     <DealDetailClient
       userRole={scope.role}
-      travelPostingApprovalRequired={travelRowItems.some(
-        (r) => r.commissionApproval,
-      )}
+      travelPostingApprovalRequired={travelRowItems.some((r) => r.commissionApproval)}
       travelRows={travelRowItems.map((r) => ({
         id: r.id,
         travelAgent: r.travelAgent ?? "",
@@ -299,25 +277,20 @@ export default async function DealDetailPage({
           ? (companyMap.get(deal.insuranceCompanyId) ?? "—")
           : "—",
         insuranceTypeId: deal.insuranceTypeId,
-        typeName: deal.insuranceTypeId
-          ? (typeMap.get(deal.insuranceTypeId) ?? "—")
-          : "—",
+        typeName: deal.insuranceTypeId ? (typeMap.get(deal.insuranceTypeId) ?? "—") : "—",
         sourceId: deal.sourceId,
         sourceName: deal.sourceId ? (sourceMap.get(deal.sourceId) ?? "—") : "—",
         stageId: deal.stageId,
         stageName: deal.stageId ? (stageMap.get(deal.stageId) ?? "—") : "—",
         assignedDoId: deal.assignedDoId,
-        doName: deal.assignedDoId
-          ? (profileMap.get(deal.assignedDoId) ?? "—")
-          : "—",
+        doName: deal.assignedDoId ? (profileMap.get(deal.assignedDoId) ?? "—") : "—",
         teamLeadId: deal.teamLeadId,
-        teamLeadName: deal.teamLeadId
-          ? (profileMap.get(deal.teamLeadId) ?? "—")
-          : "—",
+        teamLeadName: deal.teamLeadId ? (profileMap.get(deal.teamLeadId) ?? "—") : "—",
         teamId: deal.teamId,
         teamName: deal.teamId ? (teamMap.get(deal.teamId) ?? "—") : "—",
         policyStartDate: deal.policyStartDate,
         policyEndDate: deal.policyEndDate,
+        renewalDate: deal.renewalDate,
         paymentSchedule: deal.paymentSchedule,
         grossPremium: deal.grossPremium,
         netPremium: deal.netPremium,

@@ -20,6 +20,12 @@ const CreateClientSchema = z.object({
   city: z.string().trim().optional().nullable(),
   industry: z.string().trim().optional().nullable(),
   notes: z.string().trim().optional().nullable(),
+  renewalDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid renewal date")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
 });
 
 const UpdateClientDeltaSchema = z.object({
@@ -27,9 +33,7 @@ const UpdateClientDeltaSchema = z.object({
   changes: CreateClientSchema.partial(),
 });
 
-export async function createClientAction(
-  input: z.infer<typeof CreateClientSchema>,
-) {
+export async function createClientAction(input: z.infer<typeof CreateClientSchema>) {
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = CreateClientSchema.parse(input);
@@ -48,6 +52,7 @@ export async function createClientAction(
         city: parsed.city || null,
         industry: parsed.industry || null,
         notes: parsed.notes || null,
+        renewalDate: parsed.renewalDate || null,
         doId: session.role === "do" ? session.profileId : null,
         teamId: session.teamId,
         createdBy: session.profileId,
@@ -63,9 +68,7 @@ export async function createClientAction(
  * Edits submit only changed fields while preserving ownership, permissions,
  * and linked deal data (per AGENTS.md).
  */
-export async function updateClientDeltaAction(
-  input: z.infer<typeof UpdateClientDeltaSchema>,
-) {
+export async function updateClientDeltaAction(input: z.infer<typeof UpdateClientDeltaSchema>) {
   return safeActionHandler(async () => {
     const scope = await getServerVisibilityScope();
     const parsed = UpdateClientDeltaSchema.parse(input);
@@ -74,17 +77,19 @@ export async function updateClientDeltaAction(
       return { updated: false, id: parsed.id };
     }
 
-    const whereClause =
-      scope.all
-        ? eq(clients.id, parsed.id)
-        : scope.role === "team_lead" && scope.teamId
-          ? and(eq(clients.id, parsed.id), eq(clients.teamId, scope.teamId))
-          : and(eq(clients.id, parsed.id), eq(clients.doId, scope.profileId));
+    const whereClause = scope.all
+      ? eq(clients.id, parsed.id)
+      : scope.role === "team_lead" && scope.teamId
+        ? and(eq(clients.id, parsed.id), eq(clients.teamId, scope.teamId))
+        : and(eq(clients.id, parsed.id), eq(clients.doId, scope.profileId));
+
+    const patch: Record<string, unknown> = { ...parsed.changes };
+    if (patch.renewalDate === "") patch.renewalDate = null;
 
     const [updated] = await db
       .update(clients)
       .set({
-        ...parsed.changes,
+        ...(patch as Partial<typeof clients.$inferInsert>),
         updatedAt: new Date(),
       })
       .where(whereClause)

@@ -7,6 +7,7 @@ export const tasks = pgTable("tasks", {
   id: uuid("id").primaryKey().defaultRandom(),
   title: text("title").notNull(),
   description: text("description"),
+  startDate: date("start_date"),
   dueDate: date("due_date"),
   priority: text("priority").notNull().default("medium"),
   status: text("status").notNull().default("open"),
