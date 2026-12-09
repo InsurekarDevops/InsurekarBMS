@@ -125,7 +125,7 @@ export default async function DashboardPage() {
     assignedDoId: d.assignedDoId,
     teamLeadId: d.teamLeadId,
     teamId: d.teamId,
-    createdAt: d.createdAt.toISOString(),
+    createdAt: d.createdAt ? d.createdAt.toISOString() : new Date().toISOString(),
   }));
 
   const serializedStages = stages.map((s) => ({
