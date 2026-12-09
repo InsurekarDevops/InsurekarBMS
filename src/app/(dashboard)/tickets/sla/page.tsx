@@ -18,8 +18,10 @@ export default async function TicketsSlaPage() {
   return (
     <TicketsClient
       title="SLA Compliance"
+      showSla
       tickets={rows.map((r) => ({
         ...r,
+        slaDueAt: r.slaDueAt ? r.slaDueAt.toISOString() : null,
         createdAt: r.createdAt.toISOString(),
       }))}
     />

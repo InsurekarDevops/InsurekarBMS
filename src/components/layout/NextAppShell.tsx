@@ -98,7 +98,6 @@ const groups: NavGroup[] = [
         icon: Inbox,
         roles: ["admin"],
       },
-      { to: "/tasks", label: "Tasks", icon: CalendarClock },
     ],
   },
   {
@@ -260,9 +259,19 @@ const groups: NavGroup[] = [
     icon: LifeBuoy,
     items: [
       { to: "/tickets", label: "Dashboard", icon: LayoutDashboard },
-      { to: "/tickets/all", label: "Tickets", icon: Ticket },
+      {
+        to: "/tickets/all",
+        label: "All Tickets",
+        icon: Ticket,
+        roles: ["admin", "management"],
+      },
       { to: "/tickets/mine", label: "My Tickets", icon: Inbox },
-      { to: "/tickets/team", label: "Team Tickets", icon: UsersRound },
+      {
+        to: "/tickets/team",
+        label: "Team Tickets",
+        icon: UsersRound,
+        roles: ["admin", "management", "team_lead"],
+      },
       {
         to: "/tickets/sla",
         label: "SLA",
@@ -270,6 +279,7 @@ const groups: NavGroup[] = [
         roles: ["admin", "management", "team_lead"],
       },
       { to: "/tickets/reports", label: "Reports", icon: BarChart3 },
+      { to: "/tasks", label: "Tasks", icon: CalendarClock },
     ],
   },
   {

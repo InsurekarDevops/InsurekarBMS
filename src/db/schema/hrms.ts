@@ -6,7 +6,9 @@ import {
   numeric,
   pgTable,
   text,
+  time,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { profiles } from "./auth";
@@ -65,17 +67,24 @@ export const employeeExpenses = pgTable("employee_expenses", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
-export const employeeAttendance = pgTable("employee_attendance", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  profileId: uuid("profile_id")
-    .notNull()
-    .references(() => profiles.id, { onDelete: "cascade" }),
-  attendanceDate: date("attendance_date").notNull(),
-  status: text("status").notNull().default("present"),
-  notes: text("notes"),
-  markedBy: uuid("marked_by"),
-  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-});
+export const employeeAttendance = pgTable(
+  "employee_attendance",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    profileId: uuid("profile_id")
+      .notNull()
+      .references(() => profiles.id, { onDelete: "cascade" }),
+    attendanceDate: date("attendance_date").notNull(),
+    checkInTime: time("check_in_time"),
+    status: text("status").notNull().default("present"),
+    notes: text("notes"),
+    markedBy: uuid("marked_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("uq_employee_attendance_profile_date").on(table.profileId, table.attendanceDate),
+  ],
+);
 
 export const employeeLoansPerks = pgTable("employee_loans_perks", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -85,8 +94,12 @@ export const employeeLoansPerks = pgTable("employee_loans_perks", {
   entryType: text("entry_type").notNull(),
   title: text("title").notNull(),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
-  monthlyDeduction: numeric("monthly_deduction", { precision: 14, scale: 2 }).notNull().default("0"),
-  remainingBalance: numeric("remaining_balance", { precision: 14, scale: 2 }).notNull().default("0"),
+  monthlyDeduction: numeric("monthly_deduction", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
+  remainingBalance: numeric("remaining_balance", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
   isActive: boolean("is_active").notNull().default(true),
   notes: text("notes"),
   createdBy: uuid("created_by"),
@@ -100,6 +113,11 @@ export const assetRequests = pgTable("asset_requests", {
     .notNull()
     .references(() => profiles.id, { onDelete: "cascade" }),
   assetCategory: text("asset_category").notNull(),
+  assetCode: text("asset_code"),
+  serialNumber: text("serial_number"),
+  imeiNumber: text("imei_number"),
+  chassisNumber: text("chassis_number"),
+  registrationNumber: text("registration_number"),
   justification: text("justification").notNull(),
   urgency: text("urgency").notNull().default("medium"),
   status: text("status").notNull().default("pending"),

@@ -39,30 +39,62 @@ export default async function HrmsSectionPage({
   }
 
   const session = await requireSession();
+  const sectionKey = section as HrmsSection;
 
-  const [
-    allProfiles,
-    allEmpProfiles,
-    allDependents,
-    allDocuments,
-    allExpenses,
-    allAttendance,
-    allLoansPerks,
-    allAssetRequests,
-    allReviews,
-    allQueries,
-  ] = await Promise.all([
-    db.select().from(profiles),
-    db.select().from(employeeProfiles),
-    db.select().from(employeeDependents),
-    db.select().from(employeeDocuments),
-    db.select().from(employeeExpenses).orderBy(desc(employeeExpenses.createdAt)).limit(200),
-    db.select().from(employeeAttendance).orderBy(desc(employeeAttendance.attendanceDate)).limit(200),
-    db.select().from(employeeLoansPerks).orderBy(desc(employeeLoansPerks.createdAt)).limit(200),
-    db.select().from(assetRequests).orderBy(desc(assetRequests.createdAt)).limit(200),
-    db.select().from(performanceReviews).orderBy(desc(performanceReviews.createdAt)).limit(200),
-    db.select().from(queryLogs).orderBy(desc(queryLogs.createdAt)).limit(200),
-  ]);
+  // Load sequentially: Supavisor (transaction mode) rejects bursts of
+  // simultaneously opened connections with "write CONNECT_TIMEOUT", which used
+  // to take the whole page down. Sequential awaits reuse one pooled connection.
+  const allProfiles = await db.select().from(profiles);
+  const allEmpProfiles = await db.select().from(employeeProfiles);
+
+  const allDependents: (typeof employeeDependents.$inferSelect)[] =
+    sectionKey === "employees" ? await db.select().from(employeeDependents) : [];
+  const allDocuments: (typeof employeeDocuments.$inferSelect)[] =
+    sectionKey === "employees" ? await db.select().from(employeeDocuments) : [];
+  const allExpenses: (typeof employeeExpenses.$inferSelect)[] =
+    sectionKey === "expenses"
+      ? await db
+          .select()
+          .from(employeeExpenses)
+          .orderBy(desc(employeeExpenses.createdAt))
+          .limit(200)
+      : [];
+  const allAttendance: (typeof employeeAttendance.$inferSelect)[] =
+    sectionKey === "attendance"
+      ? await db
+          .select()
+          .from(employeeAttendance)
+          .orderBy(desc(employeeAttendance.attendanceDate))
+          .limit(5000)
+      : [];
+  const allLoansPerks: (typeof employeeLoansPerks.$inferSelect)[] =
+    sectionKey === "payroll"
+      ? await db
+          .select()
+          .from(employeeLoansPerks)
+          .orderBy(desc(employeeLoansPerks.createdAt))
+          .limit(200)
+      : [];
+  const allAssetRequests: (typeof assetRequests.$inferSelect)[] =
+    sectionKey === "asset-requests"
+      ? await db.select().from(assetRequests).orderBy(desc(assetRequests.createdAt)).limit(200)
+      : [];
+  const allReviews: (typeof performanceReviews.$inferSelect)[] =
+    sectionKey === "performance"
+      ? await db
+          .select()
+          .from(performanceReviews)
+          .orderBy(desc(performanceReviews.createdAt))
+          .limit(200)
+      : [];
+  const allQueries: (typeof queryLogs.$inferSelect)[] =
+    sectionKey === "queries"
+      ? await db.select().from(queryLogs).orderBy(desc(queryLogs.createdAt)).limit(200)
+      : [];
+
+  // Compensation is Admin/Management-only; do not ship salaries to the client
+  // payload for team leads or DOs.
+  const canSeeSalary = session.role === "admin" || session.role === "management";
 
   const nameMap = new Map(allProfiles.map((p) => [p.id, p.fullName]));
   const empMetaMap = new Map(allEmpProfiles.map((e) => [e.profileId, e]));
@@ -91,10 +123,8 @@ export default async function HrmsSectionPage({
       employeeCode: meta?.employeeCode ?? null,
       department: meta?.department ?? p.department ?? null,
       cnicNumber: meta?.cnicNumber ?? p.cnicNumber ?? null,
-      cnicExpiryDate:
-        meta?.cnicExpiryDate ??
-        (p.cnicExpiryDate ? String(p.cnicExpiryDate) : null),
-      baseSalary: meta?.baseSalary ?? "0",
+      cnicExpiryDate: meta?.cnicExpiryDate ?? (p.cnicExpiryDate ? String(p.cnicExpiryDate) : null),
+      baseSalary: canSeeSalary ? (meta?.baseSalary ?? "0") : "0",
       docCount: docCountMap.get(p.id) ?? 0,
     };
   });
@@ -138,8 +168,11 @@ export default async function HrmsSectionPage({
             profileId: a.profileId,
             employeeName: nameMap.get(a.profileId) ?? "Unknown",
             attendanceDate: a.attendanceDate,
+            checkInTime: a.checkInTime,
             status: a.status,
             notes: a.notes,
+            markedByName: a.markedBy ? (nameMap.get(a.markedBy) ?? null) : null,
+            createdAt: a.createdAt.toISOString(),
           }))}
         loansPerks={allLoansPerks
           .filter((l) => allowedIds.has(l.profileId))
@@ -161,6 +194,11 @@ export default async function HrmsSectionPage({
             profileId: r.profileId,
             employeeName: nameMap.get(r.profileId) ?? "Unknown",
             assetCategory: r.assetCategory,
+            assetCode: r.assetCode,
+            serialNumber: r.serialNumber,
+            imeiNumber: r.imeiNumber,
+            chassisNumber: r.chassisNumber,
+            registrationNumber: r.registrationNumber,
             justification: r.justification,
             urgency: r.urgency,
             status: r.status,

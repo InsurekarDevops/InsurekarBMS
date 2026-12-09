@@ -5,20 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BarChart3, LayoutGrid, MessageSquarePlus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
-import {
-  addDealStageRemarkAction,
-  updateDealStageAction,
-} from "@/actions/deals.actions";
+import { addDealStageRemarkAction, updateDealStageAction } from "@/actions/deals.actions";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,6 +20,8 @@ export interface PipelineStage {
   id: string;
   name: string;
   sortOrder: number;
+  isWon?: boolean;
+  isLost?: boolean;
 }
 
 export interface PipelineClientInfo {
@@ -91,9 +85,7 @@ export function PipelineClient({
     deal: PipelineDeal;
     stage: PipelineStage;
   } | null>(null);
-  const [wonDate, setWonDate] = useState<string>(
-    new Date().toISOString().slice(0, 10),
-  );
+  const [wonDate, setWonDate] = useState<string>(new Date().toISOString().slice(0, 10));
   const [wonPayMode, setWonPayMode] = useState<string>("Bank Transfer");
   const [wonRef, setWonRef] = useState<string>("");
   const [wonRemarks, setWonRemarks] = useState<string>("");
@@ -108,7 +100,13 @@ export function PipelineClient({
     setDragDeal(null);
     if (deal.stageId === targetStage.id) return;
 
-    if (/^(won|policy issued)$/i.test(targetStage.name.trim())) {
+    // Trust the stage flags from master data; only fall back to the legacy
+    // name match when a caller does not pass them.
+    const looksWon =
+      targetStage.isWon ?? /^(won|policy issued|closed won)$/i.test(targetStage.name.trim());
+    const looksLost = targetStage.isLost ?? /lost|declined/i.test(targetStage.name);
+
+    if (looksWon) {
       setWonDate(new Date().toISOString().slice(0, 10));
       setWonPayMode("Bank Transfer");
       setWonRef("");
@@ -117,7 +115,7 @@ export function PipelineClient({
       return;
     }
 
-    if (/lost/i.test(targetStage.name)) {
+    if (looksLost) {
       setLostReasonText("");
       setLostPrompt({ deal, stage: targetStage });
       return;
@@ -144,10 +142,7 @@ export function PipelineClient({
   const [remarkText, setRemarkText] = useState("");
   const [isPending, startTransition] = useTransition();
 
-  const clientMap = useMemo(
-    () => new Map(clients.map((c) => [c.id, c])),
-    [clients],
-  );
+  const clientMap = useMemo(() => new Map(clients.map((c) => [c.id, c])), [clients]);
 
   const remarksByDeal = useMemo(() => {
     const map = new Map<string, PipelineRemark[]>();
@@ -195,11 +190,7 @@ export function PipelineClient({
         return false;
       }
       if (selectedCity !== "all") {
-        const c = (
-          d.city ||
-          (d.clientId ? clientMap.get(d.clientId)?.city : null) ||
-          ""
-        ).trim();
+        const c = (d.city || (d.clientId ? clientMap.get(d.clientId)?.city : null) || "").trim();
         if (c.toLowerCase() !== selectedCity.toLowerCase()) return false;
       }
       if (selectedStageId !== "all" && d.stageId !== selectedStageId) {
@@ -211,13 +202,9 @@ export function PipelineClient({
 
   const visibleStages = useMemo(() => {
     const base =
-      selectedStageId === "all"
-        ? stages
-        : stages.filter((s) => s.id === selectedStageId);
+      selectedStageId === "all" ? stages : stages.filter((s) => s.id === selectedStageId);
     if (showEmptyStages || selectedStageId !== "all") return base;
-    const nonEmpty = base.filter((s) =>
-      filteredDeals.some((d) => d.stageId === s.id),
-    );
+    const nonEmpty = base.filter((s) => filteredDeals.some((d) => d.stageId === s.id));
     return nonEmpty.length > 0 ? nonEmpty : base;
   }, [stages, selectedStageId, showEmptyStages, filteredDeals]);
 
@@ -239,12 +226,9 @@ export function PipelineClient({
     });
   };
 
-  const activeDealRemarks = activeDeal
-    ? (remarksByDeal.get(activeDeal.id) ?? [])
-    : [];
+  const activeDealRemarks = activeDeal ? (remarksByDeal.get(activeDeal.id) ?? []) : [];
 
-  const getAmt = (d: PipelineDeal) =>
-    canSeeFinancials ? d.grossPremium : d.taggedPremium;
+  const getAmt = (d: PipelineDeal) => (canSeeFinancials ? d.grossPremium : d.taggedPremium);
 
   const renderDealCard = (d: PipelineDeal) => {
     const client = d.clientId ? clientMap.get(d.clientId) : undefined;
@@ -265,9 +249,7 @@ export function PipelineClient({
         <Link href={`/deals/${d.id}`} className="block space-y-1.5">
           {/* Line 1: Deal # + Fresh/Renewal pill */}
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] text-muted-foreground">
-              {d.dealNumber}
-            </span>
+            <span className="font-mono text-[11px] text-muted-foreground">{d.dealNumber}</span>
             <Badge
               variant="secondary"
               className={`text-[10px] px-1.5 py-0 ${
@@ -570,9 +552,7 @@ export function PipelineClient({
                           </div>
                         </td>
                         <td className="py-2.5 px-3 text-right tabular-nums">
-                          <div className="font-semibold text-primary">
-                            {fmtPKR(totAmt)}
-                          </div>
+                          <div className="font-semibold text-primary">{fmtPKR(totAmt)}</div>
                           <div className="text-[11px] text-muted-foreground">
                             {stDeals.length} deals
                           </div>
@@ -614,10 +594,7 @@ export function PipelineClient({
         </Card>
       )}
 
-      <Dialog
-        open={Boolean(activeDeal)}
-        onOpenChange={(open) => !open && setActiveDeal(null)}
-      >
+      <Dialog open={Boolean(activeDeal)} onOpenChange={(open) => !open && setActiveDeal(null)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Stage Remarks — {activeDeal?.dealNumber}</DialogTitle>
@@ -632,9 +609,7 @@ export function PipelineClient({
                 activeDealRemarks.map((r) => (
                   <div key={r.id} className="rounded-md border p-2.5 text-xs space-y-1">
                     <div className="flex items-center justify-between text-muted-foreground">
-                      <span className="font-medium text-foreground">
-                        {r.stageName || "Stage"}
-                      </span>
+                      <span className="font-medium text-foreground">{r.stageName || "Stage"}</span>
                       <span>
                         {r.createdByName || "User"} · {fmtDate(r.createdAt)}
                       </span>
@@ -667,10 +642,7 @@ export function PipelineClient({
       </Dialog>
 
       {/* Won Stage Transition Popup */}
-      <Dialog
-        open={Boolean(wonPrompt)}
-        onOpenChange={(o) => !o && setWonPrompt(null)}
-      >
+      <Dialog open={Boolean(wonPrompt)} onOpenChange={(o) => !o && setWonPrompt(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -680,11 +652,7 @@ export function PipelineClient({
           <div className="space-y-3 py-2">
             <div className="space-y-1.5">
               <Label>Won / Payment Receive Date</Label>
-              <Input
-                type="date"
-                value={wonDate}
-                onChange={(e) => setWonDate(e.target.value)}
-              />
+              <Input type="date" value={wonDate} onChange={(e) => setWonDate(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label>Payment Mode</Label>
@@ -752,10 +720,7 @@ export function PipelineClient({
       </Dialog>
 
       {/* Lost with Reason Popup */}
-      <Dialog
-        open={Boolean(lostPrompt)}
-        onOpenChange={(o) => !o && setLostPrompt(null)}
-      >
+      <Dialog open={Boolean(lostPrompt)} onOpenChange={(o) => !o && setLostPrompt(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -796,9 +761,7 @@ export function PipelineClient({
                         stageId: lostPrompt.stage.id,
                         remark: `Lost Reason: ${reason}`,
                       });
-                      toast.success(
-                        `${lostPrompt.deal.dealNumber} marked as Lost.`,
-                      );
+                      toast.success(`${lostPrompt.deal.dealNumber} marked as Lost.`);
                       setLostPrompt(null);
                       router.refresh();
                     }

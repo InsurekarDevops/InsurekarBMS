@@ -82,10 +82,16 @@ export function EmployeeProfileClient({
   profile,
   documents,
   dependents,
+  canManage = false,
+  backHref = "/users",
+  backLabel = "Back to Users",
 }: {
   profile: EmployeeProfileData;
   documents: EmployeeDocItem[];
   dependents: EmployeeDependentItem[];
+  canManage?: boolean;
+  backHref?: string;
+  backLabel?: string;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -128,9 +134,7 @@ export function EmployeeProfileClient({
     if (!form.cnicExpiryDate) return null;
     const expiry = new Date(form.cnicExpiryDate);
     if (Number.isNaN(expiry.getTime())) return null;
-    const daysLeft = Math.ceil(
-      (expiry.getTime() - Date.now()) / (1000 * 60 * 60 * 24),
-    );
+    const daysLeft = Math.ceil((expiry.getTime() - Date.now()) / (1000 * 60 * 60 * 24));
     if (daysLeft < 0) {
       return {
         expired: true,
@@ -285,10 +289,10 @@ export function EmployeeProfileClient({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="space-y-1">
           <Link
-            href="/users"
+            href={backHref}
             className="inline-flex items-center text-xs text-muted-foreground hover:text-foreground"
           >
-            <ArrowLeft className="h-3.5 w-3.5 mr-1" /> Back to Users
+            <ArrowLeft className="h-3.5 w-3.5 mr-1" /> {backLabel}
           </Link>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-semibold tracking-tight">
@@ -348,9 +352,7 @@ export function EmployeeProfileClient({
                       relationship: d.relationship,
                       cnicNumber: d.cnicNumber || "—",
                       dateOfBirth: d.dateOfBirth ? fmtDate(d.dateOfBirth) : "—",
-                      nominee: d.isNominee
-                        ? `Yes (${d.nomineeSharePercentage}%)`
-                        : "No",
+                      nominee: d.isNominee ? `Yes (${d.nomineeSharePercentage}%)` : "No",
                     }))
                   : undefined,
             })
@@ -377,18 +379,19 @@ export function EmployeeProfileClient({
       {/* General Info & Company Info */}
       <Card>
         <CardHeader className="flex flex-row items-center justify-between pb-3">
-          <CardTitle className="text-base">
-            General Information &amp; Company Details
-          </CardTitle>
-          <Button size="sm" disabled={isPending} onClick={handleSaveProfile}>
-            <Save className="h-3.5 w-3.5 mr-1.5" />
-            Save Profile
-          </Button>
+          <CardTitle className="text-base">General Information &amp; Company Details</CardTitle>
+          {canManage && (
+            <Button size="sm" disabled={isPending} onClick={handleSaveProfile}>
+              <Save className="h-3.5 w-3.5 mr-1.5" />
+              Save Profile
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           <div className="space-y-1">
             <Label className="text-xs">Full Name *</Label>
             <Input
+              disabled={!canManage}
               value={form.fullName}
               onChange={(e) => setForm({ ...form, fullName: e.target.value })}
             />
@@ -396,6 +399,7 @@ export function EmployeeProfileClient({
           <div className="space-y-1">
             <Label className="text-xs">Phone</Label>
             <Input
+              disabled={!canManage}
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}
             />
@@ -403,6 +407,7 @@ export function EmployeeProfileClient({
           <div className="space-y-1">
             <Label className="text-xs">CNIC Number</Label>
             <Input
+              disabled={!canManage}
               placeholder="XXXXX-XXXXXXX-X"
               value={form.cnicNumber}
               onChange={(e) => setForm({ ...form, cnicNumber: e.target.value })}
@@ -411,35 +416,33 @@ export function EmployeeProfileClient({
           <div className="space-y-1">
             <Label className="text-xs">CNIC Expiry Date (1-month alert)</Label>
             <Input
+              disabled={!canManage}
               type="date"
               value={form.cnicExpiryDate}
-              onChange={(e) =>
-                setForm({ ...form, cnicExpiryDate: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, cnicExpiryDate: e.target.value })}
             />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Date of Birth</Label>
             <Input
+              disabled={!canManage}
               type="date"
               value={form.dateOfBirth}
-              onChange={(e) =>
-                setForm({ ...form, dateOfBirth: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })}
             />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Emergency Contact</Label>
             <Input
+              disabled={!canManage}
               value={form.emergencyContact}
-              onChange={(e) =>
-                setForm({ ...form, emergencyContact: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, emergencyContact: e.target.value })}
             />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Department</Label>
             <Input
+              disabled={!canManage}
               value={form.department}
               onChange={(e) => setForm({ ...form, department: e.target.value })}
             />
@@ -447,25 +450,24 @@ export function EmployeeProfileClient({
           <div className="space-y-1">
             <Label className="text-xs">Designation</Label>
             <Input
+              disabled={!canManage}
               value={form.designation}
-              onChange={(e) =>
-                setForm({ ...form, designation: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, designation: e.target.value })}
             />
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Joining Date</Label>
             <Input
+              disabled={!canManage}
               type="date"
               value={form.joiningDate}
-              onChange={(e) =>
-                setForm({ ...form, joiningDate: e.target.value })
-              }
+              onChange={(e) => setForm({ ...form, joiningDate: e.target.value })}
             />
           </div>
           <div className="space-y-1 sm:col-span-2 lg:col-span-3">
             <Label className="text-xs">Residential Address</Label>
             <Input
+              disabled={!canManage}
               value={form.address}
               onChange={(e) => setForm({ ...form, address: e.target.value })}
             />
@@ -517,9 +519,7 @@ export function EmployeeProfileClient({
                       <>
                         <div className="flex items-center gap-2 min-w-0">
                           <FileText className="h-4 w-4 text-primary shrink-0" />
-                          <span className="truncate font-medium">
-                            {slotDoc.fileName}
-                          </span>
+                          <span className="truncate font-medium">{slotDoc.fileName}</span>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           <Button asChild size="sm" variant="outline" className="h-7 text-xs">
@@ -531,30 +531,34 @@ export function EmployeeProfileClient({
                               View
                             </a>
                           </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-7 w-7 text-destructive"
-                            disabled={isPending}
-                            onClick={() =>
-                              startTransition(async () => {
-                                await deleteEmployeeDocumentAction({
-                                  docId: slotDoc.id,
-                                  profileId: profile.id,
-                                });
-                                toast.success(`${slot} removed.`);
-                                router.refresh();
-                              })
-                            }
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </Button>
+                          {canManage && (
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-7 w-7 text-destructive"
+                              disabled={isPending}
+                              onClick={() =>
+                                startTransition(async () => {
+                                  const res = await deleteEmployeeDocumentAction({
+                                    docId: slotDoc.id,
+                                    profileId: profile.id,
+                                  });
+                                  if (res.error) {
+                                    toast.error(res.error);
+                                    return;
+                                  }
+                                  toast.success(`${slot} removed.`);
+                                  router.refresh();
+                                })
+                              }
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
+                          )}
                         </div>
                       </>
                     ) : (
-                      <span className="text-muted-foreground">
-                        No file uploaded for {slot}
-                      </span>
+                      <span className="text-muted-foreground">No file uploaded for {slot}</span>
                     )}
                   </div>
 
@@ -574,28 +578,30 @@ export function EmployeeProfileClient({
                     </div>
                   )}
 
-                  <Button
-                    asChild
-                    size="sm"
-                    variant={slotDoc ? "outline" : "default"}
-                    disabled={Boolean(uploadingSlot)}
-                    className="w-full"
-                  >
-                    <label className="cursor-pointer">
-                      <Upload className="h-3.5 w-3.5 mr-1.5" />
-                      {isUploadingThis
-                        ? `Uploading ${uploadPercent}%`
-                        : slotDoc
-                          ? `Replace ${slot}`
-                          : `Upload ${slot}`}
-                      <input
-                        type="file"
-                        className="hidden"
-                        accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
-                        onChange={(e) => handleSlotUpload(slot, e)}
-                      />
-                    </label>
-                  </Button>
+                  {canManage && (
+                    <Button
+                      asChild
+                      size="sm"
+                      variant={slotDoc ? "outline" : "default"}
+                      disabled={Boolean(uploadingSlot)}
+                      className="w-full"
+                    >
+                      <label className="cursor-pointer">
+                        <Upload className="h-3.5 w-3.5 mr-1.5" />
+                        {isUploadingThis
+                          ? `Uploading ${uploadPercent}%`
+                          : slotDoc
+                            ? `Replace ${slot}`
+                            : `Upload ${slot}`}
+                        <input
+                          type="file"
+                          className="hidden"
+                          accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx"
+                          onChange={(e) => handleSlotUpload(slot, e)}
+                        />
+                      </label>
+                    </Button>
+                  )}
                 </div>
               );
             })}
@@ -609,49 +615,60 @@ export function EmployeeProfileClient({
           <CardTitle className="text-base">Dependents &amp; Nominees</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
-            <Input
-              placeholder="Full Name *"
-              value={depName}
-              onChange={(e) => setDepName(e.target.value)}
-            />
-            <Input
-              placeholder="Relationship *"
-              value={depRel}
-              onChange={(e) => setDepRel(e.target.value)}
-            />
-            <Input
-              placeholder="CNIC"
-              value={depCnic}
-              onChange={(e) => setDepCnic(e.target.value)}
-            />
-            <Input
-              type="date"
-              value={depDob}
-              onChange={(e) => setDepDob(e.target.value)}
-            />
-            <div className="flex items-center gap-2 h-9 px-2 border rounded-md">
-              <Checkbox
-                id="depNominee"
-                checked={depNominee}
-                onCheckedChange={(v) => setDepNominee(Boolean(v))}
+          {canManage && (
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2 items-end">
+              <Input
+                disabled={!canManage}
+                placeholder="Full Name *"
+                value={depName}
+                onChange={(e) => setDepName(e.target.value)}
               />
-              <Label htmlFor="depNominee" className="text-xs cursor-pointer">
-                Nominee
-              </Label>
-              {depNominee && (
-                <Input
-                  className="h-7 w-16 text-xs"
-                  placeholder="%"
-                  value={depShare}
-                  onChange={(e) => setDepShare(e.target.value)}
+              <Input
+                disabled={!canManage}
+                placeholder="Relationship *"
+                value={depRel}
+                onChange={(e) => setDepRel(e.target.value)}
+              />
+              <Input
+                disabled={!canManage}
+                placeholder="CNIC"
+                value={depCnic}
+                onChange={(e) => setDepCnic(e.target.value)}
+              />
+              <Input
+                disabled={!canManage}
+                type="date"
+                value={depDob}
+                onChange={(e) => setDepDob(e.target.value)}
+              />
+              <div className="flex items-center gap-2 h-9 px-2 border rounded-md">
+                <Checkbox
+                  id="depNominee"
+                  checked={depNominee}
+                  onCheckedChange={(v) => setDepNominee(Boolean(v))}
                 />
-              )}
+                <Label htmlFor="depNominee" className="text-xs cursor-pointer">
+                  Nominee
+                </Label>
+                {depNominee && (
+                  <Input
+                    disabled={!canManage}
+                    className="h-7 w-16 text-xs"
+                    placeholder="%"
+                    value={depShare}
+                    onChange={(e) => setDepShare(e.target.value)}
+                  />
+                )}
+              </div>
+              <Button size="sm" disabled={isPending} onClick={handleAddDependent}>
+                <Plus className="h-3.5 w-3.5 mr-1" /> Add
+              </Button>
             </div>
-            <Button size="sm" disabled={isPending} onClick={handleAddDependent}>
-              <Plus className="h-3.5 w-3.5 mr-1" /> Add
-            </Button>
-          </div>
+          )}
+
+          {!canManage && dependents.length === 0 && (
+            <p className="text-sm text-muted-foreground">No dependents on record.</p>
+          )}
 
           {dependents.length > 0 && (
             <div className="border rounded-md overflow-x-auto">
@@ -675,31 +692,36 @@ export function EmployeeProfileClient({
                       <td className="p-2.5">{d.dateOfBirth ? fmtDate(d.dateOfBirth) : "—"}</td>
                       <td className="p-2.5">
                         {d.isNominee ? (
-                          <Badge variant="default">
-                            Nominee ({d.nomineeSharePercentage}%)
-                          </Badge>
+                          <Badge variant="default">Nominee ({d.nomineeSharePercentage}%)</Badge>
                         ) : (
                           "—"
                         )}
                       </td>
                       <td className="p-2.5 text-right">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-6 w-6 text-destructive"
-                          disabled={isPending}
-                          onClick={() =>
-                            startTransition(async () => {
-                              await deleteEmployeeDependentAction({
-                                dependentId: d.id,
-                                profileId: profile.id,
-                              });
-                              router.refresh();
-                            })
-                          }
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </Button>
+                        {canManage && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-6 w-6 text-destructive"
+                            disabled={isPending}
+                            onClick={() =>
+                              startTransition(async () => {
+                                const res = await deleteEmployeeDependentAction({
+                                  dependentId: d.id,
+                                  profileId: profile.id,
+                                });
+                                if (res.error) {
+                                  toast.error(res.error);
+                                  return;
+                                }
+                                toast.success("Dependent removed.");
+                                router.refresh();
+                              })
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}

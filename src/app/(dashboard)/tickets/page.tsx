@@ -21,6 +21,7 @@ export default async function TicketsPage() {
     open: myTickets.filter((t) => t.status === "open" || t.status === "new")
       .length,
     inProgress: myTickets.filter((t) => t.status === "in_progress").length,
+    waiting: myTickets.filter((t) => t.status === "waiting").length,
     resolved: myTickets.filter((t) => t.status === "resolved").length,
     closed: myTickets.filter((t) => t.status === "closed").length,
   };

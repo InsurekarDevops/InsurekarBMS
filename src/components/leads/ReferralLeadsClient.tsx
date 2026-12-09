@@ -25,10 +25,7 @@ import {
   convertReferralLeadToClientAction,
   uploadReferralLeadsBatchAction,
 } from "@/actions/leads.actions";
-import {
-  allotReferralCommissionAction,
-  createReferralPartnerAction,
-} from "@/actions/hrms.actions";
+import { allotReferralCommissionAction, createReferralPartnerAction } from "@/actions/hrms.actions";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -39,6 +36,7 @@ import type { UserRole } from "@/lib/rbac";
 export interface ReferralLeadItem {
   id: string;
   referralPartnerName: string;
+  referralCommissionAmount: string;
   clientName: string;
   phone: string;
   email: string | null;
@@ -187,10 +185,9 @@ export function ReferralLeadsClient({
     const buffer = await file.arrayBuffer();
     const workbook = XLSX.read(buffer, { type: "array" });
     const firstSheet = workbook.SheetNames[0];
-    const parsed = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-      workbook.Sheets[firstSheet],
-      { defval: "" },
-    );
+    const parsed = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[firstSheet], {
+      defval: "",
+    });
     setUploadRows(parsed);
   };
 
@@ -224,9 +221,7 @@ export function ReferralLeadsClient({
       toast.error(res.error);
       return;
     }
-    toast.success(
-      `Batch ${res.data?.batchNumber}: imported ${res.data?.insertedCount} leads.`,
-    );
+    toast.success(`Batch ${res.data?.batchNumber}: imported ${res.data?.insertedCount} leads.`);
     setUploadRows([]);
     setUploadFileName("");
     setBulkModalOpen(false);
@@ -450,6 +445,7 @@ export function ReferralLeadsClient({
                     direction={sortDir}
                     onSort={() => toggleSort("estimatedPremium")}
                   />
+                  {isAdminOrMgmt && <TableHead className="text-right">Commission</TableHead>}
                   <TableHead>Status</TableHead>
                   <TableHead>Team Lead</TableHead>
                   <TableHead>Assigned DO</TableHead>
@@ -484,6 +480,13 @@ export function ReferralLeadsClient({
                       <TableCell className="text-right tabular-nums">
                         {l.estimatedPremium ? fmtPKR(Number(l.estimatedPremium)) : "—"}
                       </TableCell>
+                      {isAdminOrMgmt && (
+                        <TableCell className="text-right tabular-nums text-amber-700">
+                          {Number(l.referralCommissionAmount || 0) > 0
+                            ? fmtPKR(Number(l.referralCommissionAmount))
+                            : "—"}
+                        </TableCell>
+                      )}
                       <TableCell>
                         <StatusBadge status={l.status} />
                       </TableCell>
@@ -521,16 +524,18 @@ export function ReferralLeadsClient({
                                     className="h-8 w-8"
                                     onClick={() => {
                                       setCommLead(l);
-                                      setCommAmount("");
+                                      setCommAmount(
+                                        Number(l.referralCommissionAmount || 0) > 0
+                                          ? l.referralCommissionAmount
+                                          : "",
+                                      );
                                     }}
                                     aria-label={`Allot commission to ${l.referralPartnerName}`}
                                   >
                                     <Coins className="w-4 h-4 text-amber-600" />
                                   </Button>
                                 </TooltipTrigger>
-                                <TooltipContent>
-                                  Allot Partner Commission
-                                </TooltipContent>
+                                <TooltipContent>Allot Partner Commission</TooltipContent>
                               </Tooltip>
                             )}
                           </div>
@@ -541,7 +546,10 @@ export function ReferralLeadsClient({
                 })}
                 {filtered.length === 0 && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
+                    <TableCell
+                      colSpan={isAdminOrMgmt ? 11 : isTeamLead ? 10 : 9}
+                      className="text-center py-12 text-muted-foreground"
+                    >
                       No referral leads found.
                     </TableCell>
                   </TableRow>
@@ -560,16 +568,28 @@ export function ReferralLeadsClient({
           <div className="space-y-3 py-2">
             <div className="space-y-1">
               <Label>Partner Name *</Label>
-              <Input value={partnerName} onChange={(e) => setPartnerName(e.target.value)} placeholder="e.g. Ahmed Enterprises" />
+              <Input
+                value={partnerName}
+                onChange={(e) => setPartnerName(e.target.value)}
+                placeholder="e.g. Ahmed Enterprises"
+              />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label>Phone</Label>
-                <Input value={partnerPhone} onChange={(e) => setPartnerPhone(e.target.value)} placeholder="03xx-xxxxxxx" />
+                <Input
+                  value={partnerPhone}
+                  onChange={(e) => setPartnerPhone(e.target.value)}
+                  placeholder="03xx-xxxxxxx"
+                />
               </div>
               <div className="space-y-1">
                 <Label>Email</Label>
-                <Input value={partnerEmail} onChange={(e) => setPartnerEmail(e.target.value)} placeholder="partner@email.com" />
+                <Input
+                  value={partnerEmail}
+                  onChange={(e) => setPartnerEmail(e.target.value)}
+                  placeholder="partner@email.com"
+                />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -586,12 +606,20 @@ export function ReferralLeadsClient({
               </div>
               <div className="space-y-1">
                 <Label>Default Commission</Label>
-                <Input value={partnerCommVal} onChange={(e) => setPartnerCommVal(e.target.value)} placeholder="0" />
+                <Input
+                  value={partnerCommVal}
+                  onChange={(e) => setPartnerCommVal(e.target.value)}
+                  placeholder="0"
+                />
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button variant="outline" onClick={() => setPartnerModalOpen(false)}>Cancel</Button>
-              <Button disabled={busy} onClick={handleCreatePartner}>Create Partner</Button>
+              <Button variant="outline" onClick={() => setPartnerModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button disabled={busy} onClick={handleCreatePartner}>
+                Create Partner
+              </Button>
             </div>
           </div>
         </DialogContent>
@@ -611,23 +639,14 @@ export function ReferralLeadsClient({
                   Download the standard referral columns sheet.
                 </div>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleDownloadTemplate}
-              >
+              <Button type="button" size="sm" variant="outline" onClick={handleDownloadTemplate}>
                 <Download className="h-3.5 w-3.5 mr-1.5" />
                 Template
               </Button>
             </div>
             <div className="space-y-1.5">
               <Label>Select Excel / CSV File</Label>
-              <Input
-                type="file"
-                accept=".xlsx,.xls,.csv"
-                onChange={handleBulkFileChange}
-              />
+              <Input type="file" accept=".xlsx,.xls,.csv" onChange={handleBulkFileChange} />
               {uploadRows.length > 0 && (
                 <p className="text-xs text-emerald-600 font-medium">
                   {uploadRows.length} rows ready to import from {uploadFileName}
@@ -638,10 +657,7 @@ export function ReferralLeadsClient({
               <Button variant="outline" onClick={() => setBulkModalOpen(false)}>
                 Cancel
               </Button>
-              <Button
-                disabled={busy || uploadRows.length === 0}
-                onClick={handleBulkUploadSubmit}
-              >
+              <Button disabled={busy || uploadRows.length === 0} onClick={handleBulkUploadSubmit}>
                 {busy ? "Importing..." : `Import ${uploadRows.length || ""} Leads`}
               </Button>
             </div>
@@ -650,10 +666,7 @@ export function ReferralLeadsClient({
       </Dialog>
 
       {/* Allot Referral Partner Commission Modal */}
-      <Dialog
-        open={Boolean(commLead)}
-        onOpenChange={(o) => !o && setCommLead(null)}
-      >
+      <Dialog open={Boolean(commLead)} onOpenChange={(o) => !o && setCommLead(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Allot Referral Partner Commission</DialogTitle>
@@ -675,9 +688,7 @@ export function ReferralLeadsClient({
                 type="text"
                 inputMode="decimal"
                 value={commAmount}
-                onChange={(e) =>
-                  setCommAmount(e.target.value.replace(/[^0-9.]/g, ""))
-                }
+                onChange={(e) => setCommAmount(e.target.value.replace(/[^0-9.]/g, ""))}
                 placeholder="0"
                 className="h-10 tabular-nums"
               />
@@ -686,10 +697,7 @@ export function ReferralLeadsClient({
               <Button variant="outline" onClick={() => setCommLead(null)}>
                 Cancel
               </Button>
-              <Button
-                disabled={busy || !commAmount}
-                onClick={handleAllotCommission}
-              >
+              <Button disabled={busy || !commAmount} onClick={handleAllotCommission}>
                 {busy ? "Saving..." : "Allot Commission"}
               </Button>
             </div>

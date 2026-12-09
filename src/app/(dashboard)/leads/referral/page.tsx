@@ -1,11 +1,8 @@
 import { desc, eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
-import { profiles, referralLeads, userRoles } from "@/db/schema";
+import { profiles, referralLeads, referralPartners, userRoles } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
-import {
-  ReferralLeadsClient,
-  type ReferralLeadItem,
-} from "@/components/leads/ReferralLeadsClient";
+import { ReferralLeadsClient, type ReferralLeadItem } from "@/components/leads/ReferralLeadsClient";
 
 export const dynamic = "force-dynamic";
 
@@ -23,7 +20,7 @@ export default async function ReferralLeadsPage() {
         : eq(referralLeads.assignedTeamLeadId, scope.profileId)
       : eq(referralLeads.assignedDoId, scope.profileId);
 
-  const [leadRows, profileRows, roleRows] = await Promise.all([
+  const [leadRows, profileRows, roleRows, partnerRows] = await Promise.all([
     db
       .select()
       .from(referralLeads)
@@ -39,6 +36,7 @@ export default async function ReferralLeadsPage() {
       })
       .from(profiles),
     db.select().from(userRoles),
+    db.select({ id: referralPartners.id, name: referralPartners.name }).from(referralPartners),
   ]);
 
   const roleByUser = new Map<string, string>();
@@ -46,13 +44,14 @@ export default async function ReferralLeadsPage() {
     roleByUser.set(r.userId, r.role);
   }
 
-  const profileMap = new Map(
-    profileRows.map((p) => [p.id, p.fullName || p.email]),
-  );
+  const profileMap = new Map(profileRows.map((p) => [p.id, p.fullName || p.email]));
 
   const partnerSet = Array.from(
-    new Set(leadRows.map((l) => l.referralPartnerName).filter(Boolean)),
-  ).sort();
+    new Set([...partnerRows.map((p) => p.name), ...leadRows.map((l) => l.referralPartnerName)]),
+  )
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .sort();
 
   const teamLeadOptions = profileRows
     .filter((p) => roleByUser.get(p.id) === "team_lead")
@@ -79,6 +78,7 @@ export default async function ReferralLeadsPage() {
   const serialized: ReferralLeadItem[] = leadRows.map((l) => ({
     id: l.id,
     referralPartnerName: l.referralPartnerName,
+    referralCommissionAmount: l.referralCommissionAmount,
     clientName: l.clientName,
     phone: l.phone,
     email: l.email,
@@ -86,9 +86,7 @@ export default async function ReferralLeadsPage() {
     estimatedPremium: l.estimatedPremium,
     status: l.status,
     assignedTeamLeadId: l.assignedTeamLeadId,
-    teamLeadName: l.assignedTeamLeadId
-      ? (profileMap.get(l.assignedTeamLeadId) ?? "—")
-      : "—",
+    teamLeadName: l.assignedTeamLeadId ? (profileMap.get(l.assignedTeamLeadId) ?? "—") : "—",
     assignedDoId: l.assignedDoId,
     doName: l.assignedDoId ? (profileMap.get(l.assignedDoId) ?? "—") : "—",
     createdAt: l.createdAt.toISOString(),

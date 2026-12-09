@@ -6,7 +6,7 @@ import { clerkClient } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { appSettings, profiles, teams, userRoles } from "@/db/schema";
-import { assertAdmin } from "@/lib/rbac";
+import { assertAdmin, assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import { assertUserDeletable } from "@/lib/services/user-lifecycle.service";
 
@@ -83,6 +83,26 @@ export async function updateUserProfileAction(input: {
       })
       .where(eq(profiles.id, parsed.profileId));
 
+    // Keep the Clerk identity display name in sync. Best-effort: the local
+    // profile is authoritative, so a Clerk outage must not roll back the edit.
+    const target = await db.query.profiles.findFirst({
+      where: eq(profiles.id, parsed.profileId),
+      columns: { clerkUserId: true },
+    });
+    if (target?.clerkUserId) {
+      try {
+        const [firstName, ...rest] = parsed.fullName.split(" ");
+        await (
+          await clerkClient()
+        ).users.updateUser(target.clerkUserId, {
+          firstName: firstName || undefined,
+          lastName: rest.join(" ") || undefined,
+        });
+      } catch {
+        // Ignore Clerk sync failures; local profile already saved.
+      }
+    }
+
     revalidatePath("/users");
     return { updated: true };
   });
@@ -101,10 +121,7 @@ export async function deleteTeamAction(teamId: string) {
 const CreateUserSchema = z.object({
   fullName: z.string().trim().min(1, "Validation: Full name is required"),
   email: z.string().trim().email("Validation: Valid email is required"),
-  password: z
-    .string()
-    .min(8, "Validation: Password must be at least 8 characters")
-    .max(128),
+  password: z.string().min(8, "Validation: Password must be at least 8 characters").max(128),
   phone: z.string().trim().optional().nullable(),
   designation: z.string().trim().optional().nullable(),
   role: z.enum(["admin", "management", "team_lead", "do"]).default("do"),
@@ -197,15 +214,10 @@ export async function updateUserAction(input: {
 
 const ResetUserPasswordSchema = z.object({
   userId: z.string().uuid("Validation: Invalid user ID"),
-  newPassword: z
-    .string()
-    .min(8, "Validation: Password must be at least 8 characters")
-    .max(128),
+  newPassword: z.string().min(8, "Validation: Password must be at least 8 characters").max(128),
 });
 
-export async function resetUserPasswordAction(
-  input: z.infer<typeof ResetUserPasswordSchema>,
-) {
+export async function resetUserPasswordAction(input: z.infer<typeof ResetUserPasswordSchema>) {
   return safeActionHandler(async () => {
     await assertAdmin();
     const parsed = ResetUserPasswordSchema.parse(input);
@@ -328,13 +340,27 @@ export async function deleteUserAction(userId: string) {
 
 export async function saveAssetsRegisterAction(assetsJson: string) {
   return safeActionHandler(async () => {
-    await assertAdmin();
+    await assertManagementOrAdmin();
+    let raw: unknown;
+    try {
+      raw = JSON.parse(assetsJson);
+    } catch {
+      throw new Error("Validation: Invalid assets payload.");
+    }
+    const parsedAssets = z
+      .array(z.record(z.string(), z.unknown()))
+      .max(5000, "Validation: Asset register is too large")
+      .parse(raw);
+
     await db
       .insert(appSettings)
-      .values({ key: "company_assets_register", value: assetsJson })
+      .values({
+        key: "company_assets_register",
+        value: JSON.stringify(parsedAssets),
+      })
       .onConflictDoUpdate({
         target: appSettings.key,
-        set: { value: assetsJson, updatedAt: new Date() },
+        set: { value: JSON.stringify(parsedAssets), updatedAt: new Date() },
       });
     revalidatePath("/assets");
     return { saved: true };

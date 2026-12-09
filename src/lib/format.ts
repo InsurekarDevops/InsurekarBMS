@@ -42,3 +42,16 @@ export const fmtDate = (d: string | Date | null | undefined) => {
     timeZone: "Asia/Karachi",
   });
 };
+
+export const fmtDateTime = (d: string | Date | null | undefined) => {
+  if (!d) return "—";
+  const dt = typeof d === "string" ? new Date(d) : d;
+  return dt.toLocaleString("en-PK", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "Asia/Karachi",
+  });
+};

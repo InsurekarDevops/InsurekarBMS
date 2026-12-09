@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -16,9 +17,21 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { updateTicketStatusAction } from "@/actions/tickets.actions";
+import {
+  addTicketReplyAction,
+  deleteTicketAction,
+  updateTicketStatusAction,
+} from "@/actions/tickets.actions";
 import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
+
+interface TicketMessage {
+  id: string;
+  message: string;
+  attachmentUrl: string | null;
+  authorName: string | null;
+  createdAt: string;
+}
 
 interface TicketDetailClientProps {
   ticket: {
@@ -31,26 +44,32 @@ interface TicketDetailClientProps {
     status: string;
     createdAt: Date;
   };
-  attachments?: Array<{
-    id: string;
-    message: string;
-    attachmentUrl: string;
-    createdAt: string;
-  }>;
+  messages?: TicketMessage[];
+  canReply?: boolean;
+  canDelete?: boolean;
 }
 
 export function TicketDetailClient({
   ticket,
-  attachments = [],
+  messages = [],
+  canReply = true,
+  canDelete = false,
 }: TicketDetailClientProps) {
   const router = useRouter();
   const [status, setStatus] = useState(ticket.status);
+  const [reply, setReply] = useState("");
   const [isPending, startTransition] = useTransition();
+  const [isPosting, startPosting] = useTransition();
   const [uploading, setUploading] = useState(false);
   const [previewAtt, setPreviewAtt] = useState<{
     fileName: string;
     attachmentUrl: string;
   } | null>(null);
+
+  const attachments = messages.filter(
+    (message): message is TicketMessage & { attachmentUrl: string } =>
+      Boolean(message.attachmentUrl),
+  );
 
   const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -77,7 +96,7 @@ export function TicketDetailClient({
       try {
         const result = await updateTicketStatusAction({
           ticketId: ticket.id,
-          status: newStatus as any,
+          status: newStatus as "new" | "open" | "in_progress" | "waiting" | "resolved" | "closed",
         });
 
         if (result.error) {
@@ -86,13 +105,57 @@ export function TicketDetailClient({
 
         setStatus(newStatus);
         toast.success("Status updated successfully");
-      } catch (error: any) {
-        toast.error(error.message || "Failed to update status");
+        router.refresh();
+      } catch (error: unknown) {
+        toast.error(error instanceof Error ? error.message : "Failed to update status");
       }
     });
   };
 
-  const getStatusBadge = (status: string) => {
+  const handleReply = (e: React.FormEvent) => {
+    e.preventDefault();
+    const message = reply.trim();
+    if (!message) return;
+
+    startPosting(async () => {
+      const result = await addTicketReplyAction({
+        ticketId: ticket.id,
+        message,
+      });
+
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+
+      setReply("");
+      toast.success("Reply posted.");
+      router.refresh();
+    });
+  };
+
+  const handleDelete = () => {
+    if (
+      !window.confirm(
+        "Delete this ticket? It will be removed from active lists but retained for audit.",
+      )
+    ) {
+      return;
+    }
+
+    startTransition(async () => {
+      const result = await deleteTicketAction({ ticketId: ticket.id });
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+
+      toast.success("Ticket deleted.");
+      router.push("/tickets");
+    });
+  };
+
+  const getStatusBadge = (value: string) => {
     const variants: Record<string, { label: string; className: string }> = {
       new: { label: "New", className: "bg-blue-100 text-blue-700" },
       open: { label: "Open", className: "bg-amber-100 text-amber-700" },
@@ -111,7 +174,7 @@ export function TicketDetailClient({
       closed: { label: "Closed", className: "bg-slate-100 text-slate-700" },
     };
 
-    const config = variants[status] || variants.new;
+    const config = variants[value] || variants.new;
     return (
       <Badge variant="secondary" className={config.className}>
         {config.label}
@@ -147,9 +210,7 @@ export function TicketDetailClient({
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <div className="text-sm text-muted-foreground">Ticket #</div>
-                <div className="mt-1 font-mono text-sm font-medium">
-                  {ticket.ticketNumber}
-                </div>
+                <div className="mt-1 font-mono text-sm font-medium">{ticket.ticketNumber}</div>
               </div>
               <div>
                 <div className="text-sm text-muted-foreground">Created</div>
@@ -159,9 +220,7 @@ export function TicketDetailClient({
               </div>
               <div>
                 <div className="text-sm text-muted-foreground">Department</div>
-                <div className="mt-1 text-sm font-medium">
-                  {ticket.department}
-                </div>
+                <div className="mt-1 text-sm font-medium">{ticket.department}</div>
               </div>
               <div>
                 <div className="text-sm text-muted-foreground">Priority</div>
@@ -180,13 +239,69 @@ export function TicketDetailClient({
 
             {ticket.description && (
               <div className="pt-4 border-t">
-                <div className="text-sm text-muted-foreground mb-2">
-                  Description
-                </div>
-                <div className="text-sm whitespace-pre-wrap">
-                  {ticket.description}
-                </div>
+                <div className="text-sm text-muted-foreground mb-2">Description</div>
+                <div className="text-sm whitespace-pre-wrap">{ticket.description}</div>
               </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Conversation</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {messages.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No messages on this ticket yet.</p>
+            ) : (
+              messages.map((message) => {
+                const attachmentUrl = message.attachmentUrl;
+                return (
+                  <div key={message.id} className="rounded-md border border-border p-3">
+                    <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+                      <span className="font-medium text-foreground">
+                        {message.authorName || "System"}
+                      </span>
+                      <span className="tabular-nums">
+                        {format(new Date(message.createdAt), "dd MMM yyyy HH:mm")}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-sm whitespace-pre-wrap">{message.message}</p>
+                    {attachmentUrl && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="mt-2"
+                        onClick={() =>
+                          setPreviewAtt({
+                            fileName: attachmentUrl.split("/").pop() ?? "attachment",
+                            attachmentUrl,
+                          })
+                        }
+                      >
+                        View attachment
+                      </Button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+
+            {canReply && (
+              <form onSubmit={handleReply} className="space-y-2 border-t border-border pt-4">
+                <Label htmlFor="ticket-reply">Add reply</Label>
+                <Textarea
+                  id="ticket-reply"
+                  value={reply}
+                  onChange={(e) => setReply(e.target.value)}
+                  rows={3}
+                  placeholder="Write an update or internal note..."
+                />
+                <Button type="submit" size="sm" disabled={isPosting || !reply.trim()}>
+                  {isPosting ? "Posting..." : "Post Reply"}
+                </Button>
+              </form>
             )}
           </CardContent>
         </Card>
@@ -212,9 +327,7 @@ export function TicketDetailClient({
                 <SelectItem value="closed">Closed</SelectItem>
               </SelectContent>
             </Select>
-            {isPending && (
-              <p className="text-xs text-muted-foreground">Updating...</p>
-            )}
+            {isPending && <p className="text-xs text-muted-foreground">Updating...</p>}
           </CardContent>
         </Card>
 
@@ -240,13 +353,10 @@ export function TicketDetailClient({
           </CardHeader>
           <CardContent className="space-y-2">
             {attachments.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                No attachments uploaded yet.
-              </p>
+              <p className="text-sm text-muted-foreground">No attachments uploaded yet.</p>
             ) : (
               attachments.map((att) => {
-                const fileName =
-                  att.attachmentUrl.split("/").pop() ?? "attachment";
+                const fileName = att.attachmentUrl.split("/").pop() ?? "attachment";
                 return (
                   <div
                     key={att.id}
@@ -277,6 +387,28 @@ export function TicketDetailClient({
             )}
           </CardContent>
         </Card>
+
+        {canDelete && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Ticket Actions</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <Button
+                type="button"
+                variant="destructive"
+                className="w-full"
+                onClick={handleDelete}
+                disabled={isPending}
+              >
+                Delete Ticket
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                Soft-deletes the ticket. Audit and financial history are kept.
+              </p>
+            </CardContent>
+          </Card>
+        )}
       </div>
 
       {previewAtt && (

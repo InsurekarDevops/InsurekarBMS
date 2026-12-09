@@ -15,9 +15,27 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import { createTicketAction } from "@/actions/tickets.actions";
+import { TICKET_DEPARTMENT_LABELS, TICKET_DEPARTMENTS } from "@/lib/service-desk";
 
-export function NewTicketClient() {
+const NONE = "__none__";
+
+function optionalId(value: string): string | undefined {
+  return value && value !== NONE ? value : undefined;
+}
+
+interface NewTicketClientProps {
+  clientOptions?: SearchableOption[];
+  dealOptions?: SearchableOption[];
+  assigneeOptions?: SearchableOption[];
+}
+
+export function NewTicketClient({
+  clientOptions = [],
+  dealOptions = [],
+  assigneeOptions = [],
+}: NewTicketClientProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -25,6 +43,10 @@ export function NewTicketClient() {
   const [description, setDescription] = useState("");
   const [department, setDepartment] = useState("operations");
   const [priority, setPriority] = useState("medium");
+  const [assignedTo, setAssignedTo] = useState(NONE);
+  const [dueDate, setDueDate] = useState("");
+  const [clientId, setClientId] = useState(NONE);
+  const [dealId, setDealId] = useState(NONE);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -38,9 +60,13 @@ export function NewTicketClient() {
       try {
         const result = await createTicketAction({
           subject,
-          description,
-          department: department as any,
-          priority: priority as any,
+          description: description || undefined,
+          department: department as (typeof TICKET_DEPARTMENTS)[number],
+          priority: priority as "low" | "medium" | "high" | "urgent",
+          assignedTo: optionalId(assignedTo),
+          dueDate: dueDate || undefined,
+          clientId: optionalId(clientId),
+          dealId: optionalId(dealId),
         });
 
         if (result.error) {
@@ -49,8 +75,8 @@ export function NewTicketClient() {
 
         toast.success("Support ticket created successfully");
         router.push("/tickets");
-      } catch (error: any) {
-        toast.error(error.message || "Failed to create ticket");
+      } catch (error: unknown) {
+        toast.error(error instanceof Error ? error.message : "Failed to create ticket");
       }
     });
   };
@@ -89,24 +115,23 @@ export function NewTicketClient() {
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label htmlFor="department">Department</Label>
-              <Select value={department} onValueChange={setDepartment}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="operations">Operations</SelectItem>
-                  <SelectItem value="accounts">Accounts</SelectItem>
-                  <SelectItem value="tech_support">Tech Support</SelectItem>
-                  <SelectItem value="general">General</SelectItem>
-                </SelectContent>
-              </Select>
+              <Label>Department</Label>
+              <SearchableSelect
+                options={TICKET_DEPARTMENTS.map((value) => ({
+                  value,
+                  label: TICKET_DEPARTMENT_LABELS[value],
+                }))}
+                value={department}
+                onValueChange={setDepartment}
+                placeholder="Select department..."
+                searchPlaceholder="Search department..."
+              />
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="priority">Priority</Label>
               <Select value={priority} onValueChange={setPriority}>
-                <SelectTrigger>
+                <SelectTrigger id="priority">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -118,16 +143,58 @@ export function NewTicketClient() {
               </Select>
             </div>
           </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Assign To</Label>
+              <SearchableSelect
+                options={[{ value: NONE, label: "Unassigned" }, ...assigneeOptions]}
+                value={assignedTo}
+                onValueChange={setAssignedTo}
+                placeholder="Unassigned"
+                searchPlaceholder="Search team member..."
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="due-date">Due Date</Label>
+              <Input
+                id="due-date"
+                type="date"
+                value={dueDate}
+                onChange={(e) => setDueDate(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label>Related Client</Label>
+              <SearchableSelect
+                options={[{ value: NONE, label: "No client" }, ...clientOptions]}
+                value={clientId}
+                onValueChange={setClientId}
+                placeholder="No client"
+                searchPlaceholder="Search client..."
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label>Related Deal</Label>
+              <SearchableSelect
+                options={[{ value: NONE, label: "No deal" }, ...dealOptions]}
+                value={dealId}
+                onValueChange={setDealId}
+                placeholder="No deal"
+                searchPlaceholder="Search deal #..."
+              />
+            </div>
+          </div>
         </CardContent>
       </Card>
 
       <div className="flex items-center gap-3">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => router.back()}
-          disabled={isPending}
-        >
+        <Button type="button" variant="outline" onClick={() => router.back()} disabled={isPending}>
           Cancel
         </Button>
         <Button type="submit" disabled={isPending}>

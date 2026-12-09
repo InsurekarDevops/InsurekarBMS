@@ -1,5 +1,17 @@
 import "server-only";
-import { desc, eq, inArray, lt, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  notInArray,
+  or,
+  sql,
+} from "drizzle-orm";
 import { db } from "@/db";
 import {
   permissionAuditLog,
@@ -34,17 +46,32 @@ export async function getTasksList(scope: ServerVisibilityScope) {
 }
 
 export async function getTicketsList(scope: ServerVisibilityScope, section?: string) {
+  const active = isNull(tickets.deletedAt);
+  const ledTeamIds =
+    scope.ledTeamIds.length > 0 ? scope.ledTeamIds : scope.teamId ? [scope.teamId] : [];
+
   const scopeWhere = scope.all
     ? undefined
-    : scope.role === "team_lead" && scope.ledTeamIds.length > 0
+    : scope.role === "team_lead" && ledTeamIds.length > 0
       ? or(
-          inArray(tickets.assignedTeamId, scope.ledTeamIds),
+          inArray(tickets.assignedTeamId, ledTeamIds),
           eq(tickets.assignedTo, scope.profileId),
           eq(tickets.createdBy, scope.profileId),
         )
       : or(eq(tickets.assignedTo, scope.profileId), eq(tickets.createdBy, scope.profileId));
 
-  const sectionWhere = section === "mine" ? eq(tickets.assignedTo, scope.profileId) : scopeWhere;
+  const scoped = scopeWhere ? and(active, scopeWhere) : active;
+
+  const sectionWhere =
+    section === "mine"
+      ? and(active, eq(tickets.assignedTo, scope.profileId))
+      : section === "sla"
+        ? and(
+            scoped,
+            isNotNull(tickets.slaDueAt),
+            notInArray(tickets.status, ["resolved", "closed"]),
+          )
+        : scoped;
 
   return db
     .select({
@@ -54,7 +81,12 @@ export async function getTicketsList(scope: ServerVisibilityScope, section?: str
       department: tickets.department,
       priority: tickets.priority,
       status: tickets.status,
-      slaBreached: tickets.slaBreached,
+      slaBreached: sql<boolean>`(
+        ${tickets.slaDueAt} IS NOT NULL
+        AND ${tickets.slaDueAt} < now()
+        AND ${tickets.status} NOT IN ('resolved', 'closed')
+      )`,
+      slaDueAt: tickets.slaDueAt,
       dueDate: tickets.dueDate,
       assigneeName: profiles.fullName,
       createdAt: tickets.createdAt,
@@ -62,7 +94,7 @@ export async function getTicketsList(scope: ServerVisibilityScope, section?: str
     .from(tickets)
     .leftJoin(profiles, eq(tickets.assignedTo, profiles.id))
     .where(sectionWhere)
-    .orderBy(desc(tickets.createdAt))
+    .orderBy(section === "sla" ? asc(tickets.slaDueAt) : desc(tickets.createdAt))
     .limit(100);
 }
 

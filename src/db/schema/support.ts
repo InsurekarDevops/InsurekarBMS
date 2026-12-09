@@ -1,13 +1,5 @@
-import {
-  pgTable,
-  uuid,
-  text,
-  boolean,
-  date,
-  timestamp,
-  jsonb,
-} from "drizzle-orm/pg-core";
-import { profiles } from "./auth";
+import { pgTable, uuid, text, boolean, date, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { profiles, teams } from "./auth";
 import { clients } from "./clients";
 import { deals } from "./deals";
 
@@ -30,23 +22,49 @@ export const tasks = pgTable("tasks", {
 export const tickets = pgTable("tickets", {
   id: uuid("id").primaryKey().defaultRandom(),
   ticketNumber: text("ticket_number").notNull(),
+  title: text("title"),
   subject: text("subject").notNull(),
   description: text("description"),
+  category: text("category"),
   department: text("department").notNull().default("operations"),
   priority: text("priority").notNull().default("medium"),
   status: text("status").notNull().default("new"),
   assignedTo: uuid("assigned_to").references(() => profiles.id),
-  assignedTeamId: uuid("assigned_team_id"),
+  assignedTeamId: uuid("assigned_team_id").references(() => teams.id),
   dueDate: date("due_date"),
   slaDueAt: timestamp("sla_due_at", { withTimezone: true }),
   slaBreached: boolean("sla_breached").notNull().default(false),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
   clientId: uuid("client_id").references(() => clients.id),
   dealId: uuid("deal_id").references(() => deals.id),
   createdBy: uuid("created_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
-  deletedBy: uuid("deleted_by"),
+  deletedBy: uuid("deleted_by").references(() => profiles.id),
+  deleteReason: text("delete_reason"),
+});
+
+/**
+ * Conversation thread + attachment storage for tickets.
+ * Declared here so the app no longer relies on raw SQL for ticket messages.
+ */
+export const ticketMessages = pgTable("ticket_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  ticketId: uuid("ticket_id")
+    .notNull()
+    .references(() => tickets.id, { onDelete: "cascade" }),
+  message: text("message").notNull(),
+  attachmentUrl: text("attachment_url"),
+  createdBy: uuid("created_by").references(() => profiles.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }),
+  deletedBy: uuid("deleted_by").references(() => profiles.id, {
+    onDelete: "set null",
+  }),
   deleteReason: text("delete_reason"),
 });
 

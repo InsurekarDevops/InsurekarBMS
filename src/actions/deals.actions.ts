@@ -71,42 +71,57 @@ const CreateDealSchema = z.object({
   sourceId: z.string().uuid().optional().nullable(),
   assignedDoId: z.string().uuid().optional().nullable(),
   city: z.string().trim().max(120).optional().nullable(),
-  
+
   // Financial fields
   grossPremium: MoneyStringSchema,
   netPremium: MoneyStringSchema,
   commissionPercentage: MoneyStringSchema.default("0"),
   marketingBudgetPercentage: MoneyStringSchema.default("0"),
   loading: MoneyStringSchema.default("0"),
-  
+
   // B2B Commission fields
   b2bCommission: MoneyStringSchema.default("0"),
   b2bCommissionType: z.enum(["fixed", "percentage"]).default("fixed"),
   b2bCommissionPercentage: MoneyStringSchema.default("0"),
   b2bTakerId: z.string().uuid().optional().nullable(),
   b2bTakerName: z.string().trim().optional().nullable(),
-  
+
   // Policy fields
   policyNumber: z.string().trim().optional().nullable(),
   coverNoteNumber: z.string().trim().optional().nullable(),
-  policyStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
-  policyEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
-  
+  policyStartDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
+  policyEndDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
+
   // Payment fields
   paymentDestination: z.enum(["company", "insurance_company"]).default("company"),
   paymentMode: z.string().trim().optional().nullable(),
-  paymentSchedule: z.enum(["Monthly", "Quarterly", "Bi-Annually", "Annually", "Custom"]).optional().nullable(),
-  paymentReceiveDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  paymentSchedule: z
+    .enum(["Monthly", "Quarterly", "Bi-Annually", "Annually", "Custom"])
+    .optional()
+    .nullable(),
+  paymentReceiveDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
   transactionReference: z.string().trim().optional().nullable(),
   paymentRemarks: z.string().trim().optional().nullable(),
-  
+
   // Payment schedule (auto or custom)
   customInstallments: z.array(CustomInstallmentSchema).optional(),
-  
+
   // Travel bulk policies (if policyType === "bulk")
   travelPolicies: z.array(TravelPolicySchema).optional(),
   travelTransfers: z.array(TravelTransferSchema).optional(),
-  
+
   notes: z.string().trim().optional().nullable(),
 });
 
@@ -118,9 +133,7 @@ const CreateDealSchema = z.object({
  * - B2B commission tracking
  * - Immutable base_percentage snapshotting (Bug #2 parity)
  */
-export async function createDealAction(
-  input: z.input<typeof CreateDealSchema>,
-) {
+export async function createDealAction(input: z.input<typeof CreateDealSchema>) {
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = CreateDealSchema.parse(input);
@@ -138,17 +151,13 @@ export async function createDealAction(
       const conflict = await checkDealPolicyConflict(parsed.policyNumber);
       if (conflict) {
         throw new Error(
-          `Duplicate Policy: ${parsed.policyNumber} already exists in ${conflict.source} - ${conflict.dealNumber} (${conflict.clientName})`
+          `Duplicate Policy: ${parsed.policyNumber} already exists in ${conflict.source} - ${conflict.dealNumber} (${conflict.clientName})`,
         );
       }
     }
 
     // 3. Validate travel bulk policies (if applicable)
-    if (
-      parsed.policyType === "bulk" &&
-      parsed.travelPolicies &&
-      parsed.travelPolicies.length > 0
-    ) {
+    if (parsed.policyType === "bulk" && parsed.travelPolicies && parsed.travelPolicies.length > 0) {
       // Duplicate detection for all travel policies
       const policyNumbers = parsed.travelPolicies.map((p, index) => ({
         index,
@@ -164,11 +173,11 @@ export async function createDealAction(
       if (parsed.travelTransfers && parsed.travelTransfers.length > 0) {
         const matchResult = validateTravelTransferMatch(
           parsed.travelPolicies,
-          parsed.travelTransfers
+          parsed.travelTransfers,
         );
         if (!matchResult.valid) {
           throw new Error(
-            `Transfer Mismatch: Transfer total differs from payable by Rs ${Math.abs(matchResult.difference)}`
+            `Transfer Mismatch: Transfer total differs from payable by Rs ${Math.abs(matchResult.difference)}`,
           );
         }
       }
@@ -182,20 +191,18 @@ export async function createDealAction(
     ) {
       const sumValidation = validateCustomInstallmentSum(
         parsed.customInstallments,
-        parsed.netPremium
+        parsed.netPremium,
       );
       if (!sumValidation.valid) {
         throw new Error(
-          `Custom Installment Sum Mismatch: Total differs by Rs ${sumValidation.difference}`
+          `Custom Installment Sum Mismatch: Total differs by Rs ${sumValidation.difference}`,
         );
       }
     }
 
     // 5. Determine originating DO and supervisory Team Lead
     const assignedDoId =
-      session.role === "do"
-        ? session.profileId
-        : (parsed.assignedDoId ?? session.profileId);
+      session.role === "do" ? session.profileId : (parsed.assignedDoId ?? session.profileId);
 
     const doProfile = await db.query.profiles.findFirst({
       where: eq(profiles.id, assignedDoId),
@@ -211,9 +218,7 @@ export async function createDealAction(
     });
     const basePct = new Decimal(baseSetting?.value ?? "13");
     const netDec = new Decimal(parsed.netPremium);
-    const taggedDec = targetStage?.isWon
-      ? netDec.times(basePct.div(100))
-      : new Decimal(0);
+    const taggedDec = targetStage?.isWon ? netDec.times(basePct.div(100)) : new Decimal(0);
 
     const latestDeal = await db.execute<{ max_num: string | null }>(
       sql`SELECT MAX(CAST(SUBSTRING(deal_number FROM 6) AS INTEGER))::text AS max_num FROM deals WHERE deal_number ~ '^DEAL-[0-9]+$'`,
@@ -238,30 +243,28 @@ export async function createDealAction(
         teamId: doProfile?.teamId ?? session.teamId,
         teamLeadId: doProfile?.team?.leadId ?? null,
         city: parsed.city ?? null,
-        
+
         // Financial fields
         grossPremium: new Decimal(parsed.grossPremium).toFixed(2),
         netPremium: netDec.toFixed(2),
         basePercentage: basePct.toFixed(4),
         commissionPercentage: new Decimal(parsed.commissionPercentage).toFixed(4),
-        marketingBudgetPercentage: new Decimal(
-          parsed.marketingBudgetPercentage,
-        ).toFixed(4),
+        marketingBudgetPercentage: new Decimal(parsed.marketingBudgetPercentage).toFixed(4),
         loading: new Decimal(parsed.loading).toFixed(2),
-        
+
         // B2B Commission fields
         b2bCommission: new Decimal(parsed.b2bCommission).toFixed(2),
         b2bCommissionType: parsed.b2bCommissionType,
         b2bCommissionPercentage: new Decimal(parsed.b2bCommissionPercentage).toFixed(4),
         b2bTakerId: parsed.b2bTakerId ?? null,
         b2bTakerName: parsed.b2bTakerName ?? null,
-        
+
         // Policy fields
         policyNumber: parsed.policyNumber ?? null,
         coverNoteNumber: parsed.coverNoteNumber ?? null,
         policyStartDate: parsed.policyStartDate ?? null,
         policyEndDate: parsed.policyEndDate ?? null,
-        
+
         // Payment fields
         paymentDestination: parsed.paymentDestination,
         paymentMode: parsed.paymentMode ?? null,
@@ -269,18 +272,14 @@ export async function createDealAction(
         paymentReceiveDate: parsed.paymentReceiveDate ?? null,
         transactionReference: parsed.transactionReference ?? null,
         paymentRemarks: parsed.paymentRemarks ?? null,
-        
+
         notes: parsed.notes ?? null,
         createdBy: session.profileId,
       })
       .returning();
 
     // 8. Generate and create installments (if payment schedule specified)
-    if (
-      parsed.paymentSchedule &&
-      parsed.policyStartDate &&
-      parsed.paymentSchedule !== "Annually"
-    ) {
+    if (parsed.paymentSchedule && parsed.policyStartDate && parsed.paymentSchedule !== "Annually") {
       const schedule = generatePaymentSchedule({
         scheduleType: parsed.paymentSchedule,
         policyStartDate: parsed.policyStartDate,
@@ -336,10 +335,7 @@ function buildDealScopeWhere(scope: ServerVisibilityScope, dealId: string) {
     return and(
       eq(deals.id, dealId),
       isNull(deals.deletedAt),
-      or(
-        eq(deals.teamLeadId, scope.profileId),
-        eq(deals.assignedDoId, scope.profileId),
-      ),
+      or(eq(deals.teamLeadId, scope.profileId), eq(deals.assignedDoId, scope.profileId)),
     );
   }
   return and(
@@ -352,16 +348,18 @@ function buildDealScopeWhere(scope: ServerVisibilityScope, dealId: string) {
 const UpdateDealStageSchema = z.object({
   dealId: z.string().uuid("Validation: Invalid deal ID"),
   stageId: z.string().uuid("Validation: Invalid stage ID"),
-  wonDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  wonDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
   paymentMode: z.string().trim().optional().nullable(),
   transactionReference: z.string().trim().optional().nullable(),
   paymentRemarks: z.string().trim().optional().nullable(),
   lostReason: z.string().trim().max(500).optional().nullable(),
 });
 
-export async function updateDealStageAction(
-  input: z.infer<typeof UpdateDealStageSchema>,
-) {
+export async function updateDealStageAction(input: z.infer<typeof UpdateDealStageSchema>) {
   return safeActionHandler(async () => {
     const scope = await getServerVisibilityScope();
     const parsed = UpdateDealStageSchema.parse(input);
@@ -412,11 +410,7 @@ export async function updateDealStageAction(
       patch.lostReason = parsed.lostReason;
     }
 
-    const [updated] = await db
-      .update(deals)
-      .set(patch)
-      .where(whereClause)
-      .returning();
+    const [updated] = await db.update(deals).set(patch).where(whereClause).returning();
 
     if (existing.stageId !== parsed.stageId) {
       await db.insert(dealStageHistory).values({
@@ -444,12 +438,22 @@ export async function addDealStageRemarkAction(input: {
   return safeActionHandler(async () => {
     const scope = await getServerVisibilityScope();
     const dealId = z.string().uuid().parse(input.dealId);
+    const stageId = input.stageId ? z.string().uuid().parse(input.stageId) : null;
     const remark = z.string().trim().min(1, "Validation: Remark is required").parse(input.remark);
+
+    const existing = await db.query.deals.findFirst({
+      where: buildDealScopeWhere(scope, dealId),
+      columns: { id: true },
+    });
+    if (!existing) {
+      throw new Error("Forbidden: Deal not found or access denied.");
+    }
+
     const [created] = await db
       .insert(dealStageRemarks)
       .values({
         dealId,
-        stageId: input.stageId ?? null,
+        stageId,
         remark,
         createdBy: scope.profileId,
       })
@@ -465,9 +469,7 @@ const SoftDeleteDealSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 
-export async function softDeleteDealAction(
-  input: z.infer<typeof SoftDeleteDealSchema>,
-) {
+export async function softDeleteDealAction(input: z.infer<typeof SoftDeleteDealSchema>) {
   return safeActionHandler(async () => {
     const session = await assertManagementOrAdmin();
     const { dealId, reason } = SoftDeleteDealSchema.parse(input);
@@ -519,9 +521,7 @@ const UpdateDealDetailsSchema = z.object({
   notes: z.string().trim().max(2000).optional().nullable(),
 });
 
-export async function updateDealDetailsAction(
-  input: z.infer<typeof UpdateDealDetailsSchema>,
-) {
+export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDetailsSchema>) {
   return safeActionHandler(async () => {
     const scope = await getServerVisibilityScope();
     const parsed = UpdateDealDetailsSchema.parse(input);
@@ -642,9 +642,7 @@ export async function saveDealInstallmentsAction(
     const existingById = new Map(existingRows.map((r) => [r.id, r]));
 
     await db.transaction(async (tx) => {
-      await tx
-        .delete(dealInstallments)
-        .where(eq(dealInstallments.dealId, parsed.dealId));
+      await tx.delete(dealInstallments).where(eq(dealInstallments.dealId, parsed.dealId));
 
       if (parsed.installments.length === 0) return;
 
@@ -652,23 +650,36 @@ export async function saveDealInstallmentsAction(
         parsed.installments.map((row, idx) => {
           const prev = row.id ? existingById.get(row.id) : undefined;
           const amt = new Decimal(row.amount).toFixed(2);
-          const paidAmtDec = new Decimal(row.paidAmount ?? (row.paymentStatus === "paid" ? amt : "0"));
+          const paidAmtDec = new Decimal(
+            row.paidAmount ?? (row.paymentStatus === "paid" ? amt : "0"),
+          );
           const isPaid = row.paymentStatus === "paid" || paidAmtDec.gte(amt);
-          const effectivePaidDate = row.paidDate || (isPaid ? prev?.paidDate ?? new Date().toISOString().slice(0, 10) : null);
+          const effectivePaidDate =
+            row.paidDate ||
+            (isPaid ? (prev?.paidDate ?? new Date().toISOString().slice(0, 10)) : null);
           const derived = deriveTaggedPeriod(effectivePaidDate);
-          const normalizedStatus = isPaid ? "paid" : row.paymentStatus === "due" ? "pending" : row.paymentStatus;
+          const normalizedStatus = isPaid
+            ? "paid"
+            : row.paymentStatus === "due"
+              ? "pending"
+              : row.paymentStatus;
           return {
             dealId: parsed.dealId,
             installmentNumber: idx + 1,
             label: row.label || `Instalment ${idx + 1}`,
             amount: amt,
             grossPremium: amt,
-            netPremium: paidAmtDec.gt(0) ? paidAmtDec.toFixed(2) : (prev?.netPremium && new Decimal(prev.netPremium).gt(0) ? prev.netPremium : amt),
+            netPremium: paidAmtDec.gt(0)
+              ? paidAmtDec.toFixed(2)
+              : prev?.netPremium && new Decimal(prev.netPremium).gt(0)
+                ? prev.netPremium
+                : amt,
             loading: prev?.loading ?? "0",
             commission: prev?.commission ?? "0",
             commissionPercentage: prev?.commissionPercentage ?? existingDeal.commissionPercentage,
             marketingBudget: prev?.marketingBudget ?? "0",
-            marketingPercentage: prev?.marketingPercentage ?? existingDeal.marketingBudgetPercentage,
+            marketingPercentage:
+              prev?.marketingPercentage ?? existingDeal.marketingBudgetPercentage,
             b2bCommission: prev?.b2bCommission ?? "0",
             b2bCommissionType: prev?.b2bCommissionType ?? "fixed",
             b2bCommissionPercentage: prev?.b2bCommissionPercentage ?? "0",
@@ -693,16 +704,13 @@ export async function saveDealInstallmentsAction(
   });
 }
 
-
 const AssignDealOwnerSchema = z.object({
   dealId: z.string().uuid("Validation: Invalid deal ID"),
   field: z.enum(["assignedDoId", "teamLeadId"]),
   userId: z.string().uuid("Validation: Select a valid user"),
 });
 
-export async function assignDealOwnerAction(
-  input: z.infer<typeof AssignDealOwnerSchema>,
-) {
+export async function assignDealOwnerAction(input: z.infer<typeof AssignDealOwnerSchema>) {
   return safeActionHandler(async () => {
     await assertAdmin();
     const { dealId, field, userId } = AssignDealOwnerSchema.parse(input);

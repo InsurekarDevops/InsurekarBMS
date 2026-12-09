@@ -1,19 +1,26 @@
 "use server";
 
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import {
-  employeeDependents,
-  employeeDocuments,
-  profiles,
-} from "@/db/schema";
-import { assertAdmin } from "@/lib/rbac";
+import { employeeDependents, employeeDocuments, profiles } from "@/db/schema";
+import { assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB per file
 const MAX_EMPLOYEE_TOTAL_BYTES = 10 * 1024 * 1024; // 10 MB total per employee
+
+/** Accepts an empty value or a strict YYYY-MM-DD date (Postgres `date`). */
+const DateOnlySchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) => value === "" || /^\d{4}-\d{2}-\d{2}$/.test(value),
+    "Validation: Dates must use the YYYY-MM-DD format",
+  )
+  .optional()
+  .nullable();
 
 const UpdateProfileDetailsSchema = z.object({
   profileId: z.string().uuid(),
@@ -22,10 +29,10 @@ const UpdateProfileDetailsSchema = z.object({
   department: z.string().trim().max(120).optional().nullable(),
   designation: z.string().trim().max(120).optional().nullable(),
   employmentStatus: z.string().trim().max(40).optional().nullable(),
-  joiningDate: z.string().optional().nullable(),
+  joiningDate: DateOnlySchema,
   cnicNumber: z.string().trim().max(30).optional().nullable(),
-  cnicExpiryDate: z.string().optional().nullable(),
-  dateOfBirth: z.string().optional().nullable(),
+  cnicExpiryDate: DateOnlySchema,
+  dateOfBirth: DateOnlySchema,
   address: z.string().trim().max(400).optional().nullable(),
   emergencyContact: z.string().trim().max(120).optional().nullable(),
 });
@@ -34,7 +41,7 @@ export async function updateEmployeeProfileDetailsAction(
   input: z.infer<typeof UpdateProfileDetailsSchema>,
 ) {
   return safeActionHandler(async () => {
-    await assertAdmin();
+    await assertManagementOrAdmin();
     const parsed = UpdateProfileDetailsSchema.parse(input);
 
     await db
@@ -57,6 +64,8 @@ export async function updateEmployeeProfileDetailsAction(
 
     revalidatePath(`/users/${parsed.profileId}`);
     revalidatePath("/users");
+    revalidatePath("/hrms/employees");
+    revalidatePath(`/hrms/employees/${parsed.profileId}`);
     return { updated: true };
   });
 }
@@ -75,11 +84,9 @@ const RecordEmployeeDocSchema = z.object({
   storagePath: z.string().trim().min(1),
 });
 
-export async function recordEmployeeDocumentAction(
-  input: z.infer<typeof RecordEmployeeDocSchema>,
-) {
+export async function recordEmployeeDocumentAction(input: z.infer<typeof RecordEmployeeDocSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertAdmin();
+    const session = await assertManagementOrAdmin();
     const parsed = RecordEmployeeDocSchema.parse(input);
 
     if (parsed.fileSizeBytes > MAX_FILE_BYTES) {
@@ -120,20 +127,34 @@ export async function recordEmployeeDocumentAction(
     }
 
     revalidatePath(`/users/${parsed.profileId}`);
+    revalidatePath("/hrms/employees");
+    revalidatePath(`/hrms/employees/${parsed.profileId}`);
     return created;
   });
 }
 
-export async function deleteEmployeeDocumentAction(input: {
-  docId: string;
-  profileId: string;
-}) {
+const DeleteEmployeeDocSchema = z.object({
+  docId: z.string().uuid(),
+  profileId: z.string().uuid(),
+});
+
+export async function deleteEmployeeDocumentAction(input: { docId: string; profileId: string }) {
   return safeActionHandler(async () => {
-    await assertAdmin();
+    await assertManagementOrAdmin();
+    const parsed = DeleteEmployeeDocSchema.parse(input);
+
     await db
       .delete(employeeDocuments)
-      .where(eq(employeeDocuments.id, input.docId));
-    revalidatePath(`/users/${input.profileId}`);
+      .where(
+        and(
+          eq(employeeDocuments.id, parsed.docId),
+          eq(employeeDocuments.profileId, parsed.profileId),
+        ),
+      );
+
+    revalidatePath(`/users/${parsed.profileId}`);
+    revalidatePath("/hrms/employees");
+    revalidatePath(`/hrms/employees/${parsed.profileId}`);
     return { deleted: true };
   });
 }
@@ -143,17 +164,15 @@ const AddDependentSchema = z.object({
   fullName: z.string().trim().min(1, "Validation: Dependent name is required"),
   relationship: z.string().trim().min(1, "Validation: Relationship is required"),
   cnicNumber: z.string().trim().max(30).optional().nullable(),
-  dateOfBirth: z.string().optional().nullable(),
+  dateOfBirth: DateOnlySchema,
   phone: z.string().trim().max(40).optional().nullable(),
   isNominee: z.boolean().default(false),
   nomineeSharePercentage: z.string().default("0"),
 });
 
-export async function addEmployeeDependentAction(
-  input: z.infer<typeof AddDependentSchema>,
-) {
+export async function addEmployeeDependentAction(input: z.infer<typeof AddDependentSchema>) {
   return safeActionHandler(async () => {
-    await assertAdmin();
+    await assertManagementOrAdmin();
     const parsed = AddDependentSchema.parse(input);
     const share = parsed.isNominee
       ? Math.min(100, Math.max(0, Number(parsed.nomineeSharePercentage || 0))).toFixed(2)
@@ -174,20 +193,37 @@ export async function addEmployeeDependentAction(
       .returning();
 
     revalidatePath(`/users/${parsed.profileId}`);
+    revalidatePath("/hrms/employees");
+    revalidatePath(`/hrms/employees/${parsed.profileId}`);
     return created;
   });
 }
+
+const DeleteEmployeeDependentSchema = z.object({
+  dependentId: z.string().uuid(),
+  profileId: z.string().uuid(),
+});
 
 export async function deleteEmployeeDependentAction(input: {
   dependentId: string;
   profileId: string;
 }) {
   return safeActionHandler(async () => {
-    await assertAdmin();
+    await assertManagementOrAdmin();
+    const parsed = DeleteEmployeeDependentSchema.parse(input);
+
     await db
       .delete(employeeDependents)
-      .where(eq(employeeDependents.id, input.dependentId));
-    revalidatePath(`/users/${input.profileId}`);
+      .where(
+        and(
+          eq(employeeDependents.id, parsed.dependentId),
+          eq(employeeDependents.profileId, parsed.profileId),
+        ),
+      );
+
+    revalidatePath(`/users/${parsed.profileId}`);
+    revalidatePath("/hrms/employees");
+    revalidatePath(`/hrms/employees/${parsed.profileId}`);
     return { deleted: true };
   });
 }

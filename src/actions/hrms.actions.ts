@@ -14,9 +14,11 @@ import {
   performanceReviews,
   profiles,
   queryLogs,
+  referralLeads,
   referralPartners,
 } from "@/db/schema";
 import {
+  assertCanManageEmployee,
   assertManagementOrAdmin,
   assertTeamLeadOrAbove,
   requireSession,
@@ -50,6 +52,14 @@ export async function createReferralPartnerAction(input: {
       })
       .parse(input);
 
+    const duplicate = await db.query.referralPartners.findFirst({
+      where: sql`lower(${referralPartners.name}) = ${parsed.name.toLowerCase()}`,
+      columns: { id: true },
+    });
+    if (duplicate) {
+      throw new Error("Validation: A referral partner with this name already exists.");
+    }
+
     const [partner] = await db
       .insert(referralPartners)
       .values({
@@ -62,6 +72,14 @@ export async function createReferralPartnerAction(input: {
         createdBy: session.profileId,
       })
       .returning();
+
+    // Link any leads uploaded under this name before the profile existed.
+    await db.execute(
+      sql`UPDATE public.referral_leads
+          SET referral_partner_id = ${partner.id}, updated_at = now()
+          WHERE referral_partner_id IS NULL
+            AND lower(referral_partner_name) = ${parsed.name.toLowerCase()}`,
+    );
 
     revalidatePath("/leads/referral");
     return partner;
@@ -81,9 +99,29 @@ export async function allotReferralCommissionAction(input: {
       })
       .parse(input);
 
-    await db.execute(
-      sql`UPDATE public.referral_leads SET referral_commission_amount = ${parsed.commissionAmount}, updated_at = now() WHERE id = ${parsed.leadId}`,
-    );
+    const lead = await db.query.referralLeads.findFirst({
+      where: eq(referralLeads.id, parsed.leadId),
+      columns: { id: true, referralPartnerName: true },
+    });
+    if (!lead) {
+      throw new Error("Not Found: Referral lead does not exist.");
+    }
+
+    const partner = await db.query.referralPartners.findFirst({
+      where: sql`lower(${referralPartners.name}) = ${lead.referralPartnerName
+        .trim()
+        .toLowerCase()}`,
+      columns: { id: true },
+    });
+
+    await db
+      .update(referralLeads)
+      .set({
+        referralCommissionAmount: parsed.commissionAmount,
+        ...(partner ? { referralPartnerId: partner.id } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(referralLeads.id, parsed.leadId));
 
     revalidatePath("/leads/referral");
     return { allotted: true };
@@ -132,13 +170,11 @@ export async function upsertEmployeeProfileAction(input: {
     if (parsed.designation !== undefined) profilePatch.designation = parsed.designation || null;
     if (parsed.department !== undefined) profilePatch.department = parsed.department || null;
     if (parsed.cnicNumber !== undefined) profilePatch.cnicNumber = parsed.cnicNumber || null;
-    if (parsed.cnicExpiryDate !== undefined) profilePatch.cnicExpiryDate = parsed.cnicExpiryDate || null;
+    if (parsed.cnicExpiryDate !== undefined)
+      profilePatch.cnicExpiryDate = parsed.cnicExpiryDate || null;
     if (parsed.joiningDate !== undefined) profilePatch.joiningDate = parsed.joiningDate || null;
 
-    await db
-      .update(profiles)
-      .set(profilePatch)
-      .where(eq(profiles.id, parsed.profileId));
+    await db.update(profiles).set(profilePatch).where(eq(profiles.id, parsed.profileId));
 
     const existing = await db.query.employeeProfiles.findFirst({
       where: eq(employeeProfiles.profileId, parsed.profileId),
@@ -158,10 +194,7 @@ export async function upsertEmployeeProfileAction(input: {
     };
 
     if (existing) {
-      await db
-        .update(employeeProfiles)
-        .set(values)
-        .where(eq(employeeProfiles.id, existing.id));
+      await db.update(employeeProfiles).set(values).where(eq(employeeProfiles.id, existing.id));
     } else {
       await db.insert(employeeProfiles).values({
         profileId: parsed.profileId,
@@ -255,11 +288,7 @@ export async function submitExpenseAction(input: {
 
 export async function advanceExpenseStatusAction(input: {
   expenseId: string;
-  nextStatus:
-    | "line_manager_approved"
-    | "admin_ops_approved"
-    | "accounts_settled"
-    | "rejected";
+  nextStatus: "line_manager_approved" | "admin_ops_approved" | "accounts_settled" | "rejected";
   adjustedAmount?: string;
   accountsNotes?: string;
 }) {
@@ -279,9 +308,17 @@ export async function advanceExpenseStatusAction(input: {
       })
       .parse(input);
 
+    const expense = await db.query.employeeExpenses.findFirst({
+      where: eq(employeeExpenses.id, parsed.expenseId),
+      columns: { profileId: true },
+    });
+    if (!expense) {
+      throw new Error("Not Found: Expense does not exist.");
+    }
+    await assertCanManageEmployee(expense.profileId);
+
     if (
-      (parsed.nextStatus === "admin_ops_approved" ||
-        parsed.nextStatus === "accounts_settled") &&
+      (parsed.nextStatus === "admin_ops_approved" || parsed.nextStatus === "accounts_settled") &&
       session.role === "team_lead"
     ) {
       throw new Error(
@@ -305,10 +342,7 @@ export async function advanceExpenseStatusAction(input: {
       }
     }
 
-    await db
-      .update(employeeExpenses)
-      .set(patch)
-      .where(eq(employeeExpenses.id, parsed.expenseId));
+    await db.update(employeeExpenses).set(patch).where(eq(employeeExpenses.id, parsed.expenseId));
 
     revalidatePath("/hrms");
     revalidatePath("/hrms/expenses");
@@ -317,50 +351,86 @@ export async function advanceExpenseStatusAction(input: {
 }
 
 export async function markAttendanceAction(input: {
-  profileId: string;
+  profileId?: string;
   attendanceDate: string;
   status: "present" | "absent" | "leave" | "half_day";
+  checkInTime?: string;
   notes?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertTeamLeadOrAbove();
+    const session = await requireSession();
     const parsed = z
       .object({
-        profileId: z.string().uuid(),
-        attendanceDate: z.string().min(8),
+        profileId: z.string().uuid().optional(),
+        attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Use YYYY-MM-DD"),
         status: z.enum(["present", "absent", "leave", "half_day"]),
+        checkInTime: z
+          .string()
+          .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Validation: Use HH:MM")
+          .optional()
+          .or(z.literal("")),
         notes: z.string().trim().max(300).optional(),
       })
       .parse(input);
 
+    const targetProfileId = parsed.profileId ?? session.profileId;
+
+    // Everyone may mark their own attendance; marking someone else requires
+    // Admin/Management or a Team Lead acting inside their own team.
+    if (targetProfileId !== session.profileId) {
+      await assertCanManageEmployee(targetProfileId);
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    if (parsed.attendanceDate > todayIso) {
+      throw new Error("Validation: Attendance cannot be marked for a future date.");
+    }
+
+    const nowTime = new Date().toTimeString().slice(0, 5);
+    const checkInTime =
+      parsed.status === "present" || parsed.status === "half_day"
+        ? parsed.checkInTime || (parsed.attendanceDate === todayIso ? nowTime : null)
+        : null;
+
+    // Once a day is marked it is locked for DOs and Team Leads; only
+    // Management/Admin may correct an existing record.
     const existing = await db.query.employeeAttendance.findFirst({
       where: and(
-        eq(employeeAttendance.profileId, parsed.profileId),
+        eq(employeeAttendance.profileId, targetProfileId),
         eq(employeeAttendance.attendanceDate, parsed.attendanceDate),
       ),
+      columns: { id: true },
     });
+    const canOverride = session.role === "admin" || session.role === "management";
+    if (existing && !canOverride) {
+      throw new Error(
+        "Forbidden: Attendance is already marked for this date. Only Management or Admin can change it.",
+      );
+    }
 
-    if (existing) {
-      await db
-        .update(employeeAttendance)
-        .set({
-          status: parsed.status,
-          notes: parsed.notes || null,
-          markedBy: session.profileId,
-        })
-        .where(eq(employeeAttendance.id, existing.id));
-    } else {
-      await db.insert(employeeAttendance).values({
-        profileId: parsed.profileId,
+    await db
+      .insert(employeeAttendance)
+      .values({
+        profileId: targetProfileId,
         attendanceDate: parsed.attendanceDate,
+        checkInTime,
         status: parsed.status,
         notes: parsed.notes || null,
         markedBy: session.profileId,
+      })
+      .onConflictDoUpdate({
+        target: [employeeAttendance.profileId, employeeAttendance.attendanceDate],
+        set: {
+          checkInTime,
+          status: parsed.status,
+          notes: parsed.notes || null,
+          markedBy: session.profileId,
+        },
       });
-    }
 
     revalidatePath("/hrms");
-    return { saved: true };
+    revalidatePath("/hrms/attendance");
+    return { saved: true, checkInTime, wasUpdate: Boolean(existing) };
   });
 }
 
@@ -405,6 +475,11 @@ export async function submitAssetRequestAction(input: {
   assetCategory: "phone" | "laptop" | "car" | "bike" | "other";
   justification: string;
   urgency?: "low" | "medium" | "high";
+  assetCode?: string;
+  serialNumber?: string;
+  imeiNumber?: string;
+  chassisNumber?: string;
+  registrationNumber?: string;
 }) {
   return safeActionHandler(async () => {
     const session = await requireSession();
@@ -413,12 +488,27 @@ export async function submitAssetRequestAction(input: {
         assetCategory: z.enum(["phone", "laptop", "car", "bike", "other"]),
         justification: z.string().trim().min(3, "Validation: Justification is required").max(500),
         urgency: z.enum(["low", "medium", "high"]).default("medium"),
+        assetCode: z.string().trim().max(80).optional(),
+        serialNumber: z.string().trim().max(80).optional(),
+        imeiNumber: z
+          .string()
+          .trim()
+          .regex(/^\d{14,16}$/, "Validation: IMEI must be 14–16 digits")
+          .optional()
+          .or(z.literal("")),
+        chassisNumber: z.string().trim().max(80).optional(),
+        registrationNumber: z.string().trim().max(30).optional(),
       })
       .parse(input);
 
     await db.insert(assetRequests).values({
       profileId: session.profileId,
       assetCategory: parsed.assetCategory,
+      assetCode: parsed.assetCode || null,
+      serialNumber: parsed.serialNumber || null,
+      imeiNumber: parsed.imeiNumber || null,
+      chassisNumber: parsed.chassisNumber || null,
+      registrationNumber: parsed.registrationNumber || null,
       justification: parsed.justification,
       urgency: parsed.urgency,
       status: "pending",
@@ -443,6 +533,15 @@ export async function updateAssetRequestStatusAction(input: {
         adminNotes: z.string().trim().max(500).optional(),
       })
       .parse(input);
+
+    const request = await db.query.assetRequests.findFirst({
+      where: eq(assetRequests.id, parsed.requestId),
+      columns: { profileId: true },
+    });
+    if (!request) {
+      throw new Error("Not Found: Asset request does not exist.");
+    }
+    await assertCanManageEmployee(request.profileId);
 
     await db
       .update(assetRequests)
@@ -481,6 +580,8 @@ export async function savePerformanceReviewAction(input: {
         reviewerNotes: z.string().trim().max(1000).optional(),
       })
       .parse(input);
+
+    await assertCanManageEmployee(parsed.profileId);
 
     await db.insert(performanceReviews).values({
       profileId: parsed.profileId,
@@ -526,10 +627,7 @@ export async function createQueryLogAction(input: {
   });
 }
 
-export async function resolveQueryLogAction(input: {
-  queryId: string;
-  resolutionNotes?: string;
-}) {
+export async function resolveQueryLogAction(input: { queryId: string; resolutionNotes?: string }) {
   return safeActionHandler(async () => {
     await assertTeamLeadOrAbove();
     const parsed = z
@@ -538,6 +636,17 @@ export async function resolveQueryLogAction(input: {
         resolutionNotes: z.string().trim().max(600).optional(),
       })
       .parse(input);
+
+    const log = await db.query.queryLogs.findFirst({
+      where: eq(queryLogs.id, parsed.queryId),
+      columns: { profileId: true },
+    });
+    if (!log) {
+      throw new Error("Not Found: Query does not exist.");
+    }
+    if (log.profileId) {
+      await assertCanManageEmployee(log.profileId);
+    }
 
     await db
       .update(queryLogs)

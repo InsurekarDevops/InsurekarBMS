@@ -1,23 +1,13 @@
 import { notFound, redirect } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import {
-  employeeDependents,
-  employeeDocuments,
-  profiles,
-  teams,
-  userRoles,
-} from "@/db/schema";
+import { employeeDependents, employeeDocuments, profiles, teams, userRoles } from "@/db/schema";
 import { assertAdmin } from "@/lib/rbac";
 import { EmployeeProfileClient } from "@/components/admin/EmployeeProfileClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function EmployeeProfilePage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+export default async function EmployeeProfilePage({ params }: { params: Promise<{ id: string }> }) {
   try {
     await assertAdmin();
   } catch {
@@ -51,6 +41,7 @@ export default async function EmployeeProfilePage({
 
   return (
     <EmployeeProfileClient
+      canManage
       profile={{
         id: profileRow.id,
         fullName: profileRow.fullName,
@@ -63,9 +54,7 @@ export default async function EmployeeProfilePage({
         employmentStatus: profileRow.employmentStatus,
         joiningDate: profileRow.joiningDate ? String(profileRow.joiningDate) : null,
         cnicNumber: profileRow.cnicNumber,
-        cnicExpiryDate: profileRow.cnicExpiryDate
-          ? String(profileRow.cnicExpiryDate)
-          : null,
+        cnicExpiryDate: profileRow.cnicExpiryDate ? String(profileRow.cnicExpiryDate) : null,
         dateOfBirth: profileRow.dateOfBirth ? String(profileRow.dateOfBirth) : null,
         address: profileRow.address,
         emergencyContact: profileRow.emergencyContact,

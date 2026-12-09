@@ -13,6 +13,7 @@ import { profiles, teams } from "./auth";
 import { insuranceTypes } from "./master";
 import { clients } from "./clients";
 import { deals } from "./deals";
+import { referralPartners } from "./hrms";
 
 /** Tracks bulk CSV/XLSX referral lead uploads */
 export const leadBatches = pgTable("lead_batches", {
@@ -43,6 +44,15 @@ export const referralLeads = pgTable(
     referralPartnerName: varchar("referral_partner_name", {
       length: 255,
     }).notNull(),
+    referralPartnerId: uuid("referral_partner_id").references(() => referralPartners.id, {
+      onDelete: "set null",
+    }),
+    referralCommissionAmount: numeric("referral_commission_amount", {
+      precision: 14,
+      scale: 2,
+    })
+      .notNull()
+      .default("0"),
 
     // Lead Contact & Identity
     clientName: varchar("client_name", { length: 255 }).notNull(),
@@ -51,10 +61,9 @@ export const referralLeads = pgTable(
     nationalIdCnic: varchar("national_id_cnic", { length: 50 }),
 
     // Insurance Interest
-    insuranceTypeId: uuid("insurance_type_id").references(
-      () => insuranceTypes.id,
-      { onDelete: "set null" },
-    ),
+    insuranceTypeId: uuid("insurance_type_id").references(() => insuranceTypes.id, {
+      onDelete: "set null",
+    }),
     estimatedPremium: numeric("estimated_premium", { precision: 14, scale: 2 }),
     notes: text("notes"),
 
@@ -65,10 +74,9 @@ export const referralLeads = pgTable(
     assignedTeamId: uuid("assigned_team_id").references(() => teams.id, {
       onDelete: "set null",
     }),
-    assignedTeamLeadId: uuid("assigned_team_lead_id").references(
-      () => profiles.id,
-      { onDelete: "set null" },
-    ),
+    assignedTeamLeadId: uuid("assigned_team_lead_id").references(() => profiles.id, {
+      onDelete: "set null",
+    }),
     assignedDoId: uuid("assigned_do_id").references(() => profiles.id, {
       onDelete: "set null",
     }),
@@ -88,14 +96,8 @@ export const referralLeads = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    index("idx_referral_leads_partner_status").on(
-      table.referralPartnerName,
-      table.status,
-    ),
-    index("idx_referral_leads_team_lead").on(
-      table.assignedTeamLeadId,
-      table.status,
-    ),
+    index("idx_referral_leads_partner_status").on(table.referralPartnerName, table.status),
+    index("idx_referral_leads_team_lead").on(table.assignedTeamLeadId, table.status),
     index("idx_referral_leads_assigned_do").on(table.assignedDoId, table.status),
     index("idx_referral_leads_phone").on(table.phone),
     index("idx_referral_leads_cnic").on(table.nationalIdCnic),

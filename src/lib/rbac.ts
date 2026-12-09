@@ -2,7 +2,7 @@ import "server-only";
 import { cache } from "react";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { db, withDbRetry } from "@/db";
 import { profiles, teams, userRoles } from "@/db/schema";
 
 export type UserRole = "admin" | "management" | "team_lead" | "do";
@@ -53,10 +53,15 @@ export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
     throw new Error("Unauthorized: Authentication required");
   }
 
-  let profile = await db.query.profiles.findFirst({
-    where: eq(profiles.clerkUserId, userId),
-    ...SESSION_PROFILE_QUERY,
-  });
+  // Supavisor occasionally drops a fresh connection; retry instead of letting
+  // a transient pooler hiccup bubble up as an authentication failure (which
+  // redirected users back to /sign-in).
+  let profile = await withDbRetry(() =>
+    db.query.profiles.findFirst({
+      where: eq(profiles.clerkUserId, userId),
+      ...SESSION_PROFILE_QUERY,
+    }),
+  );
 
   // JIT fallback if Svix webhook hasn't created/linked the profile yet
   if (!profile) {
@@ -66,36 +71,45 @@ export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
       throw new Error("Unauthorized: User email not found in session");
     }
 
-    const existingByEmail = await db.query.profiles.findFirst({
-      where: eq(profiles.email, email),
-      ...SESSION_PROFILE_QUERY,
-    });
+    const existingByEmail = await withDbRetry(() =>
+      db.query.profiles.findFirst({
+        where: eq(profiles.email, email),
+        ...SESSION_PROFILE_QUERY,
+      }),
+    );
 
     if (existingByEmail) {
-      await db
-        .update(profiles)
-        .set({ clerkUserId: userId, updatedAt: new Date() })
-        .where(eq(profiles.id, existingByEmail.id));
+      await withDbRetry(() =>
+        db
+          .update(profiles)
+          .set({ clerkUserId: userId, updatedAt: new Date() })
+          .where(eq(profiles.id, existingByEmail.id)),
+      );
       profile = { ...existingByEmail, clerkUserId: userId };
     } else {
       const newProfileId = crypto.randomUUID();
       const fullName =
-        [clerkUser?.firstName, clerkUser?.lastName].filter(Boolean).join(" ") ||
-        email;
-      await db.insert(profiles).values({
-        id: newProfileId,
-        clerkUserId: userId,
-        email,
-        fullName,
-      });
-      await db.insert(userRoles).values({
-        userId: newProfileId,
-        role: "do",
-      });
-      profile = await db.query.profiles.findFirst({
-        where: eq(profiles.id, newProfileId),
-        ...SESSION_PROFILE_QUERY,
-      });
+        [clerkUser?.firstName, clerkUser?.lastName].filter(Boolean).join(" ") || email;
+      await withDbRetry(() =>
+        db.insert(profiles).values({
+          id: newProfileId,
+          clerkUserId: userId,
+          email,
+          fullName,
+        }),
+      );
+      await withDbRetry(() =>
+        db.insert(userRoles).values({
+          userId: newProfileId,
+          role: "do",
+        }),
+      );
+      profile = await withDbRetry(() =>
+        db.query.profiles.findFirst({
+          where: eq(profiles.id, newProfileId),
+          ...SESSION_PROFILE_QUERY,
+        }),
+      );
     }
   }
 
@@ -104,9 +118,7 @@ export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
   }
 
   if (profile.isLocked) {
-    throw new Error(
-      "Forbidden: Your account has been locked by an administrator.",
-    );
+    throw new Error("Forbidden: Your account has been locked by an administrator.");
   }
 
   const primaryRole = (profile.roles?.[0]?.role as UserRole) ?? "do";
@@ -137,9 +149,7 @@ export async function assertAdmin(): Promise<AuthenticatedSession> {
 export async function assertCanDeleteMasterData(): Promise<AuthenticatedSession> {
   const session = await requireSession();
   if (session.role !== "admin") {
-    throw new Error(
-      "Forbidden: Management and subordinate roles cannot delete master data.",
-    );
+    throw new Error("Forbidden: Management and subordinate roles cannot delete master data.");
   }
   return session;
 }
@@ -153,10 +163,10 @@ export async function assertManagementOrAdmin(): Promise<AuthenticatedSession> {
   return session;
 }
 
-/** 3. Team Lead or above (scoped strictly to own team when role === 'team_lead') */
-export async function assertTeamLeadOrAbove(
-  targetTeamId?: string,
-): Promise<AuthenticatedSession> {
+/**
+ * 3. Team Lead or above (scoped strictly to own team when role === 'team_lead')
+ */
+export async function assertTeamLeadOrAbove(targetTeamId?: string): Promise<AuthenticatedSession> {
   const session = await requireSession();
   if (session.role === "admin" || session.role === "management") {
     return session;
@@ -167,14 +177,45 @@ export async function assertTeamLeadOrAbove(
         where: eq(teams.leadId, session.profileId),
       });
       if (!ledTeam || ledTeam.id !== targetTeamId) {
-        throw new Error(
-          "Forbidden: Team Leads may only access or assign within their own team.",
-        );
+        throw new Error("Forbidden: Team Leads may only access or assign within their own team.");
       }
     }
     return session;
   }
   throw new Error("Forbidden: Supervisory access required");
+}
+
+/**
+ * 4. Supervisory action on a specific employee.
+ * Admin/Management are unrestricted; Team Leads may only act on themselves or
+ * employees in the team they lead. Enforces team scope where the plain
+ * `assertTeamLeadOrAbove()` guard does not receive a team id.
+ */
+export async function assertCanManageEmployee(
+  targetProfileId: string,
+): Promise<AuthenticatedSession> {
+  const session = await requireSession();
+  if (session.role === "admin" || session.role === "management") {
+    return session;
+  }
+  if (session.role !== "team_lead") {
+    throw new Error("Forbidden: Supervisory access required");
+  }
+  if (targetProfileId === session.profileId) {
+    return session;
+  }
+
+  const target = await db.query.profiles.findFirst({
+    where: eq(profiles.id, targetProfileId),
+    columns: { teamId: true },
+  });
+  if (!target) {
+    throw new Error("Not Found: Employee does not exist.");
+  }
+  if (!target.teamId) {
+    throw new Error("Forbidden: Team Leads may only manage employees in their own team.");
+  }
+  return assertTeamLeadOrAbove(target.teamId);
 }
 
 /**
@@ -199,10 +240,7 @@ export async function getServerVisibilityScope(): Promise<ServerVisibilityScope>
       columns: { id: true },
     });
     const ledTeamIds = Array.from(
-      new Set([
-        ...ledTeams.map((t) => t.id),
-        ...(session.teamId ? [session.teamId] : []),
-      ]),
+      new Set([...ledTeams.map((t) => t.id), ...(session.teamId ? [session.teamId] : [])]),
     );
 
     return {

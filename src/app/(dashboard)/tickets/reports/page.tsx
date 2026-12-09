@@ -18,8 +18,10 @@ export default async function TicketsReportsPage() {
   return (
     <TicketsClient
       title="Service Desk Reports"
+      showSummary
       tickets={rows.map((r) => ({
         ...r,
+        slaDueAt: r.slaDueAt ? r.slaDueAt.toISOString() : null,
         createdAt: r.createdAt.toISOString(),
       }))}
     />

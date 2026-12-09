@@ -7,10 +7,7 @@ import Decimal from "decimal.js";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtPKR } from "@/lib/format";
-import {
-  SearchableSelect,
-  type SearchableOption,
-} from "@/components/shared/SearchableSelect";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import {
   matchesProductionScope,
   type ProductionScope,
@@ -25,12 +22,7 @@ import {
   type InsurerChartPoint,
   type MonthlyChartPoint,
 } from "@/components/dashboard/DashboardCharts";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableExportButton } from "@/components/shared/TableExportButton";
 import {
   Briefcase,
@@ -77,11 +69,7 @@ interface DashboardClientProps {
   defaultBasePercentage: string;
 }
 
-type FilterMode =
-  | "all"
-  | "my_personal"
-  | "team_do_rollup"
-  | "specific_do";
+type FilterMode = "all" | "my_personal" | "team_do_rollup" | "specific_do";
 
 const MONTH_NAMES = [
   "Jan",
@@ -107,9 +95,7 @@ function computeDealOutstanding(
     let sum = new Decimal(0);
     for (const inst of insts) {
       if (inst.paymentStatus === "paid") continue;
-      const due = new Decimal(inst.grossPremium ?? 0).minus(
-        new Decimal(inst.paidAmount ?? 0),
-      );
+      const due = new Decimal(inst.grossPremium ?? 0).minus(new Decimal(inst.paidAmount ?? 0));
       if (due.gt(0)) sum = sum.plus(due);
     }
     return sum;
@@ -128,9 +114,7 @@ export function DashboardClient({
   defaultBasePercentage,
 }: DashboardClientProps) {
   const router = useRouter();
-  const [filterMode, setFilterMode] = useState<FilterMode>(
-    role === "do" ? "my_personal" : "all",
-  );
+  const [filterMode, setFilterMode] = useState<FilterMode>(role === "do" ? "my_personal" : "all");
   const [selectedDoId, setSelectedDoId] = useState<string>("");
   const [periodMode, setPeriodMode] = useState<"month" | "quarter" | "year">("year");
   const [selectedYear, setSelectedYear] = useState<string>("all");
@@ -234,23 +218,25 @@ export function DashboardClient({
       const dealInsts = (instMap.get(d.id) ?? []) as Array<
         FinancialInstallmentInput & { paidDate?: string | null }
       >;
-      const paidInsts = dealInsts.filter(
-        (i) => i.paymentStatus === "paid" && Boolean(i.paidDate),
-      );
+      const paidInsts = dealInsts.filter((i) => i.paymentStatus === "paid" && Boolean(i.paidDate));
       if (paidInsts.length > 0) {
         return paidInsts.some((i) => matchesDate(i.paidDate));
       }
       return matchesDate(d.paymentReceiveDate || d.createdAt);
     });
-  }, [deals, installments, productionScope, selectedYear, selectedMonth, selectedStageId]);
+  }, [
+    deals,
+    installments,
+    productionScope,
+    selectedYear,
+    selectedMonth,
+    periodMode,
+    selectedQuarter,
+    selectedStageId,
+  ]);
 
   const metrics = useMemo(
-    () =>
-      computeUnifiedFinancialMetrics(
-        filteredDeals,
-        installmentsMap,
-        defaultBasePercentage,
-      ),
+    () => computeUnifiedFinancialMetrics(filteredDeals, installmentsMap, defaultBasePercentage),
     [filteredDeals, installmentsMap, defaultBasePercentage],
   );
 
@@ -300,14 +286,9 @@ export function DashboardClient({
         }
         if (!d.isWon && !d.isLost) {
           inProgressCount += 1;
-          inProgressAmount = inProgressAmount.plus(
-            new Decimal(d.grossPremium ?? 0),
-          );
+          inProgressAmount = inProgressAmount.plus(new Decimal(d.grossPremium ?? 0));
         }
-        const out = computeDealOutstanding(
-          d,
-          installmentsMap.get(d.id) ?? [],
-        );
+        const out = computeDealOutstanding(d, installmentsMap.get(d.id) ?? []);
         if (out.gt(0)) {
           outstandingCount += 1;
           outstandingAmount = outstandingAmount.plus(out);
@@ -371,9 +352,7 @@ export function DashboardClient({
       const m = dt.getMonth();
       const key = `${y}-${String(m).padStart(2, "0")}`;
       const label =
-        selectedYear === "all"
-          ? `${MONTH_NAMES[m]} ${String(y).slice(-2)}`
-          : MONTH_NAMES[m];
+        selectedYear === "all" ? `${MONTH_NAMES[m]} ${String(y).slice(-2)}` : MONTH_NAMES[m];
       const existing = buckets.get(key);
       if (existing) {
         existing.deals.push(d);
@@ -458,9 +437,7 @@ export function DashboardClient({
     for (const d of filteredDeals) {
       if (d.isLost) continue;
       sum = sum.plus(
-        new Decimal(d.netPremium ?? 0)
-          .times(new Decimal(d.commissionPercentage ?? 0))
-          .div(100),
+        new Decimal(d.netPremium ?? 0).times(new Decimal(d.commissionPercentage ?? 0)).div(100),
       );
     }
     return sum.toNumber();
@@ -520,8 +497,7 @@ export function DashboardClient({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
           <p className="text-sm text-muted-foreground">
-            Business overview across fresh business, renewals, and combined
-            performance
+            Business overview across fresh business, renewals, and combined performance
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -546,11 +522,7 @@ export function DashboardClient({
               createdAt: String(d.createdAt).slice(0, 10),
             }))}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => router.refresh()}
-          >
+          <Button variant="outline" size="sm" onClick={() => router.refresh()}>
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
             Refresh
           </Button>
@@ -571,8 +543,7 @@ export function DashboardClient({
         <span>
           <strong>Renewal pipeline (next 60 days):</strong>{" "}
           <Link href="/renewals" className="underline hover:text-sky-700">
-            {upcomingRenewalsCount}{" "}
-            {upcomingRenewalsCount === 1 ? "policy" : "policies"}
+            {upcomingRenewalsCount} {upcomingRenewalsCount === 1 ? "policy" : "policies"}
           </Link>{" "}
           · Lost deals are excluded from all financial totals below
         </span>
@@ -592,9 +563,7 @@ export function DashboardClient({
               {(() => {
                 const active = [
                   selectedYear !== "all",
-                  periodMode === "quarter"
-                    ? selectedQuarter !== "all"
-                    : selectedMonth !== "all",
+                  periodMode === "quarter" ? selectedQuarter !== "all" : selectedMonth !== "all",
                   selectedUserId !== "all",
                   selectedStageId !== "all",
                 ].filter(Boolean).length;
@@ -684,15 +653,10 @@ export function DashboardClient({
             <CardContent className="p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm">
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full ${row.dotColor}`}
-                  />
-                  <span className="font-semibold text-foreground">
-                    {row.title}
-                  </span>
+                  <span className={`h-2.5 w-2.5 rounded-full ${row.dotColor}`} />
+                  <span className="font-semibold text-foreground">{row.title}</span>
                   <span className="text-muted-foreground">
-                    {fmtPKR(row.inProgressAmount)} in progress ·{" "}
-                    {row.totalCount} deals
+                    {fmtPKR(row.inProgressAmount)} in progress · {row.totalCount} deals
                   </span>
                 </div>
                 {row.key === "total" && (
@@ -704,77 +668,69 @@ export function DashboardClient({
 
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-9">
                 {row.stageStats
-                  .filter(
-                    (st) => selectedStageId === "all" || st.id === selectedStageId,
-                  )
+                  .filter((st) => selectedStageId === "all" || st.id === selectedStageId)
                   .map((st) => {
-                  const bgClass = st.isWon
-                    ? "bg-emerald-50/80 border-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-800/60"
-                    : st.isLost
-                      ? "bg-rose-50/80 border-rose-100 dark:bg-rose-950/40 dark:border-rose-800/60"
-                      : "bg-slate-50/70 border-slate-100 dark:bg-slate-800/60 dark:border-slate-700/70";
-                  const textClass = st.isWon
-                    ? "text-emerald-700 dark:text-emerald-400"
-                    : st.isLost
-                      ? "text-rose-700 dark:text-rose-400"
-                      : "text-foreground";
-                  return (
-                    <button
-                      type="button"
-                      key={st.id}
-                      onClick={() =>
-                        setDrillDown({
-                          rowKey: row.key,
-                          rowTitle: row.title,
-                          stageId: st.id,
-                          stageName: st.name,
-                        })
-                      }
-                      className={`text-left rounded-md border p-2.5 cursor-pointer hover:ring-1 hover:ring-primary/40 transition-shadow ${bgClass}`}
-                    >
-                      <p className="text-[11px] font-medium text-muted-foreground leading-tight break-words">
-                        {st.name}
-                      </p>
-                      <p
-                        className={`mt-1 text-sm font-bold tabular-nums ${textClass}`}
+                    const bgClass = st.isWon
+                      ? "bg-emerald-50/80 border-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-800/60"
+                      : st.isLost
+                        ? "bg-rose-50/80 border-rose-100 dark:bg-rose-950/40 dark:border-rose-800/60"
+                        : "bg-slate-50/70 border-slate-100 dark:bg-slate-800/60 dark:border-slate-700/70";
+                    const textClass = st.isWon
+                      ? "text-emerald-700 dark:text-emerald-400"
+                      : st.isLost
+                        ? "text-rose-700 dark:text-rose-400"
+                        : "text-foreground";
+                    return (
+                      <button
+                        type="button"
+                        key={st.id}
+                        onClick={() =>
+                          setDrillDown({
+                            rowKey: row.key,
+                            rowTitle: row.title,
+                            stageId: st.id,
+                            stageName: st.name,
+                          })
+                        }
+                        className={`text-left rounded-md border p-2.5 cursor-pointer hover:ring-1 hover:ring-primary/40 transition-shadow ${bgClass}`}
                       >
-                        {fmtPKR(st.amount)}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground">
-                        {st.count} deals
-                      </p>
-                    </button>
-                  );
-                })}
+                        <p className="text-[11px] font-medium text-muted-foreground leading-tight break-words">
+                          {st.name}
+                        </p>
+                        <p className={`mt-1 text-sm font-bold tabular-nums ${textClass}`}>
+                          {fmtPKR(st.amount)}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">{st.count} deals</p>
+                      </button>
+                    );
+                  })}
                 {selectedStageId === "all" && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setDrillDown({
-                      rowKey: row.key,
-                      rowTitle: row.title,
-                      stageId: "__outstanding__",
-                      stageName: "Outstanding Premium",
-                    })
-                  }
-                  className="text-left rounded-md border border-amber-100 bg-amber-50/80 dark:border-amber-800/60 dark:bg-amber-950/40 p-2.5 cursor-pointer hover:ring-1 hover:ring-amber-400 transition-shadow"
-                >
-                  <p className="text-[11px] font-medium text-muted-foreground leading-tight break-words">
-                    Outstanding Premium
-                  </p>
-                  <p className="mt-1 text-sm font-bold tabular-nums text-amber-700 dark:text-amber-400">
-                    {fmtPKR(row.outstandingAmount)}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {row.outstandingCount} deals due
-                  </p>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDrillDown({
+                        rowKey: row.key,
+                        rowTitle: row.title,
+                        stageId: "__outstanding__",
+                        stageName: "Outstanding Premium",
+                      })
+                    }
+                    className="text-left rounded-md border border-amber-100 bg-amber-50/80 dark:border-amber-800/60 dark:bg-amber-950/40 p-2.5 cursor-pointer hover:ring-1 hover:ring-amber-400 transition-shadow"
+                  >
+                    <p className="text-[11px] font-medium text-muted-foreground leading-tight break-words">
+                      Outstanding Premium
+                    </p>
+                    <p className="mt-1 text-sm font-bold tabular-nums text-amber-700 dark:text-amber-400">
+                      {fmtPKR(row.outstandingAmount)}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      {row.outstandingCount} deals due
+                    </p>
+                  </button>
                 )}
               </div>
 
-              <p className="mt-2 text-xs text-muted-foreground">
-                {row.subtitle}
-              </p>
+              <p className="mt-2 text-xs text-muted-foreground">{row.subtitle}</p>
             </CardContent>
           </Card>
         ))}
@@ -792,9 +748,7 @@ export function DashboardClient({
                     <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                       {kpi.label}
                     </p>
-                    <p className="mt-1.5 text-lg font-bold tabular-nums">
-                      {kpi.value}
-                    </p>
+                    <p className="mt-1.5 text-lg font-bold tabular-nums">{kpi.value}</p>
                   </div>
                   <div className={`rounded-lg p-2 ${kpi.color}`}>
                     <Icon className="h-4 w-4" />
@@ -807,52 +761,34 @@ export function DashboardClient({
       </div>
 
       {/* Recharts Graphs with Data Labels */}
-      <DashboardCharts
-        monthlyData={monthlyChartData}
-        insurerData={insurerChartData}
-      />
+      <DashboardCharts monthlyData={monthlyChartData} insurerData={insurerChartData} />
 
       {/* Pipeline by Stage */}
       <Card>
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
-            <CardTitle className="text-base font-semibold">
-              Pipeline by Stage
-            </CardTitle>
-            <Link
-              href="/deals"
-              className="text-xs font-medium text-blue-600 hover:underline"
-            >
+            <CardTitle className="text-base font-semibold">Pipeline by Stage</CardTitle>
+            <Link href="/deals" className="text-xs font-medium text-blue-600 hover:underline">
               View all deals →
             </Link>
           </div>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7">
-            {totalRow.stageStats.map((st) => (
-              <div
-                key={st.id}
-                className="rounded-lg border bg-card p-3 shadow-xs"
-              >
-                <p className="truncate text-xs text-muted-foreground">
-                  {st.name}
-                </p>
-                <p className="mt-1 text-lg font-bold tabular-nums">
-                  {st.count}
-                </p>
-                <p className="text-xs tabular-nums text-muted-foreground">
-                  {fmtPKR(st.amount)}
-                </p>
-              </div>
-            ))}
+            {totalRow.stageStats
+              .filter((st) => selectedStageId === "all" || st.id === selectedStageId)
+              .map((st) => (
+                <div key={st.id} className="rounded-lg border bg-card p-3 shadow-xs">
+                  <p className="truncate text-xs text-muted-foreground">{st.name}</p>
+                  <p className="mt-1 text-lg font-bold tabular-nums">{st.count}</p>
+                  <p className="text-xs tabular-nums text-muted-foreground">{fmtPKR(st.amount)}</p>
+                </div>
+              ))}
           </div>
         </CardContent>
       </Card>
 
-      <Dialog
-        open={Boolean(drillDown)}
-        onOpenChange={(open) => !open && setDrillDown(null)}
-      >
+      <Dialog open={Boolean(drillDown)} onOpenChange={(open) => !open && setDrillDown(null)}>
         <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
@@ -898,20 +834,13 @@ export function DashboardClient({
                     {list.map((d) => (
                       <tr key={d.id} className="border-t hover:bg-muted/30">
                         <td className="p-2 font-medium">
-                          <Link
-                            href={`/deals/${d.id}`}
-                            className="text-primary hover:underline"
-                          >
+                          <Link href={`/deals/${d.id}`} className="text-primary hover:underline">
                             {d.dealNumber}
                           </Link>
                         </td>
                         <td className="p-2 capitalize">{d.dealType}</td>
-                        <td className="p-2 text-right">
-                          {fmtPKR(Number(d.grossPremium || 0))}
-                        </td>
-                        <td className="p-2 text-right">
-                          {fmtPKR(Number(d.netPremium || 0))}
-                        </td>
+                        <td className="p-2 text-right">{fmtPKR(Number(d.grossPremium || 0))}</td>
+                        <td className="p-2 text-right">{fmtPKR(Number(d.netPremium || 0))}</td>
                         <td className="p-2 text-right">
                           {fmtPKR(d.isWon ? Number(d.taggedPremium || 0) : 0)}
                         </td>

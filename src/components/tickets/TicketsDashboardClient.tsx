@@ -28,6 +28,7 @@ interface TicketsDashboardClientProps {
     total: number;
     open: number;
     inProgress: number;
+    waiting: number;
     resolved: number;
     closed: number;
   };
@@ -93,7 +94,7 @@ export function TicketsDashboardClient({
   return (
     <div className="space-y-6">
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
         <div className="rounded-lg border bg-card p-4">
           <div className="text-sm text-muted-foreground">Total Tickets</div>
           <div className="mt-1 text-2xl font-semibold tabular-nums">
@@ -110,6 +111,12 @@ export function TicketsDashboardClient({
           <div className="text-sm text-muted-foreground">In Progress</div>
           <div className="mt-1 text-2xl font-semibold tabular-nums">
             {kpis.inProgress}
+          </div>
+        </div>
+        <div className="rounded-lg border bg-card p-4">
+          <div className="text-sm text-muted-foreground">Waiting</div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">
+            {kpis.waiting}
           </div>
         </div>
         <div className="rounded-lg border bg-card p-4">

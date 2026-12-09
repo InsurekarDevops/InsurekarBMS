@@ -1,13 +1,12 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
-import { toast } from "sonner";
-import { createTicketAction } from "@/actions/support.actions";
+import { useMemo, useState } from "react";
+import Link from "next/link";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { SearchInput } from "@/components/shared/TableControls";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import {
   Table,
   TableBody,
@@ -27,15 +26,26 @@ export interface TicketListItem {
   priority: string;
   status: string;
   slaBreached: boolean;
+  slaDueAt: string | null;
   dueDate: string | null;
   assigneeName: string | null;
   createdAt: string;
 }
 
-export function TicketsClient({ title, tickets }: { title: string; tickets: TicketListItem[] }) {
+interface TicketsClientProps {
+  title: string;
+  tickets: TicketListItem[];
+  showSla?: boolean;
+  showSummary?: boolean;
+}
+
+export function TicketsClient({
+  title,
+  tickets,
+  showSla = false,
+  showSummary = false,
+}: TicketsClientProps) {
   const [search, setSearch] = useState("");
-  const [subject, setSubject] = useState("");
-  const [isPending, startTransition] = useTransition();
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -45,22 +55,16 @@ export function TicketsClient({ title, tickets }: { title: string; tickets: Tick
     );
   }, [tickets, search]);
 
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!subject.trim()) return;
-    startTransition(async () => {
-      const res = await createTicketAction({
-        subject: subject.trim(),
-        department: "operations",
-        priority: "medium",
-      });
-      if (res.error) toast.error(res.error);
-      else {
-        setSubject("");
-        toast.success(`Ticket ${res.data?.ticketNumber ?? ""} created`);
-      }
-    });
-  };
+  const summary = useMemo(
+    () => ({
+      total: tickets.length,
+      active: tickets.filter((t) => ["new", "open", "in_progress", "waiting"].includes(t.status))
+        .length,
+      resolved: tickets.filter((t) => ["resolved", "closed"].includes(t.status)).length,
+      breached: tickets.filter((t) => t.slaBreached).length,
+    }),
+    [tickets],
+  );
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
@@ -69,18 +73,33 @@ export function TicketsClient({ title, tickets }: { title: string; tickets: Tick
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="text-sm text-muted-foreground">{filtered.length} service desk tickets.</p>
         </div>
-        <form onSubmit={handleCreate} className="flex items-center gap-2">
-          <Input
-            value={subject}
-            onChange={(e) => setSubject(e.target.value)}
-            placeholder="New ticket subject..."
-            className="w-64 h-9"
-          />
-          <Button type="submit" size="sm" disabled={isPending}>
+        <Button asChild size="sm">
+          <Link href="/tickets/new">
             <Plus className="h-4 w-4 mr-1" /> New Ticket
-          </Button>
-        </form>
+          </Link>
+        </Button>
       </div>
+
+      {showSummary && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-lg border bg-card p-4">
+            <div className="text-sm text-muted-foreground">Total Tickets</div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{summary.total}</div>
+          </div>
+          <div className="rounded-lg border bg-card p-4">
+            <div className="text-sm text-muted-foreground">Active</div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{summary.active}</div>
+          </div>
+          <div className="rounded-lg border bg-card p-4">
+            <div className="text-sm text-muted-foreground">Resolved</div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{summary.resolved}</div>
+          </div>
+          <div className="rounded-lg border bg-card p-4">
+            <div className="text-sm text-muted-foreground">SLA Breached</div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">{summary.breached}</div>
+          </div>
+        </div>
+      )}
 
       <SearchInput
         value={search}
@@ -99,6 +118,7 @@ export function TicketsClient({ title, tickets }: { title: string; tickets: Tick
                 <TableHead>Assignee</TableHead>
                 <TableHead>Due Date</TableHead>
                 <TableHead>Status</TableHead>
+                {showSla && <TableHead>SLA</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -112,11 +132,27 @@ export function TicketsClient({ title, tickets }: { title: string; tickets: Tick
                   <TableCell>
                     <StatusBadge status={t.status} />
                   </TableCell>
+                  {showSla && (
+                    <TableCell>
+                      {t.slaBreached ? (
+                        <Badge variant="secondary" className="bg-red-100 text-red-700">
+                          Breached
+                        </Badge>
+                      ) : (
+                        <span className="text-muted-foreground">
+                          {t.slaDueAt ? `Due ${fmtDate(t.slaDueAt)}` : "—"}
+                        </span>
+                      )}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
               {filtered.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={6} className="text-center py-10 text-muted-foreground">
+                  <TableCell
+                    colSpan={showSla ? 7 : 6}
+                    className="text-center py-10 text-muted-foreground"
+                  >
                     No tickets found.
                   </TableCell>
                 </TableRow>

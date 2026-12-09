@@ -7,6 +7,12 @@ import { db } from "@/db";
 import { tasks, tickets } from "@/db/schema";
 import { requireSession } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
+import {
+  buildTicketNumber,
+  computeSlaDueAt,
+  TICKET_DEPARTMENTS,
+  TICKET_PRIORITIES,
+} from "@/lib/service-desk";
 
 const CreateTaskSchema = z.object({
   title: z.string().min(2, "Task title is required").max(200),
@@ -26,10 +32,8 @@ const UpdateTaskStatusSchema = z.object({
 const CreateTicketSchema = z.object({
   subject: z.string().min(3, "Subject is required").max(200),
   description: z.string().max(2000).optional(),
-  department: z
-    .enum(["operations", "accounts", "sales", "underwriting", "it"])
-    .default("operations"),
-  priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
+  department: z.enum(TICKET_DEPARTMENTS).default("operations"),
+  priority: z.enum(TICKET_PRIORITIES).default("medium"),
 });
 
 export async function createTaskAction(input: z.infer<typeof CreateTaskSchema>) {
@@ -87,17 +91,18 @@ export async function createTicketAction(input: z.infer<typeof CreateTicketSchem
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = CreateTicketSchema.parse(input);
-    const ticketNumber = `TKT-${Date.now().toString().slice(-6)}`;
 
     const [created] = await db
       .insert(tickets)
       .values({
-        ticketNumber,
+        ticketNumber: buildTicketNumber(),
         subject: parsed.subject,
         description: parsed.description ?? null,
         department: parsed.department,
         priority: parsed.priority,
         status: "new",
+        assignedTeamId: session.teamId ?? null,
+        slaDueAt: computeSlaDueAt(parsed.priority),
         createdBy: session.profileId,
       })
       .returning({ id: tickets.id, ticketNumber: tickets.ticketNumber });
@@ -108,12 +113,26 @@ export async function createTicketAction(input: z.infer<typeof CreateTicketSchem
   });
 }
 
-
 export async function deleteTaskAction(id: string) {
   return safeActionHandler(async () => {
-    await requireSession();
+    const session = await requireSession();
     const taskId = z.string().uuid().parse(id);
-    await db.delete(tasks).where(eq(tasks.id, taskId));
+
+    const isPrivileged = session.role === "admin" || session.role === "management";
+
+    const where = isPrivileged
+      ? eq(tasks.id, taskId)
+      : and(
+          eq(tasks.id, taskId),
+          or(eq(tasks.createdBy, session.profileId), eq(tasks.assignedTo, session.profileId)),
+        );
+
+    const deleted = await db.delete(tasks).where(where).returning({ id: tasks.id });
+
+    if (deleted.length === 0) {
+      throw new Error("Forbidden: You can only delete your own tasks.");
+    }
+
     revalidatePath("/tasks");
     return { deleted: true };
   });
