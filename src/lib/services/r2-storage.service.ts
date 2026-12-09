@@ -13,6 +13,7 @@ export const ALLOWED_FOLDERS = [
   "underwriting",
   "tickets",
   "refunds",
+  "expenses",
   "general",
 ] as const;
 
@@ -60,9 +61,7 @@ function getR2Config() {
   const bucketName = process.env.R2_BUCKET_NAME?.trim();
 
   if (!accountId || !accessKeyId || !secretAccessKey || !bucketName) {
-    throw new Error(
-      "Document storage is not configured. Please contact support.",
-    );
+    throw new Error("Document storage is not configured. Please contact support.");
   }
 
   return { accountId, accessKeyId, secretAccessKey, bucketName };
@@ -107,7 +106,10 @@ export function isAllowedFolder(value: string): value is R2Folder {
 
 export function isAllowedContentType(mime: string, fileName: string): boolean {
   const normalizedMime = mime.trim().toLowerCase().split(";")[0];
-  const extMatch = fileName.trim().toLowerCase().match(/\.[a-z0-9]+$/);
+  const extMatch = fileName
+    .trim()
+    .toLowerCase()
+    .match(/\.[a-z0-9]+$/);
   const ext = extMatch ? extMatch[0] : "";
 
   if (normalizedMime && ALLOWED_MIME_TYPES.has(normalizedMime)) {
@@ -119,11 +121,7 @@ export function isAllowedContentType(mime: string, fileName: string): boolean {
   return false;
 }
 
-export function buildR2ObjectKey(
-  folder: R2Folder,
-  entityId: string,
-  fileName: string,
-): string {
+export function buildR2ObjectKey(folder: R2Folder, entityId: string, fileName: string): string {
   const safeEntity = entityId.replace(/[^A-Za-z0-9_-]/g, "");
   if (!safeEntity) {
     throw new Error("Validation: Invalid entity identifier for storage key.");
@@ -187,7 +185,10 @@ const INLINE_CONTENT_TYPES: Record<string, string> = {
 /** Infers an inline browser-safe Content-Type from a file extension. */
 export function inferInlineContentType(fileName?: string): string | undefined {
   if (!fileName) return undefined;
-  const match = fileName.trim().toLowerCase().match(/\.[a-z0-9]+$/);
+  const match = fileName
+    .trim()
+    .toLowerCase()
+    .match(/\.[a-z0-9]+$/);
   return match ? INLINE_CONTENT_TYPES[match[0]] : undefined;
 }
 
@@ -202,17 +203,13 @@ export async function getPresignedDownloadUrl(params: {
   const disposition = safeName
     ? `${params.inline ? "inline" : "attachment"}; filename="${safeName}"`
     : undefined;
-  const responseContentType = params.inline
-    ? inferInlineContentType(safeName)
-    : undefined;
+  const responseContentType = params.inline ? inferInlineContentType(safeName) : undefined;
 
   const cmd = new GetObjectCommand({
     Bucket: bucket,
     Key: params.key,
     ...(disposition ? { ResponseContentDisposition: disposition } : {}),
-    ...(responseContentType
-      ? { ResponseContentType: responseContentType }
-      : {}),
+    ...(responseContentType ? { ResponseContentType: responseContentType } : {}),
   });
 
   return getSignedUrl(client, cmd, {

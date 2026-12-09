@@ -1,7 +1,8 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, sql } from "drizzle-orm";
+import Decimal from "decimal.js";
+import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -11,6 +12,8 @@ import {
   employeeExpenses,
   employeeLoansPerks,
   employeeProfiles,
+  hrmsPayrollRuns,
+  payslips,
   performanceReviews,
   profiles,
   queryLogs,
@@ -30,6 +33,31 @@ const MoneySchema = z
   .trim()
   .regex(/^\d+(\.\d{1,2})?$/, "Validation: Enter a valid numeric amount")
   .default("0");
+
+const PAYROLL_MONTHS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+
+function pad2(value: number) {
+  return String(value).padStart(2, "0");
+}
+
+function payrollPeriodBounds(month: number, year: number) {
+  const start = `${year}-${pad2(month)}-01`;
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  const end = `${nextYear}-${pad2(nextMonth)}-01`;
+  return { start, end };
+}
+
+/** Weekdays (Mon–Fri) in the selected month, used as the payroll day rate denominator. */
+function countWorkingDays(month: number, year: number) {
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  let count = 0;
+  for (let day = 1; day <= days; day += 1) {
+    const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) count += 1;
+  }
+  return count;
+}
 
 export async function createReferralPartnerAction(input: {
   name: string;
@@ -291,6 +319,7 @@ export async function advanceExpenseStatusAction(input: {
   nextStatus: "line_manager_approved" | "admin_ops_approved" | "accounts_settled" | "rejected";
   adjustedAmount?: string;
   accountsNotes?: string;
+  rejectionReason?: string;
 }) {
   return safeActionHandler(async () => {
     const session = await assertTeamLeadOrAbove();
@@ -305,6 +334,7 @@ export async function advanceExpenseStatusAction(input: {
         ]),
         adjustedAmount: MoneySchema.optional(),
         accountsNotes: z.string().trim().max(500).optional(),
+        rejectionReason: z.string().trim().max(500).optional(),
       })
       .parse(input);
 
@@ -332,14 +362,22 @@ export async function advanceExpenseStatusAction(input: {
     };
     if (parsed.nextStatus === "line_manager_approved") {
       patch.lineManagerApprovedBy = session.profileId;
+      patch.lineManagerApprovedAt = new Date();
+      patch.rejectionReason = null;
     } else if (parsed.nextStatus === "admin_ops_approved") {
       patch.adminOpsApprovedBy = session.profileId;
+      patch.adminOpsApprovedAt = new Date();
+      patch.rejectionReason = null;
     } else if (parsed.nextStatus === "accounts_settled") {
       patch.accountsSettledBy = session.profileId;
+      patch.accountsSettledAt = new Date();
       patch.accountsNotes = parsed.accountsNotes || null;
+      patch.rejectionReason = null;
       if (parsed.adjustedAmount && Number(parsed.adjustedAmount) > 0) {
         patch.amount = parsed.adjustedAmount;
       }
+    } else if (parsed.nextStatus === "rejected") {
+      patch.rejectionReason = parsed.rejectionReason || "No reason provided.";
     }
 
     await db.update(employeeExpenses).set(patch).where(eq(employeeExpenses.id, parsed.expenseId));
@@ -347,6 +385,377 @@ export async function advanceExpenseStatusAction(input: {
     revalidatePath("/hrms");
     revalidatePath("/hrms/expenses");
     return { updated: true };
+  });
+}
+
+export async function attachExpenseReceiptAction(input: {
+  expenseId: string;
+  receiptUrl: string;
+  receiptName: string;
+}) {
+  return safeActionHandler(async () => {
+    const session = await requireSession();
+    const parsed = z
+      .object({
+        expenseId: z.string().uuid(),
+        receiptUrl: z.string().trim().min(1, "Validation: Receipt is required").max(500),
+        receiptName: z.string().trim().min(1, "Validation: Receipt name is required").max(200),
+      })
+      .parse(input);
+
+    const expense = await db.query.employeeExpenses.findFirst({
+      where: eq(employeeExpenses.id, parsed.expenseId),
+      columns: { profileId: true, status: true },
+    });
+    if (!expense) {
+      throw new Error("Not Found: Expense does not exist.");
+    }
+
+    const canManage = await assertCanManageEmployee(expense.profileId)
+      .then(() => true)
+      .catch(() => false);
+    if (expense.profileId !== session.profileId && !canManage) {
+      throw new Error("Forbidden: You cannot attach a receipt to this expense.");
+    }
+
+    if (expense.status !== "submitted") {
+      throw new Error(
+        "Forbidden: Receipts can only be attached while the expense is awaiting line-manager approval.",
+      );
+    }
+
+    if (!parsed.receiptUrl.startsWith(`expenses/${parsed.expenseId}/`)) {
+      throw new Error("Validation: Receipt does not belong to this expense.");
+    }
+
+    await db
+      .update(employeeExpenses)
+      .set({
+        receiptUrl: parsed.receiptUrl,
+        receiptName: parsed.receiptName,
+        updatedAt: new Date(),
+      })
+      .where(eq(employeeExpenses.id, parsed.expenseId));
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/expenses");
+    return { updated: true };
+  });
+}
+
+export async function generatePayrollRunAction(input: {
+  month: number;
+  year: number;
+  notes?: string;
+}) {
+  return safeActionHandler(async () => {
+    const session = await assertManagementOrAdmin();
+    const parsed = z
+      .object({
+        month: z.number().int().min(1).max(12),
+        year: z.number().int().min(2020).max(2100),
+        notes: z.string().trim().max(500).optional(),
+      })
+      .parse(input);
+
+    if (!PAYROLL_MONTHS.has(parsed.month)) {
+      throw new Error("Validation: Invalid payroll month.");
+    }
+
+    const existing = await db.query.hrmsPayrollRuns.findFirst({
+      where: and(eq(hrmsPayrollRuns.month, parsed.month), eq(hrmsPayrollRuns.year, parsed.year)),
+      columns: { id: true },
+    });
+    if (existing) {
+      throw new Error("Validation: A payroll run already exists for this month.");
+    }
+
+    const { start, end } = payrollPeriodBounds(parsed.month, parsed.year);
+
+    const staff = await db
+      .select({
+        profileId: employeeProfiles.profileId,
+        baseSalary: employeeProfiles.baseSalary,
+        exitDate: employeeProfiles.exitDate,
+      })
+      .from(employeeProfiles);
+
+    // Employees who left before the period starts are excluded; an employee
+    // leaving mid-month is still paid for the period and cleared manually.
+    const activeStaff = staff.filter((row) => !row.exitDate || row.exitDate >= start);
+    if (activeStaff.length === 0) {
+      throw new Error("Validation: No employees are available for this payroll period.");
+    }
+
+    const attendanceRows = await db
+      .select({ profileId: employeeAttendance.profileId, status: employeeAttendance.status })
+      .from(employeeAttendance)
+      .where(
+        and(
+          gte(employeeAttendance.attendanceDate, start),
+          lt(employeeAttendance.attendanceDate, end),
+        ),
+      );
+
+    const absentDaysByProfile = new Map<string, Decimal>();
+    for (const row of attendanceRows) {
+      if (row.status !== "absent" && row.status !== "half_day") continue;
+      const current = absentDaysByProfile.get(row.profileId) ?? new Decimal(0);
+      absentDaysByProfile.set(row.profileId, current.plus(row.status === "absent" ? 1 : 0.5));
+    }
+
+    const loanRows = await db
+      .select({
+        profileId: employeeLoansPerks.profileId,
+        monthlyDeduction: employeeLoansPerks.monthlyDeduction,
+        remainingBalance: employeeLoansPerks.remainingBalance,
+      })
+      .from(employeeLoansPerks)
+      .where(and(eq(employeeLoansPerks.entryType, "loan"), eq(employeeLoansPerks.isActive, true)));
+
+    const loanDeductionByProfile = new Map<string, Decimal>();
+    for (const loan of loanRows) {
+      const remaining = new Decimal(loan.remainingBalance || 0);
+      if (remaining.lte(0)) continue;
+      const due = Decimal.min(new Decimal(loan.monthlyDeduction || 0), remaining);
+      const current = loanDeductionByProfile.get(loan.profileId) ?? new Decimal(0);
+      loanDeductionByProfile.set(loan.profileId, current.plus(due));
+    }
+
+    const workingDays = countWorkingDays(parsed.month, parsed.year);
+    const values = activeStaff.map((employee) => {
+      const base = new Decimal(employee.baseSalary || 0);
+      const perDayRate = workingDays > 0 ? base.div(workingDays) : new Decimal(0);
+      const absentDays = absentDaysByProfile.get(employee.profileId) ?? new Decimal(0);
+      const absentDeduction = perDayRate.mul(absentDays);
+      const loanDeduction = loanDeductionByProfile.get(employee.profileId) ?? new Decimal(0);
+      const netPay = base.minus(absentDeduction).minus(loanDeduction);
+
+      return {
+        profileId: employee.profileId,
+        baseSalary: base.toFixed(2),
+        allowances: "0.00",
+        workingDays,
+        absentDays: absentDays.toFixed(1),
+        perDayRate: perDayRate.toFixed(2),
+        absentDeduction: absentDeduction.toFixed(2),
+        loanDeduction: loanDeduction.toFixed(2),
+        otherDeductions: "0.00",
+        netPay: Decimal.max(netPay, 0).toFixed(2),
+      };
+    });
+
+    const [run] = await db
+      .insert(hrmsPayrollRuns)
+      .values({
+        month: parsed.month,
+        year: parsed.year,
+        status: "draft",
+        notes: parsed.notes || null,
+        createdBy: session.profileId,
+      })
+      .returning({ id: hrmsPayrollRuns.id });
+
+    await db.insert(payslips).values(
+      values.map((value) => ({
+        ...value,
+        runId: run.id,
+      })),
+    );
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/payroll");
+    return { runId: run.id, payslips: values.length };
+  });
+}
+
+export async function updatePayslipAction(input: {
+  payslipId: string;
+  allowances: string;
+  otherDeductions: string;
+  notes?: string;
+}) {
+  return safeActionHandler(async () => {
+    await assertManagementOrAdmin();
+    const parsed = z
+      .object({
+        payslipId: z.string().uuid(),
+        allowances: MoneySchema,
+        otherDeductions: MoneySchema,
+        notes: z.string().trim().max(500).optional(),
+      })
+      .parse(input);
+
+    const slip = await db.query.payslips.findFirst({
+      where: eq(payslips.id, parsed.payslipId),
+      columns: {
+        runId: true,
+        baseSalary: true,
+        absentDeduction: true,
+        loanDeduction: true,
+      },
+    });
+    if (!slip) {
+      throw new Error("Not Found: Payslip does not exist.");
+    }
+
+    const run = await db.query.hrmsPayrollRuns.findFirst({
+      where: eq(hrmsPayrollRuns.id, slip.runId),
+      columns: { status: true },
+    });
+    if (!run || run.status !== "draft") {
+      throw new Error("Forbidden: Only draft payroll runs can be edited.");
+    }
+
+    const netPay = new Decimal(slip.baseSalary)
+      .plus(parsed.allowances)
+      .minus(slip.absentDeduction)
+      .minus(slip.loanDeduction)
+      .minus(parsed.otherDeductions);
+
+    await db
+      .update(payslips)
+      .set({
+        allowances: new Decimal(parsed.allowances).toFixed(2),
+        otherDeductions: new Decimal(parsed.otherDeductions).toFixed(2),
+        netPay: Decimal.max(netPay, 0).toFixed(2),
+        notes: parsed.notes || null,
+        updatedAt: new Date(),
+      })
+      .where(eq(payslips.id, parsed.payslipId));
+
+    revalidatePath("/hrms/payroll");
+    return { updated: true };
+  });
+}
+
+export async function approvePayrollRunAction(input: { runId: string }) {
+  return safeActionHandler(async () => {
+    const session = await assertManagementOrAdmin();
+    const parsed = z.object({ runId: z.string().uuid() }).parse(input);
+
+    const run = await db.query.hrmsPayrollRuns.findFirst({
+      where: eq(hrmsPayrollRuns.id, parsed.runId),
+      columns: { status: true },
+    });
+    if (!run) {
+      throw new Error("Not Found: Payroll run does not exist.");
+    }
+    if (run.status !== "draft") {
+      throw new Error("Forbidden: Only draft payroll runs can be approved.");
+    }
+
+    await db
+      .update(hrmsPayrollRuns)
+      .set({
+        status: "approved",
+        approvedBy: session.profileId,
+        approvedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(hrmsPayrollRuns.id, parsed.runId));
+
+    revalidatePath("/hrms/payroll");
+    return { updated: true };
+  });
+}
+
+export async function markPayrollRunPaidAction(input: { runId: string }) {
+  return safeActionHandler(async () => {
+    await assertManagementOrAdmin();
+    const parsed = z.object({ runId: z.string().uuid() }).parse(input);
+
+    const run = await db.query.hrmsPayrollRuns.findFirst({
+      where: eq(hrmsPayrollRuns.id, parsed.runId),
+      columns: { status: true },
+    });
+    if (!run) {
+      throw new Error("Not Found: Payroll run does not exist.");
+    }
+    if (run.status !== "approved") {
+      throw new Error("Forbidden: Only approved payroll runs can be marked paid.");
+    }
+
+    await db.transaction(async (tx) => {
+      const slipRows = await tx
+        .select({
+          profileId: payslips.profileId,
+          loanDeduction: payslips.loanDeduction,
+        })
+        .from(payslips)
+        .where(eq(payslips.runId, parsed.runId));
+
+      for (const slip of slipRows) {
+        let budget = new Decimal(slip.loanDeduction || 0);
+        if (budget.lte(0)) continue;
+
+        const loanRows = await tx
+          .select({
+            id: employeeLoansPerks.id,
+            monthlyDeduction: employeeLoansPerks.monthlyDeduction,
+            remainingBalance: employeeLoansPerks.remainingBalance,
+          })
+          .from(employeeLoansPerks)
+          .where(
+            and(
+              eq(employeeLoansPerks.profileId, slip.profileId),
+              eq(employeeLoansPerks.entryType, "loan"),
+              eq(employeeLoansPerks.isActive, true),
+            ),
+          );
+
+        for (const loan of loanRows) {
+          if (budget.lte(0)) break;
+          const remaining = new Decimal(loan.remainingBalance || 0);
+          if (remaining.lte(0)) continue;
+          const due = Decimal.min(new Decimal(loan.monthlyDeduction || 0), remaining);
+          const take = Decimal.min(due, budget);
+          if (take.lte(0)) continue;
+
+          const nextBalance = remaining.minus(take);
+          await tx
+            .update(employeeLoansPerks)
+            .set({
+              remainingBalance: nextBalance.toFixed(2),
+              isActive: nextBalance.gt(0),
+              updatedAt: new Date(),
+            })
+            .where(eq(employeeLoansPerks.id, loan.id));
+          budget = budget.minus(take);
+        }
+      }
+
+      await tx
+        .update(hrmsPayrollRuns)
+        .set({ status: "paid", paidAt: new Date(), updatedAt: new Date() })
+        .where(eq(hrmsPayrollRuns.id, parsed.runId));
+    });
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/payroll");
+    return { updated: true };
+  });
+}
+
+export async function deletePayrollRunAction(input: { runId: string }) {
+  return safeActionHandler(async () => {
+    await assertManagementOrAdmin();
+    const parsed = z.object({ runId: z.string().uuid() }).parse(input);
+
+    const run = await db.query.hrmsPayrollRuns.findFirst({
+      where: eq(hrmsPayrollRuns.id, parsed.runId),
+      columns: { status: true },
+    });
+    if (!run) {
+      throw new Error("Not Found: Payroll run does not exist.");
+    }
+    if (run.status !== "draft") {
+      throw new Error("Forbidden: Only draft payroll runs can be deleted.");
+    }
+
+    await db.delete(hrmsPayrollRuns).where(eq(hrmsPayrollRuns.id, parsed.runId));
+    revalidatePath("/hrms/payroll");
+    return { deleted: true };
   });
 }
 
@@ -562,10 +971,13 @@ export async function savePerformanceReviewAction(input: {
   profileId: string;
   quarter: "Q1" | "Q2" | "Q3" | "Q4";
   reviewYear: number;
-  kpiSummary: string;
-  okrSummary: string;
-  overallScore: string;
+  kpis?: { name: string; weight: number; managerScore: number; selfScore?: number }[];
+  kpiSummary?: string;
+  okrSummary?: string;
+  overallScore?: string;
+  selfScore?: string;
   reviewerNotes?: string;
+  cycleStatus?: "draft" | "self_review" | "manager_review";
 }) {
   return safeActionHandler(async () => {
     const session = await assertTeamLeadOrAbove();
@@ -574,29 +986,146 @@ export async function savePerformanceReviewAction(input: {
         profileId: z.string().uuid(),
         quarter: z.enum(["Q1", "Q2", "Q3", "Q4"]),
         reviewYear: z.number().int().min(2020).max(2100),
-        kpiSummary: z.string().trim().min(1),
-        okrSummary: z.string().trim().min(1),
-        overallScore: MoneySchema,
+        kpis: z
+          .array(
+            z.object({
+              name: z.string().trim().min(1, "Validation: KPI name is required").max(200),
+              weight: z.number().min(0).max(100),
+              managerScore: z.number().min(0).max(100),
+              selfScore: z.number().min(0).max(100).default(0),
+            }),
+          )
+          .max(12)
+          .optional(),
+        kpiSummary: z.string().trim().max(500).optional(),
+        okrSummary: z.string().trim().max(500).optional(),
+        overallScore: MoneySchema.optional(),
+        selfScore: MoneySchema.optional(),
         reviewerNotes: z.string().trim().max(1000).optional(),
+        cycleStatus: z.enum(["draft", "self_review", "manager_review"]).optional(),
       })
       .parse(input);
 
     await assertCanManageEmployee(parsed.profileId);
 
-    await db.insert(performanceReviews).values({
+    const weightedKpis = parsed.kpis?.filter((kpi) => kpi.name.trim().length > 0) ?? [];
+    const legacyManagerScore = new Decimal(parsed.overallScore || 0);
+    const legacySelfScore = new Decimal(parsed.selfScore || 0);
+
+    let managerScore = legacyManagerScore;
+    let selfScore = legacySelfScore;
+    let kpiPayload: unknown[];
+
+    if (weightedKpis.length > 0) {
+      const weightTotal = weightedKpis.reduce(
+        (sum, kpi) => sum.plus(kpi.weight || 0),
+        new Decimal(0),
+      );
+      const managerTotal = weightedKpis.reduce(
+        (sum, kpi) => sum.plus(new Decimal(kpi.managerScore || 0).mul(kpi.weight || 0)),
+        new Decimal(0),
+      );
+      const selfTotal = weightedKpis.reduce(
+        (sum, kpi) => sum.plus(new Decimal(kpi.selfScore || 0).mul(kpi.weight || 0)),
+        new Decimal(0),
+      );
+      if (weightTotal.gt(0)) {
+        managerScore = managerTotal.div(weightTotal);
+        selfScore = selfTotal.div(weightTotal);
+      }
+      kpiPayload = weightedKpis.map((kpi) => ({
+        name: kpi.name,
+        summary: kpi.name,
+        weight: kpi.weight,
+        managerScore: kpi.managerScore,
+        selfScore: kpi.selfScore ?? 0,
+      }));
+    } else {
+      if (!parsed.kpiSummary) {
+        throw new Error("Validation: Add at least one KPI or a KPI summary.");
+      }
+      kpiPayload = [
+        {
+          name: parsed.kpiSummary,
+          summary: parsed.kpiSummary,
+          weight: 100,
+          managerScore: legacyManagerScore.toNumber(),
+          selfScore: legacySelfScore.toNumber(),
+        },
+      ];
+    }
+
+    const values = {
       profileId: parsed.profileId,
       quarter: parsed.quarter,
       reviewYear: parsed.reviewYear,
-      kpis: [{ summary: parsed.kpiSummary }],
-      okrs: [{ summary: parsed.okrSummary }],
-      overallScore: parsed.overallScore,
+      kpis: kpiPayload,
+      okrs: [{ summary: parsed.okrSummary || "—" }],
+      overallScore: Decimal.max(managerScore, 0).toDecimalPlaces(2).toFixed(2),
+      selfScore: Decimal.max(selfScore, 0).toDecimalPlaces(2).toFixed(2),
+      cycleStatus: parsed.cycleStatus ?? "draft",
       reviewerNotes: parsed.reviewerNotes || null,
       reviewedBy: session.profileId,
-    });
+      updatedAt: new Date(),
+    };
+
+    await db
+      .insert(performanceReviews)
+      .values(values)
+      .onConflictDoUpdate({
+        target: [
+          performanceReviews.profileId,
+          performanceReviews.quarter,
+          performanceReviews.reviewYear,
+        ],
+        set: values,
+      });
 
     revalidatePath("/hrms");
-    return { created: true };
+    revalidatePath("/hrms/performance");
+    return { saved: true };
   });
+}
+
+export async function finalizePerformanceReviewAction(input: { reviewId: string }) {
+  return safeActionHandler(async () => {
+    const session = await assertManagementOrAdmin();
+    const parsed = z.object({ reviewId: z.string().uuid() }).parse(input);
+
+    const review = await db.query.performanceReviews.findFirst({
+      where: eq(performanceReviews.id, parsed.reviewId),
+      columns: { id: true },
+    });
+    if (!review) {
+      throw new Error("Not Found: Review does not exist.");
+    }
+
+    await db
+      .update(performanceReviews)
+      .set({
+        cycleStatus: "finalized",
+        finalizedBy: session.profileId,
+        finalizedAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .where(eq(performanceReviews.id, parsed.reviewId));
+
+    revalidatePath("/hrms/performance");
+    return { finalized: true };
+  });
+}
+
+function querySlaHours(priority: string) {
+  switch (priority) {
+    case "urgent":
+      return 4;
+    case "high":
+      return 24;
+    case "low":
+      return 120;
+    default:
+      return 72;
+  }
 }
 
 export async function createQueryLogAction(input: {
@@ -614,26 +1143,35 @@ export async function createQueryLogAction(input: {
       })
       .parse(input);
 
+    const dueAt = new Date(Date.now() + querySlaHours(parsed.priority) * 60 * 60 * 1000);
+
     await db.insert(queryLogs).values({
       profileId: session.profileId,
       subject: parsed.subject,
       category: parsed.category,
       priority: parsed.priority,
       status: "open",
+      dueAt,
     });
 
     revalidatePath("/hrms");
+    revalidatePath("/hrms/queries");
     return { created: true };
   });
 }
 
-export async function resolveQueryLogAction(input: { queryId: string; resolutionNotes?: string }) {
+export async function resolveQueryLogAction(input: {
+  queryId: string;
+  resolutionNotes?: string;
+  resolutionCategory?: string;
+}) {
   return safeActionHandler(async () => {
     await assertTeamLeadOrAbove();
     const parsed = z
       .object({
         queryId: z.string().uuid(),
         resolutionNotes: z.string().trim().max(600).optional(),
+        resolutionCategory: z.string().trim().max(80).optional(),
       })
       .parse(input);
 
@@ -654,10 +1192,45 @@ export async function resolveQueryLogAction(input: { queryId: string; resolution
         status: "resolved",
         resolvedAt: new Date(),
         resolutionNotes: parsed.resolutionNotes || null,
+        resolutionCategory: parsed.resolutionCategory || null,
       })
       .where(eq(queryLogs.id, parsed.queryId));
 
     revalidatePath("/hrms");
+    revalidatePath("/hrms/queries");
     return { resolved: true };
+  });
+}
+
+export async function reopenQueryLogAction(input: { queryId: string }) {
+  return safeActionHandler(async () => {
+    await assertTeamLeadOrAbove();
+    const parsed = z.object({ queryId: z.string().uuid() }).parse(input);
+
+    const log = await db.query.queryLogs.findFirst({
+      where: eq(queryLogs.id, parsed.queryId),
+      columns: { profileId: true, reopenedCount: true, priority: true },
+    });
+    if (!log) {
+      throw new Error("Not Found: Query does not exist.");
+    }
+    if (log.profileId) {
+      await assertCanManageEmployee(log.profileId);
+    }
+
+    await db
+      .update(queryLogs)
+      .set({
+        status: "open",
+        resolvedAt: null,
+        resolutionNotes: null,
+        resolutionCategory: null,
+        reopenedCount: log.reopenedCount + 1,
+        dueAt: new Date(Date.now() + querySlaHours(log.priority) * 60 * 60 * 1000),
+      })
+      .where(eq(queryLogs.id, parsed.queryId));
+
+    revalidatePath("/hrms/queries");
+    return { reopened: true };
   });
 }

@@ -21,13 +21,21 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import {
   addLoanOrPerkAction,
   advanceExpenseStatusAction,
+  approvePayrollRunAction,
+  attachExpenseReceiptAction,
   createQueryLogAction,
+  deletePayrollRunAction,
+  finalizePerformanceReviewAction,
+  generatePayrollRunAction,
+  markPayrollRunPaidAction,
   markAttendanceAction,
+  reopenQueryLogAction,
   resolveQueryLogAction,
   savePerformanceReviewAction,
   submitAssetRequestAction,
   submitExpenseAction,
   updateAssetRequestStatusAction,
+  updatePayslipAction,
   upsertEmployeeProfileAction,
 } from "@/actions/hrms.actions";
 import { fmtDate, fmtDateTime, fmtPKR } from "@/lib/format";
@@ -95,7 +103,43 @@ export interface HrmsClientProps {
     amount: string;
     description: string | null;
     status: string;
+    receiptUrl: string | null;
+    receiptName: string | null;
+    rejectionReason: string | null;
+    lineManagerApprovedByName: string | null;
+    lineManagerApprovedAt: string | null;
+    adminOpsApprovedByName: string | null;
+    adminOpsApprovedAt: string | null;
+    accountsSettledByName: string | null;
+    accountsSettledAt: string | null;
+    accountsNotes: string | null;
     createdAt: string;
+  }[];
+  payrollRuns: {
+    id: string;
+    month: number;
+    year: number;
+    status: string;
+    notes: string | null;
+    approvedAt: string | null;
+    paidAt: string | null;
+    createdAt: string;
+  }[];
+  payslips: {
+    id: string;
+    runId: string;
+    profileId: string;
+    employeeName: string;
+    baseSalary: string;
+    allowances: string;
+    workingDays: number;
+    absentDays: string;
+    perDayRate: string;
+    absentDeduction: string;
+    loanDeduction: string;
+    otherDeductions: string;
+    netPay: string;
+    notes: string | null;
   }[];
   attendance: {
     id: string;
@@ -143,6 +187,8 @@ export interface HrmsClientProps {
     kpis: unknown;
     okrs: unknown;
     overallScore: string;
+    selfScore: string;
+    cycleStatus: string;
     reviewerNotes: string | null;
   }[];
   queries: {
@@ -153,7 +199,10 @@ export interface HrmsClientProps {
     priority: string;
     status: string;
     createdAt: string;
+    dueAt: string | null;
     resolvedAt: string | null;
+    resolutionCategory: string | null;
+    reopenedCount: number;
   }[];
 }
 
@@ -174,8 +223,9 @@ const SECTION_META: Record<HrmsSection, { title: string; subtitle: string; cta?:
     cta: "Mark Attendance",
   },
   payroll: {
-    title: "Loans & Perks",
-    subtitle: "Employee loans, recurring perks, and salary adjustment notes.",
+    title: "Payroll & Compensation",
+    subtitle:
+      "Process monthly payroll from salary and attendance, then manage employee loans and perks.",
     cta: "Add Loan or Perk",
   },
   "asset-requests": {
@@ -227,6 +277,21 @@ function formatResolutionTime(createdAt: string, resolvedAt: string | null) {
   return `${hrs}h ${mins}m`;
 }
 
+function formatSla(dueAt: string | null, status: string) {
+  if (status === "resolved") return "Met";
+  if (!dueAt) return "No SLA";
+  const diffMs = new Date(dueAt).getTime() - Date.now();
+  const abs = Math.abs(diffMs);
+  const hours = Math.floor(abs / 3_600_000);
+  const minutes = Math.floor((abs % 3_600_000) / 60_000);
+  const span = hours > 0 ? `${hours}h ${minutes}m` : `${minutes}m`;
+  return diffMs < 0 ? `Overdue ${span}` : `${span} left`;
+}
+
+function isSlaOverdue(dueAt: string | null, status: string) {
+  return status !== "resolved" && !!dueAt && new Date(dueAt).getTime() < Date.now();
+}
+
 function StatusChip({ value }: { value: string }) {
   const clean = value.replace(/_/g, " ");
   const isPositive =
@@ -234,6 +299,7 @@ function StatusChip({ value }: { value: string }) {
     value === "approved" ||
     value === "accounts_settled" ||
     value === "resolved" ||
+    value === "finalized" ||
     value === "fulfilled";
   const isNegative = value === "absent" || value === "rejected";
   const isWarning =
@@ -241,7 +307,9 @@ function StatusChip({ value }: { value: string }) {
     value === "submitted" ||
     value === "open" ||
     value === "half_day" ||
-    value === "leave";
+    value === "leave" ||
+    value === "self_review" ||
+    value === "manager_review";
 
   const tone = isPositive
     ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400"
@@ -267,6 +335,8 @@ export function HrmsClient({
   expenses,
   attendance,
   loansPerks,
+  payrollRuns,
+  payslips,
   assetRequests,
   reviews,
   queries,
@@ -304,6 +374,9 @@ export function HrmsClient({
   } | null>(null);
   const [settleAdjAmount, setSettleAdjAmount] = React.useState("");
   const [settleNotes, setSettleNotes] = React.useState("");
+  const [rejectTarget, setRejectTarget] = React.useState<{ id: string; name: string } | null>(null);
+  const [rejectReason, setRejectReason] = React.useState("");
+  const [uploadingReceiptId, setUploadingReceiptId] = React.useState<string | null>(null);
 
   const [attEmpId, setAttEmpId] = React.useState(currentUserId || employees[0]?.id || "");
   const [attDate, setAttDate] = React.useState(new Date().toISOString().slice(0, 10));
@@ -324,6 +397,18 @@ export function HrmsClient({
   const [lpAmount, setLpAmount] = React.useState("");
   const [lpNotes, setLpNotes] = React.useState("");
 
+  const now = new Date();
+  const [payrollMonth, setPayrollMonth] = React.useState(String(now.getMonth() + 1));
+  const [payrollYear, setPayrollYear] = React.useState(String(now.getFullYear()));
+  const [payrollNotes, setPayrollNotes] = React.useState("");
+  const [selectedRunId, setSelectedRunId] = React.useState(payrollRuns[0]?.id ?? "");
+  const [editingSlip, setEditingSlip] = React.useState<HrmsClientProps["payslips"][number] | null>(
+    null,
+  );
+  const [slipAllowances, setSlipAllowances] = React.useState("0");
+  const [slipOther, setSlipOther] = React.useState("0");
+  const [slipNotes, setSlipNotes] = React.useState("");
+
   const [arCat, setArCat] = React.useState<"phone" | "laptop" | "car" | "bike" | "other">("laptop");
   const [arJust, setArJust] = React.useState("");
   const [arCode, setArCode] = React.useState("");
@@ -334,9 +419,14 @@ export function HrmsClient({
 
   const [prEmpId, setPrEmpId] = React.useState(employees[0]?.id ?? "");
   const [prQuarter, setPrQuarter] = React.useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
-  const [prKpi, setPrKpi] = React.useState("");
+  const [prKpiRows, setPrKpiRows] = React.useState<
+    { name: string; weight: string; managerScore: string; selfScore: string }[]
+  >([{ name: "", weight: "50", managerScore: "80", selfScore: "80" }]);
   const [prOkr, setPrOkr] = React.useState("");
-  const [prScore, setPrScore] = React.useState("85");
+  const [prCycle, setPrCycle] = React.useState<"draft" | "self_review" | "manager_review">(
+    "manager_review",
+  );
+  const [prNotes, setPrNotes] = React.useState("");
 
   const [qSubject, setQSubject] = React.useState("");
   const [qPriority, setQPriority] = React.useState<"low" | "medium" | "high" | "urgent">("medium");
@@ -393,6 +483,57 @@ export function HrmsClient({
     }
     router.refresh();
     return true;
+  };
+
+  const handleReceiptUpload = async (
+    expenseId: string,
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (file.size > 4.5 * 1024 * 1024) {
+      toast.error("Receipt exceeds the 4.5 MB limit. Please compress and retry.");
+      return;
+    }
+
+    setUploadingReceiptId(expenseId);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("folder", "expenses");
+      formData.append("entityId", expenseId);
+      formData.append("docType", "Receipt");
+
+      const response = await fetch("/api/r2/upload", { method: "POST", body: formData });
+      const payload = (await response.json().catch(() => ({}))) as {
+        key?: string;
+        storagePath?: string;
+        error?: string;
+      };
+      const key = payload.storagePath || payload.key;
+      if (!response.ok || payload.error || !key) {
+        toast.error(payload.error ?? "Receipt upload failed.");
+        return;
+      }
+
+      const result = await attachExpenseReceiptAction({
+        expenseId,
+        receiptUrl: key,
+        receiptName: file.name,
+      });
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success("Receipt attached.");
+      router.refresh();
+    } catch {
+      toast.error("Receipt upload failed.");
+    } finally {
+      setUploadingReceiptId(null);
+    }
   };
 
   const meta = SECTION_META[section];
@@ -785,6 +926,29 @@ export function HrmsClient({
                                   {ex.description}
                                 </div>
                               )}
+                              {ex.receiptUrl ? (
+                                <a
+                                  href={`/api/hrms/expense-receipt?id=${ex.id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="mt-1 inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
+                                >
+                                  <FileText className="h-3 w-3" />
+                                  {ex.receiptName ?? "Receipt"}
+                                </a>
+                              ) : ex.status === "submitted" ? (
+                                <label className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer">
+                                  <Receipt className="h-3 w-3" />
+                                  {uploadingReceiptId === ex.id ? "Uploading…" : "Attach receipt"}
+                                  <input
+                                    type="file"
+                                    className="hidden"
+                                    accept=".pdf,.png,.jpg,.jpeg,.webp,.gif"
+                                    disabled={uploadingReceiptId === ex.id}
+                                    onChange={(e) => handleReceiptUpload(ex.id, e)}
+                                  />
+                                </label>
+                              ) : null}
                             </td>
                             <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">
                               {fmtDate(ex.createdAt)}
@@ -794,6 +958,32 @@ export function HrmsClient({
                             </td>
                             <td className="py-3.5 px-4">
                               <StatusChip value={ex.status} />
+                              <div className="mt-1 space-y-0.5 text-[10px] text-muted-foreground">
+                                {ex.lineManagerApprovedAt && (
+                                  <div>
+                                    LM: {ex.lineManagerApprovedByName ?? "—"} ·{" "}
+                                    {fmtDate(ex.lineManagerApprovedAt)}
+                                  </div>
+                                )}
+                                {ex.adminOpsApprovedAt && (
+                                  <div>
+                                    Ops: {ex.adminOpsApprovedByName ?? "—"} ·{" "}
+                                    {fmtDate(ex.adminOpsApprovedAt)}
+                                  </div>
+                                )}
+                                {ex.accountsSettledAt && (
+                                  <div>
+                                    Accounts: {ex.accountsSettledByName ?? "—"} ·{" "}
+                                    {fmtDate(ex.accountsSettledAt)}
+                                  </div>
+                                )}
+                                {ex.accountsNotes && <div>Note: {ex.accountsNotes}</div>}
+                                {ex.rejectionReason && (
+                                  <div className="text-rose-600 dark:text-rose-400">
+                                    Reason: {ex.rejectionReason}
+                                  </div>
+                                )}
+                              </div>
                             </td>
                             {isTlOrAbove && (
                               <td className="py-3.5 px-4 text-right space-x-1.5">
@@ -853,6 +1043,20 @@ export function HrmsClient({
                                     }}
                                   >
                                     Tag &amp; Adjust (Accounts)
+                                  </Button>
+                                )}
+                                {(ex.status === "submitted" ||
+                                  ex.status === "line_manager_approved") && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 text-xs text-rose-600"
+                                    onClick={() => {
+                                      setRejectTarget({ id: ex.id, name: ex.employeeName });
+                                      setRejectReason("");
+                                    }}
+                                  >
+                                    Reject
                                   </Button>
                                 )}
                               </td>
@@ -1323,6 +1527,381 @@ export function HrmsClient({
           );
         })()}
 
+      {/* SECTION 4: PAYROLL RUNS */}
+      {section === "payroll" &&
+        isManagerOrAdmin &&
+        (() => {
+          const selectedRun =
+            payrollRuns.find((run) => run.id === selectedRunId) ?? payrollRuns[0] ?? null;
+          const runSlips = selectedRun
+            ? payslips
+                .filter((slip) => slip.runId === selectedRun.id)
+                .filter((slip) => !q || slip.employeeName.toLowerCase().includes(q))
+            : [];
+          const totals = runSlips.reduce(
+            (acc, slip) => {
+              acc.base += Number(slip.baseSalary || 0);
+              acc.allowances += Number(slip.allowances || 0);
+              acc.absent += Number(slip.absentDeduction || 0);
+              acc.loan += Number(slip.loanDeduction || 0);
+              acc.other += Number(slip.otherDeductions || 0);
+              acc.net += Number(slip.netPay || 0);
+              return acc;
+            },
+            { base: 0, allowances: 0, absent: 0, loan: 0, other: 0, net: 0 },
+          );
+          const monthLabel = selectedRun
+            ? `${new Date(selectedRun.year, selectedRun.month - 1, 1).toLocaleString("en-US", { month: "long" })} ${selectedRun.year}`
+            : `${new Date(Number(payrollYear), Number(payrollMonth) - 1, 1).toLocaleString("en-US", { month: "long" })} ${payrollYear}`;
+
+          const exportBankCsv = () => {
+            if (!selectedRun) return;
+            const headers = ["Employee", "Net Pay (PKR)"];
+            const csvRows = [
+              headers.join(","),
+              ...runSlips.map((slip) =>
+                [`"${slip.employeeName.replace(/"/g, '""')}"`, slip.netPay].join(","),
+              ),
+            ].join("\r\n");
+            const blob = new Blob([csvRows], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `payroll-bank-sheet-${selectedRun.year}-${String(selectedRun.month).padStart(2, "0")}.csv`;
+            link.click();
+            URL.revokeObjectURL(url);
+            toast.success("Bank transfer sheet exported.");
+          };
+
+          const exportPayrollPdf = async () => {
+            if (!selectedRun) return;
+            try {
+              const { exportToBrandedPdf } = await import("@/lib/export-utils");
+              await exportToBrandedPdf({
+                filename: `payroll-${selectedRun.year}-${String(selectedRun.month).padStart(2, "0")}`,
+                title: `Payroll Register — ${monthLabel}`,
+                subtitle: `${runSlips.length} employees · Status: ${selectedRun.status}`,
+                summaryPairs: [
+                  { label: "Base", value: fmtPKR(totals.base) },
+                  { label: "Allowances", value: fmtPKR(totals.allowances) },
+                  {
+                    label: "Deductions",
+                    value: fmtPKR(totals.absent + totals.loan + totals.other),
+                  },
+                  { label: "Net Payable", value: fmtPKR(totals.net) },
+                ],
+                columns: [
+                  { header: "Employee", key: "employee", width: 40 },
+                  { header: "Base", key: "base", width: 20 },
+                  { header: "Allow.", key: "allowances", width: 18 },
+                  { header: "Absent", key: "absent", width: 18 },
+                  { header: "Loan", key: "loan", width: 18 },
+                  { header: "Other", key: "other", width: 18 },
+                  { header: "Net Pay", key: "net", width: 22 },
+                ],
+                rows: runSlips.map((slip) => ({
+                  employee: slip.employeeName,
+                  base: fmtPKR(Number(slip.baseSalary)),
+                  allowances: fmtPKR(Number(slip.allowances)),
+                  absent: fmtPKR(Number(slip.absentDeduction)),
+                  loan: fmtPKR(Number(slip.loanDeduction)),
+                  other: fmtPKR(Number(slip.otherDeductions)),
+                  net: fmtPKR(Number(slip.netPay)),
+                })),
+                orientation: "landscape",
+              });
+              toast.success("Payroll register exported as PDF.");
+            } catch {
+              toast.error("Could not export payroll PDF.");
+            }
+          };
+
+          return (
+            <>
+              <Card>
+                <CardContent className="p-5 space-y-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                    <div>
+                      <p className="text-sm font-semibold">Monthly Payroll</p>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Draft → Approved → Paid. Attendance absences and active loan deductions are
+                        applied automatically and can be adjusted while the run is a draft.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="w-28 space-y-1.5">
+                        <Label className="text-xs">Month</Label>
+                        <SearchableSelect
+                          options={Array.from({ length: 12 }, (_, i) => ({
+                            value: String(i + 1),
+                            label: new Date(2000, i, 1).toLocaleString("en-US", {
+                              month: "short",
+                            }),
+                          }))}
+                          value={payrollMonth}
+                          onValueChange={setPayrollMonth}
+                        />
+                      </div>
+                      <div className="w-24 space-y-1.5">
+                        <Label className="text-xs">Year</Label>
+                        <SearchableSelect
+                          options={[
+                            now.getFullYear() - 1,
+                            now.getFullYear(),
+                            now.getFullYear() + 1,
+                          ].map((year) => ({ value: String(year), label: String(year) }))}
+                          value={payrollYear}
+                          onValueChange={setPayrollYear}
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        className="h-9 text-xs gap-1.5"
+                        disabled={busy}
+                        onClick={() =>
+                          runAction(
+                            () =>
+                              generatePayrollRunAction({
+                                month: Number(payrollMonth),
+                                year: Number(payrollYear),
+                                notes: payrollNotes || undefined,
+                              }),
+                            "Payroll draft generated.",
+                          )
+                        }
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Process Payroll
+                      </Button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-end gap-3 border-t pt-3">
+                    <div className="w-64 space-y-1.5">
+                      <Label className="text-xs">Payroll Run</Label>
+                      <SearchableSelect
+                        options={
+                          payrollRuns.length
+                            ? payrollRuns.map((run) => ({
+                                value: run.id,
+                                label: `${new Date(run.year, run.month - 1, 1).toLocaleString("en-US", { month: "short" })} ${run.year} · ${run.status}`,
+                              }))
+                            : [{ value: "", label: "No payroll runs yet" }]
+                        }
+                        value={selectedRun?.id ?? ""}
+                        onValueChange={setSelectedRunId}
+                      />
+                    </div>
+                    <Input
+                      value={payrollNotes}
+                      onChange={(e) => setPayrollNotes(e.target.value)}
+                      placeholder="Optional run note…"
+                      className="h-9 text-xs max-w-xs"
+                    />
+                    {selectedRun && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <StatusChip value={selectedRun.status} />
+                        {selectedRun.status === "draft" && (
+                          <Button
+                            size="sm"
+                            className="h-8 text-xs"
+                            disabled={busy}
+                            onClick={() =>
+                              runAction(
+                                () => approvePayrollRunAction({ runId: selectedRun.id }),
+                                "Payroll run approved.",
+                                false,
+                              )
+                            }
+                          >
+                            Approve Run
+                          </Button>
+                        )}
+                        {selectedRun.status === "approved" && (
+                          <Button
+                            size="sm"
+                            className="h-8 text-xs"
+                            disabled={busy}
+                            onClick={() =>
+                              runAction(
+                                () => markPayrollRunPaidAction({ runId: selectedRun.id }),
+                                "Payroll marked paid; loan balances updated.",
+                              )
+                            }
+                          >
+                            Mark Paid
+                          </Button>
+                        )}
+                        {selectedRun.status === "draft" && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-8 text-xs text-rose-600"
+                            disabled={busy}
+                            onClick={() =>
+                              runAction(
+                                () => deletePayrollRunAction({ runId: selectedRun.id }),
+                                "Draft payroll run deleted.",
+                              )
+                            }
+                          >
+                            Delete Draft
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+
+              {selectedRun && (
+                <>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <Card>
+                      <CardContent className="p-5">
+                        <p className="text-xs font-medium text-muted-foreground">Gross Salary</p>
+                        <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1">
+                          {fmtPKR(totals.base + totals.allowances)}
+                        </p>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardContent className="p-5">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Attendance Deductions
+                        </p>
+                        <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1 text-rose-600 dark:text-rose-400">
+                          {fmtPKR(totals.absent)}
+                        </p>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardContent className="p-5">
+                        <p className="text-xs font-medium text-muted-foreground">
+                          Loan / Other Deductions
+                        </p>
+                        <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1 text-rose-600 dark:text-rose-400">
+                          {fmtPKR(totals.loan + totals.other)}
+                        </p>
+                      </CardContent>
+                    </Card>
+                    <Card>
+                      <CardContent className="p-5 flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-medium text-muted-foreground">Net Payable</p>
+                          <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1 text-emerald-600 dark:text-emerald-400">
+                            {fmtPKR(totals.net)}
+                          </p>
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs gap-1.5"
+                            onClick={exportBankCsv}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Bank CSV
+                          </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs gap-1.5"
+                            onClick={exportPayrollPdf}
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                            PDF
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  </div>
+
+                  <Card>
+                    <CardContent className="p-0 overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-muted/50 text-muted-foreground border-b">
+                          <tr>
+                            <th className="text-left py-3 px-4 font-medium">Employee</th>
+                            <th className="text-right py-3 px-4 font-medium">Base</th>
+                            <th className="text-right py-3 px-4 font-medium">Allowances</th>
+                            <th className="text-right py-3 px-4 font-medium">Absent</th>
+                            <th className="text-right py-3 px-4 font-medium">Loan</th>
+                            <th className="text-right py-3 px-4 font-medium">Other</th>
+                            <th className="text-right py-3 px-4 font-medium">Net Pay</th>
+                            <th className="text-right py-3 px-4 font-medium">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/70">
+                          {runSlips.length === 0 ? (
+                            <tr>
+                              <td colSpan={8} className="p-4">
+                                <EmptyState
+                                  icon={HandCoins}
+                                  title="No payslips in this run"
+                                  description="Payslips are generated automatically from employee salary and attendance when a run is processed."
+                                />
+                              </td>
+                            </tr>
+                          ) : (
+                            runSlips.map((slip) => (
+                              <tr key={slip.id} className="hover:bg-muted/30">
+                                <td className="py-3.5 px-4 font-semibold">{slip.employeeName}</td>
+                                <td className="py-3.5 px-4 text-right tabular-nums">
+                                  {fmtPKR(Number(slip.baseSalary))}
+                                </td>
+                                <td className="py-3.5 px-4 text-right tabular-nums">
+                                  {fmtPKR(Number(slip.allowances))}
+                                </td>
+                                <td className="py-3.5 px-4 text-right tabular-nums text-rose-600 dark:text-rose-400">
+                                  {fmtPKR(Number(slip.absentDeduction))}
+                                  <span className="block text-[10px] text-muted-foreground">
+                                    {slip.absentDays} day(s) · {slip.workingDays} working
+                                  </span>
+                                </td>
+                                <td className="py-3.5 px-4 text-right tabular-nums text-rose-600 dark:text-rose-400">
+                                  {fmtPKR(Number(slip.loanDeduction))}
+                                </td>
+                                <td className="py-3.5 px-4 text-right tabular-nums text-rose-600 dark:text-rose-400">
+                                  {fmtPKR(Number(slip.otherDeductions))}
+                                </td>
+                                <td className="py-3.5 px-4 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+                                  {fmtPKR(Number(slip.netPay))}
+                                </td>
+                                <td className="py-3.5 px-4 text-right">
+                                  {selectedRun.status === "draft" ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7 text-xs"
+                                      onClick={() => {
+                                        setEditingSlip(slip);
+                                        setSlipAllowances(slip.allowances);
+                                        setSlipOther(slip.otherDeductions);
+                                        setSlipNotes(slip.notes ?? "");
+                                      }}
+                                    >
+                                      Adjust
+                                    </Button>
+                                  ) : (
+                                    <span className="text-[11px] text-muted-foreground">
+                                      Locked
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </CardContent>
+                  </Card>
+                </>
+              )}
+            </>
+          );
+        })()}
+
       {/* SECTION 4: LOANS & PERKS */}
       {section === "payroll" &&
         (() => {
@@ -1331,50 +1910,72 @@ export function HrmsClient({
               !q || lp.employeeName.toLowerCase().includes(q) || lp.title.toLowerCase().includes(q),
           );
           return (
-            <Card>
-              <CardContent className="p-0 overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50 text-muted-foreground border-b">
-                    <tr>
-                      <th className="text-left py-3 px-4 font-medium">Employee</th>
-                      <th className="text-left py-3 px-4 font-medium">Category</th>
-                      <th className="text-left py-3 px-4 font-medium">Title</th>
-                      <th className="text-right py-3 px-4 font-medium">Amount</th>
-                      <th className="text-left py-3 px-4 font-medium">Salary Notes</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/70">
-                    {rows.length === 0 ? (
+            <>
+              <div className="flex items-center justify-between pt-2">
+                <div>
+                  <p className="text-sm font-semibold">Loans &amp; Perks</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Active loans feed the monthly payroll deduction automatically; loans are reduced
+                    when a run is marked paid.
+                  </p>
+                </div>
+                {isManagerOrAdmin && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 text-xs gap-1.5"
+                    onClick={() => setModalOpen(true)}
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Add Loan / Perk
+                  </Button>
+                )}
+              </div>
+              <Card>
+                <CardContent className="p-0 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/50 text-muted-foreground border-b">
                       <tr>
-                        <td colSpan={5} className="p-4">
-                          <EmptyState
-                            icon={HandCoins}
-                            title="No loans or perks attached"
-                            description="Attach recurring perks (Fuel, Mobile, Medical) or employee loans to salary records."
-                            actionLabel={isManagerOrAdmin ? "Add Loan or Perk" : undefined}
-                            onAction={() => setModalOpen(true)}
-                          />
-                        </td>
+                        <th className="text-left py-3 px-4 font-medium">Employee</th>
+                        <th className="text-left py-3 px-4 font-medium">Category</th>
+                        <th className="text-left py-3 px-4 font-medium">Title</th>
+                        <th className="text-right py-3 px-4 font-medium">Amount</th>
+                        <th className="text-left py-3 px-4 font-medium">Salary Notes</th>
                       </tr>
-                    ) : (
-                      rows.map((lp) => (
-                        <tr key={lp.id} className="hover:bg-muted/30">
-                          <td className="py-3.5 px-4 font-semibold">{lp.employeeName}</td>
-                          <td className="py-3.5 px-4">
-                            <StatusChip value={lp.entryType} />
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="p-4">
+                            <EmptyState
+                              icon={HandCoins}
+                              title="No loans or perks attached"
+                              description="Attach recurring perks (Fuel, Mobile, Medical) or employee loans to salary records."
+                              actionLabel={isManagerOrAdmin ? "Add Loan or Perk" : undefined}
+                              onAction={() => setModalOpen(true)}
+                            />
                           </td>
-                          <td className="py-3.5 px-4 font-medium">{lp.title}</td>
-                          <td className="py-3.5 px-4 text-right font-semibold tabular-nums">
-                            {fmtPKR(Number(lp.amount))}
-                          </td>
-                          <td className="py-3.5 px-4 text-muted-foreground">{lp.notes || "—"}</td>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </CardContent>
-            </Card>
+                      ) : (
+                        rows.map((lp) => (
+                          <tr key={lp.id} className="hover:bg-muted/30">
+                            <td className="py-3.5 px-4 font-semibold">{lp.employeeName}</td>
+                            <td className="py-3.5 px-4">
+                              <StatusChip value={lp.entryType} />
+                            </td>
+                            <td className="py-3.5 px-4 font-medium">{lp.title}</td>
+                            <td className="py-3.5 px-4 text-right font-semibold tabular-nums">
+                              {fmtPKR(Number(lp.amount))}
+                            </td>
+                            <td className="py-3.5 px-4 text-muted-foreground">{lp.notes || "—"}</td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            </>
           );
         })()}
 
@@ -1489,59 +2090,138 @@ export function HrmsClient({
       {section === "performance" &&
         (() => {
           const rows = reviews.filter((rev) => !q || rev.employeeName.toLowerCase().includes(q));
+          const finalized = rows.filter((rev) => rev.cycleStatus === "finalized");
+          const teamAverage = finalized.length
+            ? finalized.reduce((sum, rev) => sum + Number(rev.overallScore || 0), 0) /
+              finalized.length
+            : 0;
+
           return (
-            <Card>
-              <CardContent className="p-0 overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50 text-muted-foreground border-b">
-                    <tr>
-                      <th className="text-left py-3 px-4 font-medium">Employee</th>
-                      <th className="text-left py-3 px-4 font-medium">Period</th>
-                      <th className="text-left py-3 px-4 font-medium">KPIs</th>
-                      <th className="text-left py-3 px-4 font-medium">OKRs</th>
-                      <th className="text-right py-3 px-4 font-medium">Overall Score</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/70">
-                    {rows.length === 0 ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <Card>
+                  <CardContent className="p-5">
+                    <p className="text-xs font-medium text-muted-foreground">Reviews Logged</p>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1">
+                      {rows.length}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-5">
+                    <p className="text-xs font-medium text-muted-foreground">Finalized</p>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1">
+                      {finalized.length}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-5">
+                    <p className="text-xs font-medium text-muted-foreground">
+                      Team Average (Finalized)
+                    </p>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1 text-emerald-600 dark:text-emerald-400">
+                      {teamAverage.toFixed(1)}%
+                    </p>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <Card>
+                <CardContent className="p-0 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/50 text-muted-foreground border-b">
                       <tr>
-                        <td colSpan={5} className="p-4">
-                          <EmptyState
-                            icon={Award}
-                            title="No quarterly evaluations logged"
-                            description="Record quarterly KPI targets and OKR outcomes for each team member."
-                            actionLabel={isTlOrAbove ? "Log Evaluation" : undefined}
-                            onAction={() => setModalOpen(true)}
-                          />
-                        </td>
+                        <th className="text-left py-3 px-4 font-medium">Employee</th>
+                        <th className="text-left py-3 px-4 font-medium">Period</th>
+                        <th className="text-left py-3 px-4 font-medium">Weighted KPIs</th>
+                        <th className="text-right py-3 px-4 font-medium">Self / Manager</th>
+                        <th className="text-left py-3 px-4 font-medium">Cycle</th>
+                        {isManagerOrAdmin && (
+                          <th className="text-right py-3 px-4 font-medium">Action</th>
+                        )}
                       </tr>
-                    ) : (
-                      rows.map((rev) => {
-                        const kpiText = Array.isArray(rev.kpis)
-                          ? ((rev.kpis[0] as { summary?: string })?.summary ?? "—")
-                          : "—";
-                        const okrText = Array.isArray(rev.okrs)
-                          ? ((rev.okrs[0] as { summary?: string })?.summary ?? "—")
-                          : "—";
-                        return (
-                          <tr key={rev.id} className="hover:bg-muted/30">
-                            <td className="py-3.5 px-4 font-semibold">{rev.employeeName}</td>
-                            <td className="py-3.5 px-4 font-medium">
-                              {rev.quarter} {rev.reviewYear}
-                            </td>
-                            <td className="py-3.5 px-4 text-muted-foreground">{kpiText}</td>
-                            <td className="py-3.5 px-4 text-muted-foreground">{okrText}</td>
-                            <td className="py-3.5 px-4 text-right font-semibold tabular-nums">
-                              {rev.overallScore}%
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </CardContent>
-            </Card>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={isManagerOrAdmin ? 6 : 5} className="p-4">
+                            <EmptyState
+                              icon={Award}
+                              title="No quarterly evaluations logged"
+                              description="Record weighted KPI targets, self scores, and manager scores for each team member."
+                              actionLabel={isTlOrAbove ? "Log Evaluation" : undefined}
+                              onAction={() => setModalOpen(true)}
+                            />
+                          </td>
+                        </tr>
+                      ) : (
+                        rows.map((rev) => {
+                          const kpiList = Array.isArray(rev.kpis) ? rev.kpis : [];
+                          const kpiText =
+                            kpiList
+                              .map((item) => {
+                                const kpi = item as {
+                                  name?: string;
+                                  summary?: string;
+                                  weight?: number;
+                                };
+                                const label = kpi.name || kpi.summary || "KPI";
+                                return kpi.weight ? `${label} (${kpi.weight}%)` : label;
+                              })
+                              .join(", ") || "—";
+                          return (
+                            <tr key={rev.id} className="hover:bg-muted/30">
+                              <td className="py-3.5 px-4 font-semibold">{rev.employeeName}</td>
+                              <td className="py-3.5 px-4 font-medium">
+                                {rev.quarter} {rev.reviewYear}
+                              </td>
+                              <td className="py-3.5 px-4 text-muted-foreground max-w-xs truncate">
+                                {kpiText}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-semibold tabular-nums">
+                                <span className="text-muted-foreground">{rev.selfScore}%</span>
+                                <span className="mx-1 text-muted-foreground">/</span>
+                                <span>{rev.overallScore}%</span>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <StatusChip value={rev.cycleStatus} />
+                              </td>
+                              {isManagerOrAdmin && (
+                                <td className="py-3.5 px-4 text-right">
+                                  {rev.cycleStatus !== "finalized" ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7 text-xs"
+                                      disabled={busy}
+                                      onClick={() =>
+                                        runAction(
+                                          () =>
+                                            finalizePerformanceReviewAction({ reviewId: rev.id }),
+                                          "Review finalized.",
+                                          false,
+                                        )
+                                      }
+                                    >
+                                      Finalize
+                                    </Button>
+                                  ) : (
+                                    <span className="text-[11px] text-muted-foreground">
+                                      Locked
+                                    </span>
+                                  )}
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            </>
           );
         })()}
 
@@ -1554,74 +2234,167 @@ export function HrmsClient({
               qr.employeeName.toLowerCase().includes(q) ||
               qr.subject.toLowerCase().includes(q),
           );
+          const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).getTime();
+          const openedThisMonth = rows.filter(
+            (qr) => new Date(qr.createdAt).getTime() >= monthStart,
+          ).length;
+          const resolvedThisMonth = rows.filter(
+            (qr) => qr.resolvedAt && new Date(qr.resolvedAt).getTime() >= monthStart,
+          );
+          const overdueCount = rows.filter((qr) => isSlaOverdue(qr.dueAt, qr.status)).length;
+          const breachedCount = rows.filter(
+            (qr) =>
+              (qr.resolvedAt &&
+                qr.dueAt &&
+                new Date(qr.resolvedAt).getTime() > new Date(qr.dueAt).getTime()) ||
+              isSlaOverdue(qr.dueAt, qr.status),
+          ).length;
+
           return (
-            <Card>
-              <CardContent className="p-0 overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50 text-muted-foreground border-b">
-                    <tr>
-                      <th className="text-left py-3 px-4 font-medium">Employee</th>
-                      <th className="text-left py-3 px-4 font-medium">Query Subject</th>
-                      <th className="text-left py-3 px-4 font-medium">Priority</th>
-                      <th className="text-left py-3 px-4 font-medium">Status</th>
-                      <th className="text-right py-3 px-4 font-medium">Resolution Time</th>
-                      {isTlOrAbove && <th className="text-right py-3 px-4 font-medium">Action</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/70">
-                    {rows.length === 0 ? (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <Card>
+                  <CardContent className="p-5">
+                    <p className="text-xs font-medium text-muted-foreground">Opened This Month</p>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1">
+                      {openedThisMonth}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-5">
+                    <p className="text-xs font-medium text-muted-foreground">Resolved This Month</p>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1 text-emerald-600 dark:text-emerald-400">
+                      {resolvedThisMonth.length}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-5">
+                    <p className="text-xs font-medium text-muted-foreground">Currently Overdue</p>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1 text-rose-600 dark:text-rose-400">
+                      {overdueCount}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-5">
+                    <p className="text-xs font-medium text-muted-foreground">SLA Breaches</p>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1 text-rose-600 dark:text-rose-400">
+                      {breachedCount}
+                    </p>
+                  </CardContent>
+                </Card>
+              </div>
+
+              <Card>
+                <CardContent className="p-0 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/50 text-muted-foreground border-b">
                       <tr>
-                        <td colSpan={6} className="p-4">
-                          <EmptyState
-                            icon={LifeBuoy}
-                            title="No queries logged"
-                            description="Log employee queries to track resolution turnaround time."
-                            actionLabel="Log Query"
-                            onAction={() => setModalOpen(true)}
-                          />
-                        </td>
+                        <th className="text-left py-3 px-4 font-medium">Employee</th>
+                        <th className="text-left py-3 px-4 font-medium">Query Subject</th>
+                        <th className="text-left py-3 px-4 font-medium">Priority</th>
+                        <th className="text-left py-3 px-4 font-medium">SLA</th>
+                        <th className="text-left py-3 px-4 font-medium">Status</th>
+                        <th className="text-right py-3 px-4 font-medium">Resolution Time</th>
+                        {isTlOrAbove && (
+                          <th className="text-right py-3 px-4 font-medium">Action</th>
+                        )}
                       </tr>
-                    ) : (
-                      rows.map((qr) => (
-                        <tr key={qr.id} className="hover:bg-muted/30">
-                          <td className="py-3.5 px-4 font-semibold">{qr.employeeName}</td>
-                          <td className="py-3.5 px-4">{qr.subject}</td>
-                          <td className="py-3.5 px-4">
-                            <StatusChip value={qr.priority} />
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={isTlOrAbove ? 7 : 6} className="p-4">
+                            <EmptyState
+                              icon={LifeBuoy}
+                              title="No queries logged"
+                              description="Log employee queries to track resolution turnaround time against SLA."
+                              actionLabel="Log Query"
+                              onAction={() => setModalOpen(true)}
+                            />
                           </td>
-                          <td className="py-3.5 px-4">
-                            <StatusChip value={qr.status} />
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-medium tabular-nums">
-                            {formatResolutionTime(qr.createdAt, qr.resolvedAt)}
-                          </td>
-                          {isTlOrAbove && (
-                            <td className="py-3.5 px-4 text-right">
-                              {qr.status !== "resolved" && (
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  className="h-7 text-xs"
-                                  onClick={() =>
-                                    runAction(
-                                      () => resolveQueryLogAction({ queryId: qr.id }),
-                                      "Query resolved.",
-                                      false,
-                                    )
-                                  }
-                                >
-                                  Mark Resolved
-                                </Button>
-                              )}
-                            </td>
-                          )}
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </CardContent>
-            </Card>
+                      ) : (
+                        rows.map((qr) => {
+                          const overdue = isSlaOverdue(qr.dueAt, qr.status);
+                          return (
+                            <tr
+                              key={qr.id}
+                              className={
+                                overdue ? "bg-rose-50/60 dark:bg-rose-950/20" : "hover:bg-muted/30"
+                              }
+                            >
+                              <td className="py-3.5 px-4 font-semibold">{qr.employeeName}</td>
+                              <td className="py-3.5 px-4">
+                                <div>{qr.subject}</div>
+                                <div className="text-[10px] text-muted-foreground capitalize">
+                                  {qr.category}
+                                  {qr.reopenedCount > 0 && ` · reopened ${qr.reopenedCount}×`}
+                                  {qr.resolutionCategory && ` · ${qr.resolutionCategory}`}
+                                </div>
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <StatusChip value={qr.priority} />
+                              </td>
+                              <td
+                                className={`py-3.5 px-4 whitespace-nowrap font-medium ${
+                                  overdue ? "text-rose-600 dark:text-rose-400" : ""
+                                }`}
+                              >
+                                {formatSla(qr.dueAt, qr.status)}
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <StatusChip value={qr.status} />
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-medium tabular-nums">
+                                {formatResolutionTime(qr.createdAt, qr.resolvedAt)}
+                              </td>
+                              {isTlOrAbove && (
+                                <td className="py-3.5 px-4 text-right space-x-1.5">
+                                  {qr.status !== "resolved" ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7 text-xs"
+                                      onClick={() =>
+                                        runAction(
+                                          () => resolveQueryLogAction({ queryId: qr.id }),
+                                          "Query resolved.",
+                                          false,
+                                        )
+                                      }
+                                    >
+                                      Mark Resolved
+                                    </Button>
+                                  ) : (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 text-xs"
+                                      onClick={() =>
+                                        runAction(
+                                          () => reopenQueryLogAction({ queryId: qr.id }),
+                                          "Query reopened.",
+                                          false,
+                                        )
+                                      }
+                                    >
+                                      Reopen
+                                    </Button>
+                                  )}
+                                </td>
+                              )}
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            </>
           );
         })()}
 
@@ -1739,6 +2512,92 @@ export function HrmsClient({
                 }
               >
                 {busy ? "Saving..." : "Save Changes"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(editingSlip)} onOpenChange={(o) => !o && setEditingSlip(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Adjust Payslip</DialogTitle>
+            <DialogDescription>
+              {editingSlip
+                ? `${editingSlip.employeeName} · base ${fmtPKR(Number(editingSlip.baseSalary))} · attendance deduction ${fmtPKR(Number(editingSlip.absentDeduction))}`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Allowances (PKR)</Label>
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  value={slipAllowances}
+                  onChange={(e) => setSlipAllowances(e.target.value.replace(/[^0-9.]/g, ""))}
+                  className="h-10 tabular-nums"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Other Deductions (PKR)</Label>
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  value={slipOther}
+                  onChange={(e) => setSlipOther(e.target.value.replace(/[^0-9.]/g, ""))}
+                  className="h-10 tabular-nums"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Notes</Label>
+              <Input
+                value={slipNotes}
+                onChange={(e) => setSlipNotes(e.target.value)}
+                placeholder="Adjustment reason…"
+                className="h-10"
+              />
+            </div>
+            <div className="rounded-md border bg-muted/40 p-3 text-xs flex justify-between">
+              <span className="text-muted-foreground">Recalculated Net Pay</span>
+              <span className="font-semibold tabular-nums">
+                {editingSlip
+                  ? fmtPKR(
+                      Math.max(
+                        0,
+                        Number(editingSlip.baseSalary) +
+                          Number(slipAllowances || 0) -
+                          Number(editingSlip.absentDeduction) -
+                          Number(editingSlip.loanDeduction) -
+                          Number(slipOther || 0),
+                      ),
+                    )
+                  : fmtPKR(0)}
+              </span>
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setEditingSlip(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  editingSlip &&
+                  runAction(
+                    () =>
+                      updatePayslipAction({
+                        payslipId: editingSlip.id,
+                        allowances: slipAllowances || "0",
+                        otherDeductions: slipOther || "0",
+                        notes: slipNotes,
+                      }),
+                    "Payslip adjusted.",
+                  )
+                }
+              >
+                {busy ? "Saving..." : "Save Adjustment"}
               </Button>
             </div>
           </div>
@@ -2168,31 +3027,173 @@ export function HrmsClient({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <Label>Overall Score (%)</Label>
-                  <Input
-                    type="text"
-                    inputMode="decimal"
-                    value={prScore}
-                    onChange={(e) => setPrScore(e.target.value.replace(/[^0-9.]/g, ""))}
-                    className="h-10 tabular-nums"
+                  <Label>Cycle Status</Label>
+                  <SearchableSelect
+                    options={[
+                      { value: "draft", label: "Draft" },
+                      { value: "self_review", label: "Self Review" },
+                      { value: "manager_review", label: "Manager Review" },
+                    ]}
+                    value={prCycle}
+                    onValueChange={(v) =>
+                      setPrCycle(v as "draft" | "self_review" | "manager_review")
+                    }
                   />
                 </div>
               </div>
-              <div className="space-y-1.5">
-                <Label>KPIs Summary</Label>
-                <Input
-                  value={prKpi}
-                  onChange={(e) => setPrKpi(e.target.value)}
-                  placeholder="Target vs achieved metrics..."
-                  className="h-10"
-                />
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label>Weighted KPIs</Label>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 text-xs gap-1"
+                    onClick={() =>
+                      setPrKpiRows((prev) => [
+                        ...prev,
+                        { name: "", weight: "25", managerScore: "80", selfScore: "80" },
+                      ])
+                    }
+                  >
+                    <Plus className="h-3 w-3" />
+                    KPI
+                  </Button>
+                </div>
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {prKpiRows.map((row, index) => (
+                    <div key={index} className="rounded-md border p-2 space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Input
+                          value={row.name}
+                          onChange={(e) =>
+                            setPrKpiRows((prev) =>
+                              prev.map((item, i) =>
+                                i === index ? { ...item, name: e.target.value } : item,
+                              ),
+                            )
+                          }
+                          placeholder={`KPI ${index + 1} name`}
+                          className="h-8 text-xs flex-1"
+                        />
+                        {prKpiRows.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 px-2 text-xs text-rose-600"
+                            onClick={() =>
+                              setPrKpiRows((prev) => prev.filter((_, i) => i !== index))
+                            }
+                          >
+                            ×
+                          </Button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        <div className="space-y-1">
+                          <Label className="text-[10px] text-muted-foreground">Weight %</Label>
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            value={row.weight}
+                            onChange={(e) =>
+                              setPrKpiRows((prev) =>
+                                prev.map((item, i) =>
+                                  i === index
+                                    ? { ...item, weight: e.target.value.replace(/[^0-9.]/g, "") }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="h-8 text-xs tabular-nums"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[10px] text-muted-foreground">Self %</Label>
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            value={row.selfScore}
+                            onChange={(e) =>
+                              setPrKpiRows((prev) =>
+                                prev.map((item, i) =>
+                                  i === index
+                                    ? {
+                                        ...item,
+                                        selfScore: e.target.value.replace(/[^0-9.]/g, ""),
+                                      }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="h-8 text-xs tabular-nums"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <Label className="text-[10px] text-muted-foreground">Manager %</Label>
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            value={row.managerScore}
+                            onChange={(e) =>
+                              setPrKpiRows((prev) =>
+                                prev.map((item, i) =>
+                                  i === index
+                                    ? {
+                                        ...item,
+                                        managerScore: e.target.value.replace(/[^0-9.]/g, ""),
+                                      }
+                                    : item,
+                                ),
+                              )
+                            }
+                            className="h-8 text-xs tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="rounded-md border bg-muted/40 p-2 text-xs flex justify-between">
+                  <span className="text-muted-foreground">Weighted result</span>
+                  <span className="font-semibold tabular-nums">
+                    {(() => {
+                      const totalWeight = prKpiRows.reduce(
+                        (sum, row) => sum + Number(row.weight || 0),
+                        0,
+                      );
+                      if (totalWeight <= 0) return "0.0% / 0.0%";
+                      const self = prKpiRows.reduce(
+                        (sum, row) => sum + Number(row.weight || 0) * Number(row.selfScore || 0),
+                        0,
+                      );
+                      const manager = prKpiRows.reduce(
+                        (sum, row) => sum + Number(row.weight || 0) * Number(row.managerScore || 0),
+                        0,
+                      );
+                      return `${(self / totalWeight).toFixed(1)}% / ${(manager / totalWeight).toFixed(1)}%`;
+                    })()}
+                  </span>
+                </div>
               </div>
+
               <div className="space-y-1.5">
                 <Label>OKRs Summary</Label>
                 <Input
                   value={prOkr}
                   onChange={(e) => setPrOkr(e.target.value)}
                   placeholder="Objectives and key results..."
+                  className="h-10"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Reviewer Notes</Label>
+                <Input
+                  value={prNotes}
+                  onChange={(e) => setPrNotes(e.target.value)}
+                  placeholder="Strengths, improvement areas..."
                   className="h-10"
                 />
               </div>
@@ -2209,9 +3210,17 @@ export function HrmsClient({
                           profileId: prEmpId,
                           quarter: prQuarter,
                           reviewYear: new Date().getFullYear(),
-                          kpiSummary: prKpi,
+                          kpis: prKpiRows
+                            .filter((row) => row.name.trim().length > 0)
+                            .map((row) => ({
+                              name: row.name,
+                              weight: Number(row.weight || 0),
+                              managerScore: Number(row.managerScore || 0),
+                              selfScore: Number(row.selfScore || 0),
+                            })),
                           okrSummary: prOkr,
-                          overallScore: prScore || "0",
+                          cycleStatus: prCycle,
+                          reviewerNotes: prNotes,
                         }),
                       "Performance evaluation saved.",
                     )
@@ -2327,6 +3336,56 @@ export function HrmsClient({
                 }}
               >
                 {busy ? "Settling..." : "Confirm & Settle"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* EXPENSE REJECTION MODAL */}
+      <Dialog open={Boolean(rejectTarget)} onOpenChange={(o) => !o && setRejectTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Reject Expense</DialogTitle>
+            <DialogDescription>
+              {rejectTarget?.name}&apos;s expense will be returned with the reason below.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Rejection Reason</Label>
+              <Input
+                value={rejectReason}
+                onChange={(e) => setRejectReason(e.target.value)}
+                placeholder="e.g. Missing receipt / not project-related"
+                className="h-10"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setRejectTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={busy}
+                onClick={() => {
+                  if (!rejectTarget) return;
+                  runAction(
+                    async () => {
+                      const res = await advanceExpenseStatusAction({
+                        expenseId: rejectTarget.id,
+                        nextStatus: "rejected",
+                        rejectionReason: rejectReason || undefined,
+                      });
+                      if (!res.error) setRejectTarget(null);
+                      return res;
+                    },
+                    "Expense rejected.",
+                    false,
+                  );
+                }}
+              >
+                {busy ? "Rejecting..." : "Confirm Rejection"}
               </Button>
             </div>
           </div>

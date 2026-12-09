@@ -6,6 +6,8 @@ import { buildDealScopeWhere } from "@/db/queries/deals.queries";
 import {
   dealDocuments,
   deals,
+  employeeExpenses,
+  profiles,
   tickets,
   underwritingRequests,
 } from "@/db/schema";
@@ -32,17 +34,11 @@ export async function POST(req: Request) {
     const docTypeRaw = String(formData.get("docType") ?? "Document").trim();
 
     if (!(file instanceof File)) {
-      return NextResponse.json(
-        { error: "Validation: A file is required." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "Validation: A file is required." }, { status: 400 });
     }
 
     if (!isAllowedFolder(folderRaw)) {
-      return NextResponse.json(
-        { error: "Validation: Invalid upload folder." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "Validation: Invalid upload folder." }, { status: 400 });
     }
 
     if (file.size <= 0 || file.size > MAX_UPLOAD_BYTES) {
@@ -54,10 +50,7 @@ export async function POST(req: Request) {
 
     const safeFileName = sanitizeFileName(file.name);
     if (!isAllowedContentType(file.type, safeFileName)) {
-      return NextResponse.json(
-        { error: "Validation: Unsupported file type." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "Validation: Unsupported file type." }, { status: 400 });
     }
 
     const docType = docTypeRaw.slice(0, 80) || "Document";
@@ -113,16 +106,37 @@ export async function POST(req: Request) {
         columns: { id: true },
       });
       if (!ticket) {
+        return NextResponse.json({ error: "Not found: Ticket not found." }, { status: 404 });
+      }
+    } else if (folderRaw === "expenses") {
+      if (!UuidSchema.safeParse(entityIdRaw).success) {
         return NextResponse.json(
-          { error: "Not found: Ticket not found." },
-          { status: 404 },
+          { error: "Validation: Valid expense ID is required." },
+          { status: 400 },
         );
       }
+      const expense = await db.query.employeeExpenses.findFirst({
+        where: eq(employeeExpenses.id, entityIdRaw),
+        columns: { id: true, profileId: true },
+      });
+      if (!expense) {
+        return NextResponse.json({ error: "Not found: Expense not found." }, { status: 404 });
+      }
+      if (!scope.all && expense.profileId !== scope.profileId) {
+        let allowed = false;
+        if (scope.role === "team_lead") {
+          const owner = await db.query.profiles.findFirst({
+            where: eq(profiles.id, expense.profileId),
+            columns: { teamId: true },
+          });
+          allowed = !!owner?.teamId && scope.ledTeamIds.includes(owner.teamId);
+        }
+        if (!allowed) {
+          return NextResponse.json({ error: "Forbidden: Access denied." }, { status: 403 });
+        }
+      }
     } else if (!UuidSchema.safeParse(entityIdRaw).success && !entityIdRaw) {
-      return NextResponse.json(
-        { error: "Validation: Entity ID is required." },
-        { status: 400 },
-      );
+      return NextResponse.json({ error: "Validation: Entity ID is required." }, { status: 400 });
     }
 
     const key = buildR2ObjectKey(folderRaw, entityIdRaw, safeFileName);

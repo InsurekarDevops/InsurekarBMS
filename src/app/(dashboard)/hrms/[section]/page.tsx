@@ -9,6 +9,8 @@ import {
   employeeExpenses,
   employeeLoansPerks,
   employeeProfiles,
+  hrmsPayrollRuns,
+  payslips,
   performanceReviews,
   profiles,
   queryLogs,
@@ -74,6 +76,18 @@ export default async function HrmsSectionPage({
           .from(employeeLoansPerks)
           .orderBy(desc(employeeLoansPerks.createdAt))
           .limit(200)
+      : [];
+  const allPayrollRuns: (typeof hrmsPayrollRuns.$inferSelect)[] =
+    sectionKey === "payroll"
+      ? await db
+          .select()
+          .from(hrmsPayrollRuns)
+          .orderBy(desc(hrmsPayrollRuns.year), desc(hrmsPayrollRuns.month))
+          .limit(36)
+      : [];
+  const allPayslips: (typeof payslips.$inferSelect)[] =
+    sectionKey === "payroll"
+      ? await db.select().from(payslips).orderBy(desc(payslips.createdAt)).limit(5000)
       : [];
   const allAssetRequests: (typeof assetRequests.$inferSelect)[] =
     sectionKey === "asset-requests"
@@ -159,7 +173,53 @@ export default async function HrmsSectionPage({
             amount: e.amount,
             description: e.description,
             status: e.status,
+            receiptUrl: e.receiptUrl,
+            receiptName: e.receiptName,
+            rejectionReason: e.rejectionReason,
+            lineManagerApprovedByName: e.lineManagerApprovedBy
+              ? (nameMap.get(e.lineManagerApprovedBy) ?? null)
+              : null,
+            lineManagerApprovedAt: e.lineManagerApprovedAt
+              ? e.lineManagerApprovedAt.toISOString()
+              : null,
+            adminOpsApprovedByName: e.adminOpsApprovedBy
+              ? (nameMap.get(e.adminOpsApprovedBy) ?? null)
+              : null,
+            adminOpsApprovedAt: e.adminOpsApprovedAt ? e.adminOpsApprovedAt.toISOString() : null,
+            accountsSettledByName: e.accountsSettledBy
+              ? (nameMap.get(e.accountsSettledBy) ?? null)
+              : null,
+            accountsSettledAt: e.accountsSettledAt ? e.accountsSettledAt.toISOString() : null,
+            accountsNotes: e.accountsNotes,
             createdAt: e.createdAt.toISOString(),
+          }))}
+        payrollRuns={allPayrollRuns.map((run) => ({
+          id: run.id,
+          month: run.month,
+          year: run.year,
+          status: run.status,
+          notes: run.notes,
+          approvedAt: run.approvedAt ? run.approvedAt.toISOString() : null,
+          paidAt: run.paidAt ? run.paidAt.toISOString() : null,
+          createdAt: run.createdAt.toISOString(),
+        }))}
+        payslips={allPayslips
+          .filter((slip) => allowedIds.has(slip.profileId))
+          .map((slip) => ({
+            id: slip.id,
+            runId: slip.runId,
+            profileId: slip.profileId,
+            employeeName: nameMap.get(slip.profileId) ?? "Unknown",
+            baseSalary: slip.baseSalary,
+            allowances: slip.allowances,
+            workingDays: slip.workingDays,
+            absentDays: slip.absentDays,
+            perDayRate: slip.perDayRate,
+            absentDeduction: slip.absentDeduction,
+            loanDeduction: slip.loanDeduction,
+            otherDeductions: slip.otherDeductions,
+            netPay: slip.netPay,
+            notes: slip.notes,
           }))}
         attendance={allAttendance
           .filter((a) => allowedIds.has(a.profileId))
@@ -215,6 +275,8 @@ export default async function HrmsSectionPage({
             kpis: r.kpis,
             okrs: r.okrs,
             overallScore: r.overallScore,
+            selfScore: r.selfScore,
+            cycleStatus: r.cycleStatus,
             reviewerNotes: r.reviewerNotes,
           }))}
         queries={allQueries
@@ -227,7 +289,10 @@ export default async function HrmsSectionPage({
             priority: q.priority,
             status: q.status,
             createdAt: q.createdAt.toISOString(),
+            dueAt: q.dueAt ? q.dueAt.toISOString() : null,
             resolvedAt: q.resolvedAt ? q.resolvedAt.toISOString() : null,
+            resolutionCategory: q.resolutionCategory,
+            reopenedCount: q.reopenedCount,
           }))}
       />
     </div>
