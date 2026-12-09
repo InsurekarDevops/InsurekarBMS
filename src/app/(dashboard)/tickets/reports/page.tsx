@@ -22,6 +22,8 @@ export default async function TicketsReportsPage() {
       tickets={rows.map((r) => ({
         ...r,
         slaDueAt: r.slaDueAt ? r.slaDueAt.toISOString() : null,
+        firstResponseAt: r.firstResponseAt ? r.firstResponseAt.toISOString() : null,
+        resolvedAt: r.resolvedAt ? r.resolvedAt.toISOString() : null,
         createdAt: r.createdAt.toISOString(),
       }))}
     />

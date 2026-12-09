@@ -1,12 +1,7 @@
 import { pgEnum } from "drizzle-orm/pg-core";
 
 /** Mirrors existing PostgreSQL enum `app_role` */
-export const appRoleEnum = pgEnum("app_role", [
-  "admin",
-  "management",
-  "team_lead",
-  "do",
-]);
+export const appRoleEnum = pgEnum("app_role", ["admin", "management", "team_lead", "do"]);
 
 /** Mirrors existing PostgreSQL enum `app_module` */
 export const appModuleEnum = pgEnum("app_module", [
@@ -56,13 +51,13 @@ export const lineOfBusinessEnum = pgEnum("line_of_business", [
 export const payableCategoryEnum = pgEnum("payable_category", [
   "commission",
   "b2b_commission",
+  "tax",
+  "expense",
+  "other",
 ]);
 
 /** Mirrors existing PostgreSQL enum `policy_type_kind` */
-export const policyTypeKindEnum = pgEnum("policy_type_kind", [
-  "single",
-  "bulk",
-]);
+export const policyTypeKindEnum = pgEnum("policy_type_kind", ["single", "bulk"]);
 
 /** Status lifecycle for the new Referral Leads module */
 export const referralLeadStatusEnum = pgEnum("referral_lead_status", [

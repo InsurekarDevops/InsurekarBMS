@@ -305,6 +305,13 @@ export function DealDetailClient({
   const [wonPayMode, setWonPayMode] = useState(deal.paymentMode ?? "");
   const [wonTxnRef, setWonTxnRef] = useState(deal.transactionReference ?? "");
   const [wonRemarks, setWonRemarks] = useState(deal.paymentRemarks ?? "");
+  const [wonGross, setWonGross] = useState(deal.grossPremium ?? "");
+  const [wonNet, setWonNet] = useState(deal.netPremium ?? "");
+  const [wonCommPct, setWonCommPct] = useState(deal.commissionPercentage ?? "");
+  const [wonMktPct, setWonMktPct] = useState(deal.marketingBudgetPercentage ?? "");
+  const [wonLoading, setWonLoading] = useState(deal.loading ?? "");
+  const [wonB2b, setWonB2b] = useState(deal.b2bCommission ?? "");
+  const [wonB2bTaker, setWonB2bTaker] = useState(deal.b2bTakerName ?? "");
   const [lostDialogStageId, setLostDialogStageId] = useState<string | null>(null);
   const [lostReasonInput, setLostReasonInput] = useState(deal.lostReason ?? "");
 
@@ -386,6 +393,13 @@ export function DealDetailClient({
       paymentMode: wonPayMode,
       transactionReference: wonTxnRef,
       paymentRemarks: wonRemarks,
+      grossPremium: canManage ? wonGross || undefined : undefined,
+      netPremium: canManage ? wonNet || undefined : undefined,
+      commissionPercentage: canManage ? wonCommPct || undefined : undefined,
+      marketingBudgetPercentage: canManage ? wonMktPct || undefined : undefined,
+      loading: canManage ? wonLoading || undefined : undefined,
+      b2bCommission: canManage ? wonB2b || undefined : undefined,
+      b2bTakerName: canManage ? wonB2bTaker.trim() || undefined : undefined,
     });
     setStageBusy(false);
     if (res.error) {
@@ -1278,6 +1292,69 @@ export function DealDetailClient({
               <Label>Payment Remarks</Label>
               <Input value={wonRemarks} onChange={(e) => setWonRemarks(e.target.value)} />
             </div>
+            {canManage && (
+              <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Premium &amp; Commission
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label>Gross Premium (PKR) *</Label>
+                    <Input
+                      type="number"
+                      value={wonGross}
+                      onChange={(e) => setWonGross(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Net Premium (PKR)</Label>
+                    <Input
+                      type="number"
+                      value={wonNet}
+                      onChange={(e) => setWonNet(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Commission %</Label>
+                    <Input
+                      type="number"
+                      step="0.001"
+                      value={wonCommPct}
+                      onChange={(e) => setWonCommPct(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Marketing Budget %</Label>
+                    <Input
+                      type="number"
+                      step="0.001"
+                      value={wonMktPct}
+                      onChange={(e) => setWonMktPct(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Loading (PKR)</Label>
+                    <Input
+                      type="number"
+                      value={wonLoading}
+                      onChange={(e) => setWonLoading(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>B2B Commission (PKR)</Label>
+                    <Input
+                      type="number"
+                      value={wonB2b}
+                      onChange={(e) => setWonB2b(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>B2B Commission Taker</Label>
+                  <Input value={wonB2bTaker} onChange={(e) => setWonB2bTaker(e.target.value)} />
+                </div>
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button
@@ -1287,7 +1364,10 @@ export function DealDetailClient({
             >
               Cancel
             </Button>
-            <Button onClick={confirmWonStage} disabled={stageBusy}>
+            <Button
+              onClick={confirmWonStage}
+              disabled={stageBusy || (canManage && !(Number(wonGross) > 0))}
+            >
               {stageBusy ? "Saving..." : "Confirm Won"}
             </Button>
           </DialogFooter>
@@ -1301,11 +1381,10 @@ export function DealDetailClient({
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Lost Reason</DialogTitle>
-            <DialogDescription>
-              Provide the reason this deal was lost or marked junk.
-            </DialogDescription>
+            <DialogDescription>Provide the reason this deal was lost.</DialogDescription>
           </DialogHeader>
-          <div className="py-2">
+          <div className="py-2 space-y-1.5">
+            <Label>Lost Reason *</Label>
             <Textarea
               rows={3}
               value={lostReasonInput}
@@ -1321,7 +1400,11 @@ export function DealDetailClient({
             >
               Cancel
             </Button>
-            <Button variant="destructive" onClick={confirmLostStage} disabled={stageBusy}>
+            <Button
+              variant="destructive"
+              onClick={confirmLostStage}
+              disabled={stageBusy || !lostReasonInput.trim()}
+            >
               {stageBusy ? "Saving..." : "Confirm"}
             </Button>
           </DialogFooter>

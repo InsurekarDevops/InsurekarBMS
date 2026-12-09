@@ -18,10 +18,10 @@ export default async function TicketsPage() {
   // Calculate KPIs
   const kpis = {
     total: myTickets.length,
-    open: myTickets.filter((t) => t.status === "open" || t.status === "new")
+    open: myTickets.filter((t) => t.status === "new" || t.status === "assigned").length,
+    inProgress: myTickets.filter((t) => t.status === "in_progress" || t.status === "reopened")
       .length,
-    inProgress: myTickets.filter((t) => t.status === "in_progress").length,
-    waiting: myTickets.filter((t) => t.status === "waiting").length,
+    waiting: myTickets.filter((t) => t.status === "on_hold").length,
     resolved: myTickets.filter((t) => t.status === "resolved").length,
     closed: myTickets.filter((t) => t.status === "closed").length,
   };
@@ -33,20 +33,14 @@ export default async function TicketsPage() {
           <Ticket className="h-5 w-5 text-primary" />
         </div>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Support Tickets
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Support Tickets</h1>
           <p className="text-sm text-muted-foreground">
             Track and manage internal support requests
           </p>
         </div>
       </div>
 
-      <TicketsDashboardClient
-        initialTickets={myTickets}
-        kpis={kpis}
-        userRole={session.role}
-      />
+      <TicketsDashboardClient initialTickets={myTickets} kpis={kpis} userRole={session.role} />
     </div>
   );
 }

@@ -96,7 +96,8 @@ export function TicketDetailClient({
       try {
         const result = await updateTicketStatusAction({
           ticketId: ticket.id,
-          status: newStatus as "new" | "open" | "in_progress" | "waiting" | "resolved" | "closed",
+          status: newStatus as
+            "new" | "assigned" | "in_progress" | "on_hold" | "resolved" | "closed" | "reopened",
         });
 
         if (result.error) {
@@ -320,11 +321,12 @@ export function TicketDetailClient({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="new">New</SelectItem>
-                <SelectItem value="open">Open</SelectItem>
+                <SelectItem value="assigned">Assigned</SelectItem>
                 <SelectItem value="in_progress">In Progress</SelectItem>
-                <SelectItem value="waiting">Waiting</SelectItem>
+                <SelectItem value="on_hold">On Hold</SelectItem>
                 <SelectItem value="resolved">Resolved</SelectItem>
                 <SelectItem value="closed">Closed</SelectItem>
+                <SelectItem value="reopened">Reopened</SelectItem>
               </SelectContent>
             </Select>
             {isPending && <p className="text-xs text-muted-foreground">Updating...</p>}

@@ -1,9 +1,10 @@
 import "server-only";
 import { cache } from "react";
 import { auth, currentUser } from "@clerk/nextjs/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, withDbRetry } from "@/db";
-import { profiles, teams, userRoles } from "@/db/schema";
+import { profiles, teams, userPermissions, userRoles } from "@/db/schema";
+import { levelAllows, PERM_DEFS, type AccessLevel, type PermAction } from "@/lib/permissions";
 
 export type UserRole = "admin" | "management" | "team_lead" | "do";
 
@@ -259,4 +260,46 @@ export async function getServerVisibilityScope(): Promise<ServerVisibilityScope>
     teamId: session.teamId,
     ledTeamIds: [],
   };
+}
+
+/**
+ * Resolves a granular permission key server-side. Admin/Management always have
+ * full access. When no row exists we keep the legacy default (full) so a user
+ * is only restricted after an explicit "No Access" is saved in the matrix.
+ */
+export const getPermissionLevel = cache(async (key: string): Promise<AccessLevel> => {
+  const session = await requireSession();
+
+  if (session.role === "admin" || session.role === "management") {
+    return "full";
+  }
+
+  const row = await withDbRetry(() =>
+    db.query.userPermissions.findFirst({
+      where: and(eq(userPermissions.userId, session.profileId), eq(userPermissions.permKey, key)),
+      columns: { level: true },
+    }),
+  );
+
+  if (row?.level) {
+    return row.level as AccessLevel;
+  }
+
+  return PERM_DEFS[key]?.defaultLevel ?? "full";
+});
+
+/**
+ * Throws unless the signed-in user may perform `action` on the given
+ * granular permission key (for example "deals.pipeline").
+ */
+export async function assertPermission(
+  key: string,
+  action: PermAction = "view",
+): Promise<AuthenticatedSession> {
+  const session = await requireSession();
+  const level = await getPermissionLevel(key);
+  if (!levelAllows(level, action)) {
+    throw new Error(`Forbidden: You do not have ${action} access to ${key}.`);
+  }
+  return session;
 }

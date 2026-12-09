@@ -1,13 +1,5 @@
-import {
-  pgTable,
-  uuid,
-  text,
-  numeric,
-  integer,
-  date,
-  timestamp,
-} from "drizzle-orm/pg-core";
-import { payableCategoryEnum } from "./enums";
+import { pgTable, uuid, text, numeric, integer, date, timestamp } from "drizzle-orm/pg-core";
+import { payableCategoryEnum, invoiceStatusEnum } from "./enums";
 import { profiles, teams } from "./auth";
 import { clients } from "./clients";
 import { deals } from "./deals";
@@ -22,18 +14,10 @@ export const receivables = pgTable("receivables", {
   teamId: uuid("team_id").references(() => teams.id),
   assignedDoId: uuid("assigned_do_id"),
   teamLeadId: uuid("team_lead_id").references(() => profiles.id),
-  grossPremium: numeric("gross_premium", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  netPremium: numeric("net_premium", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  totalAmount: numeric("total_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  paidAmount: numeric("paid_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
+  grossPremium: numeric("gross_premium", { precision: 14, scale: 2 }).notNull().default("0"),
+  netPremium: numeric("net_premium", { precision: 14, scale: 2 }).notNull().default("0"),
+  totalAmount: numeric("total_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  paidAmount: numeric("paid_amount", { precision: 14, scale: 2 }).notNull().default("0"),
   outstandingAmount: numeric("outstanding_amount", { precision: 14, scale: 2 })
     .notNull()
     .default("0"),
@@ -51,11 +35,19 @@ export const invoices = pgTable("invoices", {
   clientId: uuid("client_id").references(() => clients.id),
   issueDate: date("issue_date").notNull(),
   dueDate: date("due_date"),
-  totalAmount: numeric("total_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
+  totalAmount: numeric("total_amount", { precision: 14, scale: 2 }).notNull().default("0"),
   notes: text("notes"),
+  status: invoiceStatusEnum("status").default("draft"),
+  createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+  approvedBy: uuid("approved_by").references(() => profiles.id, { onDelete: "set null" }),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  rejectedBy: uuid("rejected_by").references(() => profiles.id, { onDelete: "set null" }),
+  rejectedAt: timestamp("rejected_at", { withTimezone: true }),
+  rejectionReason: text("rejection_reason"),
+  sentBy: uuid("sent_by").references(() => profiles.id, { onDelete: "set null" }),
+  sentAt: timestamp("sent_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const payments = pgTable("payments", {
@@ -78,14 +70,10 @@ export const taxRecords = pgTable("tax_records", {
   clientId: uuid("client_id").references(() => clients.id),
   teamId: uuid("team_id").references(() => teams.id),
   sourceType: text("source_type").notNull().default("deal"),
-  baseAmount: numeric("base_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
+  baseAmount: numeric("base_amount", { precision: 14, scale: 2 }).notNull().default("0"),
   rate: numeric("rate", { precision: 6, scale: 3 }).notNull().default("0"),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
-  paidAmount: numeric("paid_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
+  paidAmount: numeric("paid_amount", { precision: 14, scale: 2 }).notNull().default("0"),
   status: text("status").notNull().default("unpaid"),
   periodDate: date("period_date").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -97,16 +85,16 @@ export const payables = pgTable("payables", {
   payeeProfileId: uuid("payee_profile_id").references(() => profiles.id),
   payeeName: text("payee_name"),
   dealId: uuid("deal_id").references(() => deals.id),
+  expenseId: uuid("expense_id"),
+  taxRecordId: uuid("tax_record_id"),
+  commissionPayableId: uuid("commission_payable_id"),
   description: text("description"),
-  originalAmount: numeric("original_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  paidAmount: numeric("paid_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
+  originalAmount: numeric("original_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  paidAmount: numeric("paid_amount", { precision: 14, scale: 2 }).notNull().default("0"),
   outstandingAmount: numeric("outstanding_amount", { precision: 14, scale: 2 }),
   dueDate: date("due_date"),
   paymentDate: date("payment_date"),
   status: text("status").notNull().default("pending"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

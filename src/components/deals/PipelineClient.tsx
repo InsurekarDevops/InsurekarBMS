@@ -54,7 +54,43 @@ export interface PipelineDeal {
   city: string | null;
   grossPremium: number;
   taggedPremium: number;
+  netPremium?: number;
+  commissionPercentage?: number;
+  marketingBudgetPercentage?: number;
+  loading?: number;
+  b2bCommission?: number;
+  b2bTakerName?: string | null;
 }
+
+const STAGE_COLORS: Record<string, string> = {
+  created: "#c8d34a",
+  "not answered": "#b0b7c3",
+  "contact established": "#7bc4e8",
+  "follow-up for meeting": "#c76ac9",
+  "follow-up for data": "#a78bfa",
+  "data received": "#38bdf8",
+  "quote sent": "#f2c6de",
+  "quotation sent": "#f2c6de",
+  "tentative quote": "#f9a8d4",
+  "new lead": "#94a3b8",
+  negotiation: "#e8a33d",
+  "verbal approval": "#8a7f78",
+  "written approval": "#6b7280",
+  "invoice issued": "#60a5fa",
+  "cover note issued": "#34d399",
+  "policy issued": "#2dbf9a",
+  won: "#2dbf9a",
+  junk: "#9aa0a6",
+  "on hold": "#9aa0a6",
+  "lost with reason": "#ef4444",
+  lost: "#ef4444",
+};
+
+const stageColor = (stage: PipelineStage) => {
+  if (stage.isWon) return "#2dbf9a";
+  if (stage.isLost) return "#ef4444";
+  return STAGE_COLORS[stage.name.trim().toLowerCase()] ?? "hsl(var(--muted-foreground))";
+};
 
 interface PipelineClientProps {
   stages: PipelineStage[];
@@ -89,6 +125,13 @@ export function PipelineClient({
   const [wonPayMode, setWonPayMode] = useState<string>("Bank Transfer");
   const [wonRef, setWonRef] = useState<string>("");
   const [wonRemarks, setWonRemarks] = useState<string>("");
+  const [wonGross, setWonGross] = useState<string>("");
+  const [wonNet, setWonNet] = useState<string>("");
+  const [wonCommPct, setWonCommPct] = useState<string>("");
+  const [wonMktPct, setWonMktPct] = useState<string>("");
+  const [wonLoading, setWonLoading] = useState<string>("");
+  const [wonB2b, setWonB2b] = useState<string>("");
+  const [wonB2bTaker, setWonB2bTaker] = useState<string>("");
   const [lostPrompt, setLostPrompt] = useState<{
     deal: PipelineDeal;
     stage: PipelineStage;
@@ -111,6 +154,13 @@ export function PipelineClient({
       setWonPayMode("Bank Transfer");
       setWonRef("");
       setWonRemarks("");
+      setWonGross(deal.grossPremium ? String(deal.grossPremium) : "");
+      setWonNet(deal.netPremium ? String(deal.netPremium) : "");
+      setWonCommPct(deal.commissionPercentage ? String(deal.commissionPercentage) : "");
+      setWonMktPct(deal.marketingBudgetPercentage ? String(deal.marketingBudgetPercentage) : "");
+      setWonLoading(deal.loading ? String(deal.loading) : "");
+      setWonB2b(deal.b2bCommission ? String(deal.b2bCommission) : "");
+      setWonB2bTaker(deal.b2bTakerName ?? "");
       setWonPrompt({ deal, stage: targetStage });
       return;
     }
@@ -471,9 +521,16 @@ export function PipelineClient({
                 >
                   <div className="sticky top-0 z-10 rounded-t-xl border-b border-border bg-muted/80 backdrop-blur px-3.5 py-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-foreground truncate">
-                        {stage.name}
-                      </span>
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: stageColor(stage) }}
+                          aria-hidden="true"
+                        />
+                        <span className="truncate text-sm font-semibold text-foreground">
+                          {stage.name}
+                        </span>
+                      </div>
                       <Badge variant="secondary" className="bg-card">
                         {stageDeals.length}
                       </Badge>
@@ -483,7 +540,7 @@ export function PipelineClient({
                     </div>
                   </div>
                   <div className="p-2.5 space-y-2.5 overflow-y-auto">
-                    {stageDeals.slice(0, 30).map(renderDealCard)}
+                    {stageDeals.map(renderDealCard)}
                     {stageDeals.length === 0 && (
                       <div className="text-xs text-muted-foreground text-center py-8">
                         No deals in this stage
@@ -683,12 +740,87 @@ export function PipelineClient({
                 placeholder="Optional collection notes..."
               />
             </div>
+            {canSeeFinancials && (
+              <div className="space-y-3 rounded-lg border bg-muted/20 p-3">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Premium &amp; Commission
+                </p>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label>Gross Premium (PKR) *</Label>
+                    <Input
+                      type="number"
+                      value={wonGross}
+                      onChange={(e) => setWonGross(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Net Premium (PKR)</Label>
+                    <Input
+                      type="number"
+                      value={wonNet}
+                      onChange={(e) => setWonNet(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Commission %</Label>
+                    <Input
+                      type="number"
+                      step="0.001"
+                      value={wonCommPct}
+                      onChange={(e) => setWonCommPct(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Marketing Budget %</Label>
+                    <Input
+                      type="number"
+                      step="0.001"
+                      value={wonMktPct}
+                      onChange={(e) => setWonMktPct(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Loading (PKR)</Label>
+                    <Input
+                      type="number"
+                      value={wonLoading}
+                      onChange={(e) => setWonLoading(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>B2B Commission (PKR)</Label>
+                    <Input
+                      type="number"
+                      value={wonB2b}
+                      onChange={(e) => setWonB2b(e.target.value)}
+                      placeholder="0"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label>B2B Commission Taker</Label>
+                  <Input
+                    value={wonB2bTaker}
+                    onChange={(e) => setWonB2bTaker(e.target.value)}
+                    placeholder="Name of B2B partner (optional)"
+                  />
+                </div>
+              </div>
+            )}
             <div className="flex justify-end gap-2 pt-2 border-t">
               <Button variant="outline" onClick={() => setWonPrompt(null)}>
                 Cancel
               </Button>
               <Button
-                disabled={isPending || !wonRef.trim()}
+                disabled={
+                  isPending || !wonRef.trim() || (canSeeFinancials && !(Number(wonGross) > 0))
+                }
                 onClick={() => {
                   if (!wonPrompt) return;
                   startTransition(async () => {
@@ -699,6 +831,13 @@ export function PipelineClient({
                       paymentMode: wonPayMode,
                       transactionReference: wonRef.trim(),
                       paymentRemarks: wonRemarks.trim() || null,
+                      grossPremium: wonGross || undefined,
+                      netPremium: wonNet || undefined,
+                      commissionPercentage: wonCommPct || undefined,
+                      marketingBudgetPercentage: wonMktPct || undefined,
+                      loading: wonLoading || undefined,
+                      b2bCommission: wonB2b || undefined,
+                      b2bTakerName: wonB2bTaker.trim() || undefined,
                     });
                     if (res.error) {
                       toast.error(res.error);

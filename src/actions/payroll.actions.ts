@@ -5,13 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import {
-  expenses,
-  payrollRuns,
-  profiles,
-  salaryAdvances,
-  salaryRevisions,
-} from "@/db/schema";
+import { expenses, payrollRuns, profiles, salaryAdvances, salaryRevisions } from "@/db/schema";
 import { assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import { applyAdvanceDeduction } from "@/lib/services/payroll-and-travel.service";
@@ -68,7 +62,7 @@ export async function updateEmployeeSalaryProfileAction(
       });
     }
 
-    revalidatePath("/operations/payroll");
+    revalidatePath("/hrms/payroll");
     return { updated: true };
   });
 }
@@ -86,20 +80,12 @@ export async function generateMonthlyPayrollAction(input: {
       })
       .parse(input);
 
-    const activeStaff = await db
-      .select()
-      .from(profiles)
-      .where(eq(profiles.isLocked, false));
+    const activeStaff = await db.select().from(profiles).where(eq(profiles.isLocked, false));
 
     const existingRuns = await db
       .select({ profileId: payrollRuns.profileId })
       .from(payrollRuns)
-      .where(
-        and(
-          eq(payrollRuns.periodYear, periodYear),
-          eq(payrollRuns.periodMonth, periodMonth),
-        ),
-      );
+      .where(and(eq(payrollRuns.periodYear, periodYear), eq(payrollRuns.periodMonth, periodMonth)));
     const existingSet = new Set(existingRuns.map((r) => r.profileId));
 
     const activeAdvances = await db
@@ -111,10 +97,7 @@ export async function generateMonthlyPayrollAction(input: {
       const rem = new Decimal(adv.remainingBalance || "0");
       const ded = Decimal.min(rem, new Decimal(adv.monthlyDeduction || "0"));
       if (ded.gt(0)) {
-        advanceMap.set(
-          adv.profileId,
-          (advanceMap.get(adv.profileId) ?? new Decimal(0)).plus(ded),
-        );
+        advanceMap.set(adv.profileId, (advanceMap.get(adv.profileId) ?? new Decimal(0)).plus(ded));
       }
     }
 
@@ -130,11 +113,7 @@ export async function generateMonthlyPayrollAction(input: {
       const taxAmount = gross.mul(taxPct).div(100);
       const advanceDeduction = advanceMap.get(emp.id) ?? new Decimal(0);
 
-      const net = gross
-        .plus(allowances)
-        .minus(taxAmount)
-        .minus(deductions)
-        .minus(advanceDeduction);
+      const net = gross.plus(allowances).minus(taxAmount).minus(deductions).minus(advanceDeduction);
 
       await db.insert(payrollRuns).values({
         profileId: emp.id,
@@ -154,7 +133,7 @@ export async function generateMonthlyPayrollAction(input: {
       createdCount++;
     }
 
-    revalidatePath("/operations/payroll");
+    revalidatePath("/hrms/payroll");
     return { createdCount };
   });
 }
@@ -172,9 +151,7 @@ const UpdatePayrollRunSchema = z.object({
   notes: z.string().trim().max(500).optional().nullable(),
 });
 
-export async function updatePayrollRunAction(
-  input: z.infer<typeof UpdatePayrollRunSchema>,
-) {
+export async function updatePayrollRunAction(input: z.infer<typeof UpdatePayrollRunSchema>) {
   return safeActionHandler(async () => {
     await assertManagementOrAdmin();
     const parsed = UpdatePayrollRunSchema.parse(input);
@@ -213,7 +190,7 @@ export async function updatePayrollRunAction(
       })
       .where(eq(payrollRuns.id, parsed.runId));
 
-    revalidatePath("/operations/payroll");
+    revalidatePath("/hrms/payroll");
     return { updated: true };
   });
 }
@@ -230,7 +207,7 @@ export async function approvePayrollRunAction(input: { runId: string }) {
       })
       .where(eq(payrollRuns.id, input.runId));
 
-    revalidatePath("/operations/payroll");
+    revalidatePath("/hrms/payroll");
     return { approved: true };
   });
 }
@@ -265,17 +242,11 @@ export async function markPayrollPaidAction(input: {
         .select()
         .from(salaryAdvances)
         .where(
-          and(
-            eq(salaryAdvances.profileId, run.profileId),
-            eq(salaryAdvances.status, "active"),
-          ),
+          and(eq(salaryAdvances.profileId, run.profileId), eq(salaryAdvances.status, "active")),
         );
       for (const adv of empAdvances) {
         if (remainingToDeduct.lte(0)) break;
-        const applied = applyAdvanceDeduction(
-          adv.remainingBalance,
-          remainingToDeduct.toFixed(2),
-        );
+        const applied = applyAdvanceDeduction(adv.remainingBalance, remainingToDeduct.toFixed(2));
         await db
           .update(salaryAdvances)
           .set({
@@ -295,7 +266,7 @@ export async function markPayrollPaidAction(input: {
       remarks: `Salary ${run.periodYear}-${String(run.periodMonth).padStart(2, "0")} (${input.paymentMode || "IBFT"}${input.transactionReference ? ` · Ref: ${input.transactionReference}` : ""})`,
     });
 
-    revalidatePath("/operations/payroll");
+    revalidatePath("/hrms/payroll");
     revalidatePath("/operations/expenses");
     return { paid: true };
   });
@@ -308,9 +279,7 @@ const AddAdvanceSchema = z.object({
   reason: z.string().trim().max(300).optional().nullable(),
 });
 
-export async function addSalaryAdvanceAction(
-  input: z.infer<typeof AddAdvanceSchema>,
-) {
+export async function addSalaryAdvanceAction(input: z.infer<typeof AddAdvanceSchema>) {
   return safeActionHandler(async () => {
     const session = await assertManagementOrAdmin();
     const parsed = AddAdvanceSchema.parse(input);
@@ -329,7 +298,7 @@ export async function addSalaryAdvanceAction(
       createdBy: session.profileId,
     });
 
-    revalidatePath("/operations/payroll");
+    revalidatePath("/hrms/payroll");
     return { created: true };
   });
 }

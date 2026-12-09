@@ -29,10 +29,17 @@ const ticket = (overrides: Partial<TicketAccessRow>): TicketAccessRow => ({
 describe("computeSlaDueAt", () => {
   it("adds the priority-specific SLA window", () => {
     const from = new Date("2026-01-01T00:00:00.000Z");
-    expect(computeSlaDueAt("urgent", from).toISOString()).toBe("2026-01-01T04:00:00.000Z");
-    expect(computeSlaDueAt("high", from).toISOString()).toBe("2026-01-01T08:00:00.000Z");
-    expect(computeSlaDueAt("medium", from).toISOString()).toBe("2026-01-02T00:00:00.000Z");
-    expect(computeSlaDueAt("low", from).toISOString()).toBe("2026-01-04T00:00:00.000Z");
+    expect(computeSlaDueAt("critical", from).toISOString()).toBe("2026-01-01T02:00:00.000Z");
+    expect(computeSlaDueAt("high", from).toISOString()).toBe("2026-01-01T04:00:00.000Z");
+    expect(computeSlaDueAt("medium", from).toISOString()).toBe("2026-01-01T08:00:00.000Z");
+    expect(computeSlaDueAt("low", from).toISOString()).toBe("2026-01-02T00:00:00.000Z");
+  });
+
+  it("prefers the configured hours override", () => {
+    const from = new Date("2026-01-01T00:00:00.000Z");
+    expect(computeSlaDueAt("high", from, { high: 12 }).toISOString()).toBe(
+      "2026-01-01T12:00:00.000Z",
+    );
   });
 });
 

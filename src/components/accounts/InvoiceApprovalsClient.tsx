@@ -1,15 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { format } from "date-fns";
-import {
-  CheckCircle2,
-  XCircle,
-  Send,
-  FileText,
-  Search,
-  Filter,
-} from "lucide-react";
+import { CheckCircle2, XCircle, Send, FileText, Search, Filter } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -63,18 +57,13 @@ interface InvoiceApprovalsClientProps {
 
 type ActionType = "approve" | "reject" | "send";
 
-export function InvoiceApprovalsClient({
-  initialInvoices,
-  isAdmin,
-}: InvoiceApprovalsClientProps) {
+export function InvoiceApprovalsClient({ initialInvoices, isAdmin }: InvoiceApprovalsClientProps) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [selectedInvoice, setSelectedInvoice] = useState<Invoice | null>(null);
   const [actionType, setActionType] = useState<ActionType | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
-  const [sentDate, setSentDate] = useState(
-    format(new Date(), "yyyy-MM-dd"),
-  );
+  const [sentDate, setSentDate] = useState(format(new Date(), "yyyy-MM-dd"));
   const [isPending, startTransition] = useTransition();
 
   const filteredInvoices = initialInvoices.filter((invoice) => {
@@ -84,16 +73,14 @@ export function InvoiceApprovalsClient({
       invoice.clientCompany?.toLowerCase().includes(searchTerm.toLowerCase()) ||
       invoice.dealNumber?.toLowerCase().includes(searchTerm.toLowerCase());
 
-    const matchesStatus =
-      statusFilter === "all" || invoice.status === statusFilter;
+    const matchesStatus = statusFilter === "all" || invoice.status === statusFilter;
 
     return matchesSearch && matchesStatus;
   });
 
   const statusCounts = {
     draft: initialInvoices.filter((i) => i.status === "draft").length,
-    pending: initialInvoices.filter((i) => i.status === "pending_approval")
-      .length,
+    pending: initialInvoices.filter((i) => i.status === "pending_approval").length,
     approved: initialInvoices.filter((i) => i.status === "approved").length,
     rejected: initialInvoices.filter((i) => i.status === "rejected").length,
     sent: initialInvoices.filter((i) => i.status === "sent").length,
@@ -150,8 +137,8 @@ export function InvoiceApprovalsClient({
         setSelectedInvoice(null);
         setActionType(null);
         setRejectionReason("");
-      } catch (error: any) {
-        toast.error(error.message || "Operation failed");
+      } catch (error: unknown) {
+        toast.error(error instanceof Error ? error.message : "Operation failed");
       }
     });
   };
@@ -185,33 +172,23 @@ export function InvoiceApprovalsClient({
       <div className="grid grid-cols-5 gap-4">
         <div className="rounded-lg border bg-card p-4">
           <div className="text-sm text-muted-foreground">Draft</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {statusCounts.draft}
-          </div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.draft}</div>
         </div>
         <div className="rounded-lg border bg-card p-4">
           <div className="text-sm text-muted-foreground">Pending Approval</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {statusCounts.pending}
-          </div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.pending}</div>
         </div>
         <div className="rounded-lg border bg-card p-4">
           <div className="text-sm text-muted-foreground">Approved</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {statusCounts.approved}
-          </div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.approved}</div>
         </div>
         <div className="rounded-lg border bg-card p-4">
           <div className="text-sm text-muted-foreground">Rejected</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {statusCounts.rejected}
-          </div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.rejected}</div>
         </div>
         <div className="rounded-lg border bg-card p-4">
           <div className="text-sm text-muted-foreground">Sent</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {statusCounts.sent}
-          </div>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.sent}</div>
         </div>
       </div>
 
@@ -248,29 +225,13 @@ export function InvoiceApprovalsClient({
           <table className="w-full">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Invoice #
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Client
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Deal #
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Issue Date
-                </th>
-                <th className="px-4 py-3 text-right text-sm font-medium">
-                  Amount
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Status
-                </th>
-                {isAdmin && (
-                  <th className="px-4 py-3 text-right text-sm font-medium">
-                    Actions
-                  </th>
-                )}
+                <th className="px-4 py-3 text-left text-sm font-medium">Invoice #</th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Client</th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Deal #</th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Issue Date</th>
+                <th className="px-4 py-3 text-right text-sm font-medium">Amount</th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Status</th>
+                {isAdmin && <th className="px-4 py-3 text-right text-sm font-medium">Actions</th>}
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -296,17 +257,22 @@ export function InvoiceApprovalsClient({
                       )}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="font-medium">
-                        {invoice.clientName || "—"}
-                      </div>
+                      <div className="font-medium">{invoice.clientName || "—"}</div>
                       {invoice.clientCompany && (
-                        <div className="text-xs text-muted-foreground">
-                          {invoice.clientCompany}
-                        </div>
+                        <div className="text-xs text-muted-foreground">{invoice.clientCompany}</div>
                       )}
                     </td>
                     <td className="px-4 py-3 font-mono text-sm">
-                      {invoice.dealNumber || "—"}
+                      {invoice.dealId ? (
+                        <Link
+                          href={`/deals/${invoice.dealId}`}
+                          className="text-primary hover:underline"
+                        >
+                          {invoice.dealNumber || "Open deal"}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td className="px-4 py-3 text-sm tabular-nums">
                       {format(new Date(invoice.issueDate), "dd MMM yyyy")}
@@ -321,9 +287,7 @@ export function InvoiceApprovalsClient({
                     <td className="px-4 py-3">
                       {getStatusBadge(invoice.status)}
                       {invoice.rejectionReason && (
-                        <div className="mt-1 text-xs text-red-600">
-                          {invoice.rejectionReason}
-                        </div>
+                        <div className="mt-1 text-xs text-red-600">{invoice.rejectionReason}</div>
                       )}
                     </td>
                     {isAdmin && (
@@ -422,9 +386,7 @@ export function InvoiceApprovalsClient({
                 rows={4}
                 className="resize-none"
               />
-              <p className="text-xs text-muted-foreground">
-                Minimum 10 characters required
-              </p>
+              <p className="text-xs text-muted-foreground">Minimum 10 characters required</p>
             </div>
           )}
 
@@ -442,8 +404,8 @@ export function InvoiceApprovalsClient({
 
           {actionType === "approve" && (
             <div className="py-4 text-sm text-muted-foreground">
-              Are you sure you want to approve this invoice? This action will
-              mark the invoice as approved and ready to be sent to the client.
+              Are you sure you want to approve this invoice? This action will mark the invoice as
+              approved and ready to be sent to the client.
             </div>
           )}
 

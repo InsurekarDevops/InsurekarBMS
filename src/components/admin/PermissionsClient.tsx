@@ -41,6 +41,7 @@ const PERMISSION_GROUPS = [
     items: [
       { key: "operations.dashboard", label: "Operations Dashboard" },
       { key: "deals", label: "Deals" },
+      { key: "deals.pipeline", label: "Pipeline" },
       { key: "operations.payments", label: "Payments" },
       { key: "accounts.invoices", label: "Invoice Issue" },
       { key: "operations.travel", label: "Travel Posting" },
@@ -148,10 +149,7 @@ export function PermissionsClient({
     [users, selectedUserId],
   );
 
-  const userMap = useMemo(
-    () => new Map(users.map((u) => [u.id, u.fullName || u.email])),
-    [users],
-  );
+  const userMap = useMemo(() => new Map(users.map((u) => [u.id, u.fullName || u.email])), [users]);
 
   const permMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -180,10 +178,7 @@ export function PermissionsClient({
     });
   };
 
-  const applyTemplate = (
-    templateName: string,
-    entries: { key: string; level: PermLevel }[],
-  ) => {
+  const applyTemplate = (templateName: string, entries: { key: string; level: PermLevel }[]) => {
     if (!selectedUserId) return;
     startTransition(async () => {
       for (const e of entries) {
@@ -201,12 +196,10 @@ export function PermissionsClient({
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          User Access &amp; Permissions
-        </h1>
+        <h1 className="text-2xl font-semibold tracking-tight">User Access &amp; Permissions</h1>
         <p className="text-sm text-muted-foreground">
-          Management-only control of module access. Enforced in the database,
-          not just the interface.
+          Management-only control of module access. Enforced in the database, not just the
+          interface.
         </p>
       </div>
 
@@ -251,20 +244,13 @@ export function PermissionsClient({
             <CardContent className="space-y-6 overflow-x-auto">
               {PERMISSION_GROUPS.map((grp) => (
                 <div key={grp.group} className="space-y-2">
-                  <h3 className="text-sm font-semibold text-foreground">
-                    {grp.group}
-                  </h3>
+                  <h3 className="text-sm font-semibold text-foreground">{grp.group}</h3>
                   <table className="w-full text-sm border-collapse">
                     <thead>
                       <tr className="border-b text-xs text-muted-foreground">
-                        <th className="text-left py-2 font-medium w-1/3">
-                          Permission
-                        </th>
+                        <th className="text-left py-2 font-medium w-1/3">Permission</th>
                         {LEVELS.map((lvl) => (
-                          <th
-                            key={lvl.value}
-                            className="text-center py-2 font-medium"
-                          >
+                          <th key={lvl.value} className="text-center py-2 font-medium">
                             {lvl.label}
                           </th>
                         ))}
@@ -274,10 +260,7 @@ export function PermissionsClient({
                       {grp.items.map((item) => {
                         const current = permMap.get(item.key) ?? "none";
                         return (
-                          <tr
-                            key={item.key}
-                            className="border-b last:border-b-0 hover:bg-muted/20"
-                          >
+                          <tr key={item.key} className="border-b last:border-b-0 hover:bg-muted/20">
                             <td className="py-2.5 pr-4">{item.label}</td>
                             {LEVELS.map((lvl) => (
                               <td key={lvl.value} className="py-2.5 text-center">
@@ -315,10 +298,7 @@ export function PermissionsClient({
                   <tr className="border-b text-xs text-muted-foreground">
                     <th className="text-left py-2 font-medium w-1/3">Module</th>
                     {LEVELS.map((lvl) => (
-                      <th
-                        key={lvl.value}
-                        className="text-center py-2 font-medium"
-                      >
+                      <th key={lvl.value} className="text-center py-2 font-medium">
                         {lvl.label}
                       </th>
                     ))}
@@ -328,10 +308,7 @@ export function PermissionsClient({
                   {LEGACY_MODULES.map((m) => {
                     const current = permMap.get(m.key) ?? "none";
                     return (
-                      <tr
-                        key={m.key}
-                        className="border-b last:border-b-0 hover:bg-muted/20"
-                      >
+                      <tr key={m.key} className="border-b last:border-b-0 hover:bg-muted/20">
                         <td className="py-2.5 pr-4">{m.label}</td>
                         {LEVELS.map((lvl) => (
                           <td key={lvl.value} className="py-2.5 text-center">
@@ -427,24 +404,21 @@ export function PermissionsClient({
                   {auditRows
                     .filter((a) => !selectedUserId || a.targetUserId === selectedUserId)
                     .map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell className="text-muted-foreground whitespace-nowrap">
-                        {fmtDate(a.createdAt)}
-                      </TableCell>
-                      <TableCell className="font-medium">
-                        {userMap.get(a.targetUserId) ?? a.targetUserId}
-                      </TableCell>
-                      <TableCell>
-                        <StatusBadge status={a.changeType} />
-                      </TableCell>
-                    </TableRow>
-                  ))}
+                      <TableRow key={a.id}>
+                        <TableCell className="text-muted-foreground whitespace-nowrap">
+                          {fmtDate(a.createdAt)}
+                        </TableCell>
+                        <TableCell className="font-medium">
+                          {userMap.get(a.targetUserId) ?? a.targetUserId}
+                        </TableCell>
+                        <TableCell>
+                          <StatusBadge status={a.changeType} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
                   {auditRows.length === 0 && (
                     <TableRow>
-                      <TableCell
-                        colSpan={3}
-                        className="text-center py-8 text-muted-foreground"
-                      >
+                      <TableCell colSpan={3} className="text-center py-8 text-muted-foreground">
                         No permission changes recorded yet.
                       </TableCell>
                     </TableRow>

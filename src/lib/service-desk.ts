@@ -5,29 +5,25 @@
  * both server actions and client components.
  */
 
-export const TICKET_DEPARTMENTS = [
-  "operations",
-  "accounts",
-  "sales",
-  "underwriting",
-  "tech_support",
-  "it",
-  "general",
-] as const;
+/** Mirrors the PostgreSQL `ticket_department` enum. */
+export const TICKET_DEPARTMENTS = ["operations", "accounts", "technology", "sales"] as const;
 
 export type TicketDepartment = (typeof TICKET_DEPARTMENTS)[number];
 
-export const TICKET_PRIORITIES = ["low", "medium", "high", "urgent"] as const;
+/** Mirrors the PostgreSQL `ticket_priority` enum. */
+export const TICKET_PRIORITIES = ["critical", "high", "medium", "low"] as const;
 
 export type TicketPriority = (typeof TICKET_PRIORITIES)[number];
 
+/** Mirrors the PostgreSQL `ticket_status` enum. */
 export const TICKET_STATUSES = [
   "new",
-  "open",
+  "assigned",
   "in_progress",
-  "waiting",
+  "on_hold",
   "resolved",
   "closed",
+  "reopened",
 ] as const;
 
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
@@ -35,38 +31,49 @@ export type TicketStatus = (typeof TICKET_STATUSES)[number];
 export const TICKET_DEPARTMENT_LABELS: Record<TicketDepartment, string> = {
   operations: "Operations",
   accounts: "Accounts",
+  technology: "Technology",
   sales: "Sales",
-  underwriting: "Underwriting",
-  tech_support: "Tech Support",
-  it: "IT",
-  general: "General",
 };
 
 export const TICKET_STATUS_LABELS: Record<TicketStatus, string> = {
   new: "New",
-  open: "Open",
+  assigned: "Assigned",
   in_progress: "In Progress",
-  waiting: "Waiting",
+  on_hold: "On Hold",
   resolved: "Resolved",
   closed: "Closed",
+  reopened: "Reopened",
+};
+
+export const TICKET_PRIORITY_LABELS: Record<TicketPriority, string> = {
+  critical: "Critical",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
 };
 
 /** Ticket is considered finished once it reaches one of these states. */
 export const TERMINAL_TICKET_STATUSES: ReadonlySet<string> = new Set(["resolved", "closed"]);
 
 /**
- * First-response / resolution targets per priority. These are deliberately
- * centralised so the SLA clock is computed in exactly one place.
+ * Fallback first-response / resolution targets per priority. The live values
+ * come from `ticket_sla_settings` (editable on /tickets/sla); these defaults
+ * only apply when a row is missing.
  */
 export const SLA_HOURS_BY_PRIORITY: Record<TicketPriority, number> = {
-  urgent: 4,
-  high: 8,
-  medium: 24,
-  low: 72,
+  critical: 2,
+  high: 4,
+  medium: 8,
+  low: 24,
 };
 
-export function computeSlaDueAt(priority: TicketPriority, from: Date = new Date()): Date {
-  const hours = SLA_HOURS_BY_PRIORITY[priority] ?? SLA_HOURS_BY_PRIORITY.medium;
+export function computeSlaDueAt(
+  priority: TicketPriority,
+  from: Date = new Date(),
+  hoursByPriority: Partial<Record<TicketPriority, number>> = {},
+): Date {
+  const hours =
+    hoursByPriority[priority] ?? SLA_HOURS_BY_PRIORITY[priority] ?? SLA_HOURS_BY_PRIORITY.medium;
   return new Date(from.getTime() + hours * 60 * 60 * 1000);
 }
 

@@ -39,6 +39,7 @@ interface NewDealClientProps {
   companyOptions: SearchableOption[];
   typeOptions: SearchableOption[];
   stageOptions: SearchableOption[];
+  lostStageIds?: string[];
   sourceOptions: SearchableOption[];
   doOptions: SearchableOption[];
 }
@@ -52,6 +53,7 @@ export function NewDealClient({
   companyOptions,
   typeOptions,
   stageOptions,
+  lostStageIds = [],
   sourceOptions,
   doOptions,
 }: NewDealClientProps) {
@@ -112,10 +114,7 @@ export function NewDealClient({
   const [b2bCommission, setB2bCommission] = useState("0");
   const [notes, setNotes] = useState("");
   const [lostReason, setLostReason] = useState("");
-  const isLostStage = useMemo(
-    () => /lost/i.test(stageOptions.find((s) => s.value === stageId)?.label ?? ""),
-    [stageOptions, stageId],
-  );
+  const isLostStage = useMemo(() => lostStageIds.includes(stageId), [lostStageIds, stageId]);
   const [city, setCity] = useState("");
   const [customInstallments, setCustomInstallments] = useState<
     Array<{ dueDate: string; amount: string }>
@@ -274,10 +273,8 @@ export function NewDealClient({
       paymentRemarks: paymentRemarks || null,
       b2bCommissionType,
       b2bCommission: b2bCommission || "0",
-      notes:
-        isLostStage && lostReason.trim()
-          ? `${notes ? `${notes}\n` : ""}Lost Reason: ${lostReason.trim()}`
-          : notes || null,
+      lostReason: isLostStage ? lostReason.trim() : null,
+      notes: notes || null,
     });
     if (res.error) {
       setBusy(false);

@@ -5,8 +5,8 @@ import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
-import { profiles, ticketMessages, tickets } from "@/db/schema";
-import { getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import { profiles, ticketMessages, ticketSlaSettings, tickets } from "@/db/schema";
+import { assertManagementOrAdmin, getServerVisibilityScope, requireSession } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import {
   buildTicketNumber,
@@ -18,7 +18,9 @@ import {
   TICKET_DEPARTMENTS,
   TICKET_PRIORITIES,
   TICKET_STATUSES,
+  type TicketPriority,
 } from "@/lib/service-desk";
+import { getSlaHoursForPriority } from "@/lib/services/ticket-sla.service";
 
 const CreateTicketSchema = z.object({
   subject: z.string().trim().min(5, "Validation: Subject must be at least 5 characters").max(200),
@@ -79,6 +81,7 @@ export async function createTicketAction(input: z.infer<typeof CreateTicketSchem
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = CreateTicketSchema.parse(input);
+    const slaHours = await getSlaHoursForPriority(parsed.priority);
 
     const created = await insertTicketOnce({
       subject: parsed.subject,
@@ -89,7 +92,9 @@ export async function createTicketAction(input: z.infer<typeof CreateTicketSchem
       assignedTo: parsed.assignedTo ?? null,
       assignedTeamId: session.teamId ?? null,
       dueDate: parsed.dueDate ?? null,
-      slaDueAt: computeSlaDueAt(parsed.priority),
+      slaDueAt: computeSlaDueAt(parsed.priority, new Date(), {
+        [parsed.priority]: slaHours,
+      }),
       clientId: parsed.clientId ?? null,
       dealId: parsed.dealId ?? null,
       createdBy: session.profileId,
@@ -131,16 +136,41 @@ export async function updateTicketStatusAction(input: z.infer<typeof UpdateTicke
       updatedAt: now,
     };
 
-    if (parsed.status === "resolved") patch.resolvedAt = now;
-    if (parsed.status === "closed") patch.closedAt = now;
+    if (parsed.status === "resolved") {
+      patch.resolvedAt = now;
+      patch.resolutionMinutes = Math.max(
+        0,
+        Math.round((now.getTime() - ticket.createdAt.getTime()) / 60000),
+      );
+      if (!ticket.firstResponseAt) patch.firstResponseAt = now;
+    }
+    if (parsed.status === "closed") {
+      patch.closedAt = now;
+      if (!ticket.resolvedAt) {
+        patch.resolvedAt = now;
+        patch.resolutionMinutes = Math.max(
+          0,
+          Math.round((now.getTime() - ticket.createdAt.getTime()) / 60000),
+        );
+      }
+      if (!ticket.firstResponseAt) patch.firstResponseAt = now;
+    }
     if (
       parsed.status === "new" ||
-      parsed.status === "open" ||
+      parsed.status === "assigned" ||
       parsed.status === "in_progress" ||
-      parsed.status === "waiting"
+      parsed.status === "on_hold" ||
+      parsed.status === "reopened"
     ) {
       patch.resolvedAt = null;
       patch.closedAt = null;
+      patch.resolutionMinutes = null;
+      patch.slaBreached = false;
+      if (parsed.status === "reopened") {
+        const priority = ticket.priority as TicketPriority;
+        const slaHours = await getSlaHoursForPriority(priority);
+        patch.slaDueAt = computeSlaDueAt(priority, now, { [priority]: slaHours });
+      }
     }
 
     await db.update(tickets).set(patch).where(eq(tickets.id, parsed.ticketId));
@@ -279,7 +309,15 @@ export async function addTicketReplyAction(input: z.infer<typeof AddTicketReplyS
       })
       .returning();
 
-    await db.update(tickets).set({ updatedAt: new Date() }).where(eq(tickets.id, parsed.ticketId));
+    await db
+      .update(tickets)
+      .set({
+        updatedAt: new Date(),
+        ...(ticket.firstResponseAt || scope.profileId === ticket.createdBy
+          ? {}
+          : { firstResponseAt: new Date() }),
+      })
+      .where(eq(tickets.id, parsed.ticketId));
 
     revalidatePath(`/tickets/${parsed.ticketId}`);
     revalidatePath("/tickets");
@@ -324,5 +362,36 @@ export async function deleteTicketAction(input: z.infer<typeof DeleteTicketSchem
     revalidatePath("/tickets/sla");
     revalidatePath("/tickets/reports");
     return { deleted: true };
+  });
+}
+
+const UpdateSlaSettingsSchema = z.object({
+  critical: z.coerce.number().min(0.5).max(720),
+  high: z.coerce.number().min(0.5).max(720),
+  medium: z.coerce.number().min(0.5).max(720),
+  low: z.coerce.number().min(0.5).max(720),
+});
+
+/** Admin/Management can tune the priority SLA windows used for new tickets. */
+export async function updateSlaSettingsAction(input: z.infer<typeof UpdateSlaSettingsSchema>) {
+  return safeActionHandler(async () => {
+    await assertManagementOrAdmin();
+    const parsed = UpdateSlaSettingsSchema.parse(input);
+
+    for (const priority of TICKET_PRIORITIES) {
+      const hours = parsed[priority];
+      await db
+        .insert(ticketSlaSettings)
+        .values({ priority, hours: String(hours) })
+        .onConflictDoUpdate({
+          target: ticketSlaSettings.priority,
+          targetWhere: sql`category_id is null`,
+          set: { hours: String(hours), updatedAt: new Date() },
+        });
+    }
+
+    revalidatePath("/tickets/sla");
+    revalidatePath("/tickets/new");
+    return { updated: true };
   });
 }

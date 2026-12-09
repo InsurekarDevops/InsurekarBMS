@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { z } from "zod";
-import { db } from "@/db";
+import { db, withScopedTransaction } from "@/db";
 import {
   appSettings,
   deals,
@@ -12,7 +12,6 @@ import {
   dealStageRemarks,
   profiles,
   dealInstallments,
-  dealStageHistory,
 } from "@/db/schema";
 import {
   assertAdmin,
@@ -128,6 +127,7 @@ const CreateDealSchema = z.object({
   travelTransfers: z.array(TravelTransferSchema).optional(),
 
   notes: z.string().trim().optional().nullable(),
+  lostReason: z.string().trim().max(500).optional().nullable(),
 });
 
 /**
@@ -205,6 +205,16 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       }
     }
 
+    // 4b. Lost stages must carry an explicit reason at creation time.
+    const targetStage = await db.query.dealStages.findFirst({
+      where: eq(dealStages.id, parsed.stageId),
+      columns: { isLost: true },
+    });
+    const lostReason = parsed.lostReason?.trim() || null;
+    if (targetStage?.isLost && !lostReason) {
+      throw new Error("Validation: Lost reason is required when creating a deal in a lost stage.");
+    }
+
     // 5. Determine originating DO and supervisory Team Lead
     const assignedDoId =
       session.role === "do" ? session.profileId : (parsed.assignedDoId ?? session.profileId);
@@ -276,6 +286,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
         paymentRemarks: parsed.paymentRemarks ?? null,
 
         notes: parsed.notes ?? null,
+        lostReason,
         createdBy: session.profileId,
       })
       .returning();
@@ -359,6 +370,43 @@ const UpdateDealStageSchema = z.object({
   transactionReference: z.string().trim().optional().nullable(),
   paymentRemarks: z.string().trim().optional().nullable(),
   lostReason: z.string().trim().max(500).optional().nullable(),
+  grossPremium: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,2})?$/)
+    .optional()
+    .nullable(),
+  netPremium: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,2})?$/)
+    .optional()
+    .nullable(),
+  commissionPercentage: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,3})?$/)
+    .optional()
+    .nullable(),
+  marketingBudgetPercentage: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,3})?$/)
+    .optional()
+    .nullable(),
+  loading: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,2})?$/)
+    .optional()
+    .nullable(),
+  b2bCommission: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,2})?$/)
+    .optional()
+    .nullable(),
+  b2bTakerName: z.string().trim().max(160).optional().nullable(),
 });
 
 export async function updateDealStageAction(input: z.infer<typeof UpdateDealStageSchema>) {
@@ -391,6 +439,7 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
     };
 
     if (targetStage?.isWon) {
+      const canSeeFinancials = scope.role === "admin" || scope.role === "management";
       const wonDate = parsed.wonDate || existing.wonDate || new Date().toISOString().slice(0, 10);
       const mode = parsed.paymentMode ?? existing.paymentMode;
       const ref = parsed.transactionReference ?? existing.transactionReference;
@@ -399,6 +448,12 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
           "Validation: Payment Mode and Transaction Reference are required before marking a deal Won.",
         );
       }
+
+      const gross = parsed.grossPremium ?? existing.grossPremium ?? "0";
+      if (canSeeFinancials && !new Decimal(gross).gt(0)) {
+        throw new Error("Validation: Gross Premium must be greater than zero to mark a deal Won.");
+      }
+
       patch.wonDate = wonDate;
       patch.paymentReceiveDate = wonDate;
       patch.paymentMode = mode;
@@ -406,23 +461,41 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
       if (parsed.paymentRemarks !== undefined) {
         patch.paymentRemarks = parsed.paymentRemarks;
       }
+
+      if (canSeeFinancials) {
+        patch.grossPremium = new Decimal(gross).toFixed(2);
+        patch.netPremium = new Decimal(parsed.netPremium ?? existing.netPremium ?? "0").toFixed(2);
+        patch.commissionPercentage = new Decimal(
+          parsed.commissionPercentage ?? existing.commissionPercentage ?? "0",
+        ).toFixed(3);
+        patch.marketingBudgetPercentage = new Decimal(
+          parsed.marketingBudgetPercentage ?? existing.marketingBudgetPercentage ?? "0",
+        ).toFixed(3);
+        patch.loading = new Decimal(parsed.loading ?? existing.loading ?? "0").toFixed(2);
+        patch.b2bCommission = new Decimal(
+          parsed.b2bCommission ?? existing.b2bCommission ?? "0",
+        ).toFixed(2);
+        patch.b2bTakerName = parsed.b2bTakerName ?? existing.b2bTakerName ?? null;
+      }
     }
 
-    if (targetStage?.isLost && parsed.lostReason) {
-      patch.lostReason = parsed.lostReason;
+    if (targetStage?.isLost) {
+      const lostReason = parsed.lostReason?.trim();
+      if (!lostReason) {
+        throw new Error("Validation: Lost reason is required when moving a deal to a lost stage.");
+      }
+      patch.lostReason = lostReason;
     }
 
-    const [updated] = await db.update(deals).set(patch).where(whereClause).returning();
-
-    if (existing.stageId !== parsed.stageId) {
-      await db.insert(dealStageHistory).values({
-        dealId: parsed.dealId,
-        fromStageId: existing.stageId,
-        toStageId: parsed.stageId,
-        changedBy: scope.profileId,
-        note: parsed.lostReason || null,
-      });
-    }
+    // The database trigger writes the single stage-history row; the
+    // app.current_user_id context supplies changed_by for direct-Postgres calls.
+    const updated = await withScopedTransaction(
+      async (tx) => {
+        const [row] = await tx.update(deals).set(patch).where(whereClause).returning();
+        return row;
+      },
+      { userId: scope.profileId, role: scope.role },
+    );
 
     revalidatePath(`/deals/${parsed.dealId}`);
     revalidatePath("/deals");

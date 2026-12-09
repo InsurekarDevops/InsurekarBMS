@@ -1,7 +1,10 @@
-import { redirect } from "next/navigation";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import {
   getAccountsSummaryReport,
+  getExpenseLedger,
   getInstallmentsList,
+  getInvoiceApprovalQueue,
   getInvoicesList,
   getPayablesList,
   getPaymentsList,
@@ -9,12 +12,7 @@ import {
   getSalesLedgerList,
   getTaxRecordsList,
 } from "@/db/queries/accounts.queries";
-import {
-  assertManagementOrAdmin,
-  assertTeamLeadOrAbove,
-  getServerVisibilityScope,
-  requireSession,
-} from "@/lib/rbac";
+import { assertManagementOrAdmin, assertPermission, getServerVisibilityScope } from "@/lib/rbac";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -25,6 +23,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { InvoiceApprovalsClient } from "@/components/accounts/InvoiceApprovalsClient";
 import { fmtDate, fmtPKR } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -37,11 +36,28 @@ const SECTION_TITLES: Record<string, string> = {
   b2b: "B2B Commission Ledger",
   installments: "Deal Installments",
   invoices: "Invoices & Debit Notes",
+  approvals: "Invoice Approvals",
   payments: "Payment Receipts",
+  expenses: "Expense Ledger",
   reports: "Finance Reports",
 };
 
-const MGMT_ONLY = new Set(["payables", "sales", "tax", "b2b"]);
+/** Company-wide ledgers without a team/DO column stay Management-only. */
+const MGMT_ONLY = new Set(["payables", "tax", "b2b", "expenses", "reports", "approvals"]);
+
+const SECTION_PERMS: Record<string, string> = {
+  receivables: "accounts.receivables",
+  payables: "accounts.payables",
+  sales: "accounts.sales",
+  tax: "accounts.taxes",
+  b2b: "accounts.b2b",
+  installments: "accounts.installments",
+  invoices: "operations.invoice_issue",
+  approvals: "operations.invoice_issue",
+  payments: "operations.payments",
+  expenses: "accounts.payables",
+  reports: "accounts.dashboard",
+};
 
 export default async function AccountsSectionPage({
   params,
@@ -50,20 +66,23 @@ export default async function AccountsSectionPage({
 }) {
   const { section } = await params;
 
+  if (!SECTION_PERMS[section] || !SECTION_TITLES[section]) {
+    notFound();
+  }
+
+  let role = "do";
   try {
     if (MGMT_ONLY.has(section)) {
       await assertManagementOrAdmin();
-    } else if (section === "reports") {
-      await assertTeamLeadOrAbove();
-    } else {
-      await requireSession();
     }
+    const session = await assertPermission(SECTION_PERMS[section]);
+    role = session.role;
   } catch {
     redirect("/dashboard");
   }
 
   const scope = await getServerVisibilityScope();
-  const title = SECTION_TITLES[section] ?? "Accounts";
+  const title = SECTION_TITLES[section];
 
   if (section === "receivables") {
     const rows = await getReceivablesList(scope);
@@ -73,6 +92,7 @@ export default async function AccountsSectionPage({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Receivable #</TableHead>
+              <TableHead>Deal #</TableHead>
               <TableHead>Client</TableHead>
               <TableHead>Due Date</TableHead>
               <TableHead className="text-right">Total</TableHead>
@@ -85,15 +105,28 @@ export default async function AccountsSectionPage({
             {rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="font-semibold">{r.receivableNumber}</TableCell>
-                <TableCell>{r.clientName ?? "—"}</TableCell>
+                <TableCell>
+                  <DealLink dealId={r.dealId} dealNumber={r.dealNumber} />
+                </TableCell>
+                <TableCell>
+                  <ClientLink clientId={r.clientId} name={r.clientName} />
+                </TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.firstDueDate)}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.totalAmount))}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.paidAmount))}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.outstandingAmount))}</TableCell>
-                <TableCell><StatusBadge status={r.status} /></TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.totalAmount))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.paidAmount))}
+                </TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.outstandingAmount))}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.status} />
+                </TableCell>
               </TableRow>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={7} />}
+            {rows.length === 0 && <EmptyRow colSpan={8} />}
           </TableBody>
         </Table>
       </AccountsShell>
@@ -108,6 +141,7 @@ export default async function AccountsSectionPage({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Invoice #</TableHead>
+              <TableHead>Deal #</TableHead>
               <TableHead>Client</TableHead>
               <TableHead>Issue Date</TableHead>
               <TableHead>Due Date</TableHead>
@@ -119,17 +153,47 @@ export default async function AccountsSectionPage({
             {rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="font-semibold">{r.invoiceNumber}</TableCell>
-                <TableCell>{r.clientName ?? "—"}</TableCell>
+                <TableCell>
+                  <DealLink dealId={r.dealId} dealNumber={r.dealNumber} />
+                </TableCell>
+                <TableCell>
+                  <ClientLink clientId={r.clientId} name={r.clientName} />
+                </TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.issueDate)}</TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.dueDate)}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.totalAmount))}</TableCell>
-                <TableCell><StatusBadge status={r.status} /></TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.totalAmount))}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.status ?? "draft"} />
+                </TableCell>
               </TableRow>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={6} />}
+            {rows.length === 0 && <EmptyRow colSpan={7} />}
           </TableBody>
         </Table>
       </AccountsShell>
+    );
+  }
+
+  if (section === "approvals") {
+    const rows = await getInvoiceApprovalQueue();
+    return (
+      <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <p className="text-sm text-muted-foreground">
+            {rows.length} invoices in the approval queue.
+          </p>
+        </div>
+        <InvoiceApprovalsClient
+          initialInvoices={rows.map((r) => ({
+            ...r,
+            status: r.status ?? "draft",
+          }))}
+          isAdmin={role === "admin"}
+        />
+      </div>
     );
   }
 
@@ -141,9 +205,10 @@ export default async function AccountsSectionPage({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Receivable #</TableHead>
+              <TableHead>Deal #</TableHead>
+              <TableHead>Client</TableHead>
               <TableHead>Method</TableHead>
               <TableHead>Reference</TableHead>
-              <TableHead>Bank</TableHead>
               <TableHead>Payment Date</TableHead>
               <TableHead className="text-right">Amount</TableHead>
             </TableRow>
@@ -152,14 +217,23 @@ export default async function AccountsSectionPage({
             {rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="font-semibold">{r.receivableNumber}</TableCell>
+                <TableCell>
+                  <DealLink dealId={r.dealId} dealNumber={r.dealNumber} />
+                </TableCell>
+                <TableCell>
+                  <ClientLink clientId={r.clientId} name={r.clientName} />
+                </TableCell>
                 <TableCell className="capitalize">{r.paymentMethod.replace(/_/g, " ")}</TableCell>
-                <TableCell className="text-muted-foreground">{r.transactionReference ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{r.receivingBank ?? "—"}</TableCell>
+                <TableCell className="text-muted-foreground">
+                  {r.transactionReference ?? "—"}
+                </TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.paymentDate)}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.amount))}</TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.amount))}
+                </TableCell>
               </TableRow>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={6} />}
+            {rows.length === 0 && <EmptyRow colSpan={7} />}
           </TableBody>
         </Table>
       </AccountsShell>
@@ -184,12 +258,22 @@ export default async function AccountsSectionPage({
           <TableBody>
             {rows.map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="font-semibold">{r.payeeName ?? r.description ?? "—"}</TableCell>
-                <TableCell className="capitalize text-muted-foreground">{r.category.replace(/_/g, " ")}</TableCell>
+                <TableCell className="font-semibold">
+                  {r.payeeName ?? r.description ?? "—"}
+                </TableCell>
+                <TableCell className="capitalize text-muted-foreground">
+                  {r.category.replace(/_/g, " ")}
+                </TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.dueDate)}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.originalAmount))}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.paidAmount))}</TableCell>
-                <TableCell><StatusBadge status={r.status} /></TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.originalAmount))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.paidAmount))}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.status} />
+                </TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && <EmptyRow colSpan={6} />}
@@ -207,6 +291,7 @@ export default async function AccountsSectionPage({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Tax Type</TableHead>
+              <TableHead>Deal #</TableHead>
               <TableHead>Source</TableHead>
               <TableHead>Period</TableHead>
               <TableHead className="text-right">Base</TableHead>
@@ -219,15 +304,24 @@ export default async function AccountsSectionPage({
             {rows.map((r) => (
               <TableRow key={r.id}>
                 <TableCell className="font-semibold uppercase">{r.taxType}</TableCell>
+                <TableCell>
+                  <DealLink dealId={r.dealId} dealNumber={r.dealNumber} />
+                </TableCell>
                 <TableCell className="capitalize text-muted-foreground">{r.sourceType}</TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.periodDate)}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.baseAmount))}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.baseAmount))}
+                </TableCell>
                 <TableCell className="text-right tabular-nums">{r.rate}%</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.amount))}</TableCell>
-                <TableCell><StatusBadge status={r.status} /></TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.amount))}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.status} />
+                </TableCell>
               </TableRow>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={7} />}
+            {rows.length === 0 && <EmptyRow colSpan={8} />}
           </TableBody>
         </Table>
       </AccountsShell>
@@ -252,15 +346,75 @@ export default async function AccountsSectionPage({
           <TableBody>
             {rows.map((r) => (
               <TableRow key={r.id}>
-                <TableCell className="font-semibold">{r.dealNumber}</TableCell>
-                <TableCell>{r.clientName ?? "—"}</TableCell>
+                <TableCell className="font-semibold">
+                  <DealLink dealId={r.id} dealNumber={r.dealNumber} />
+                </TableCell>
+                <TableCell>
+                  <ClientLink clientId={r.clientId} name={r.clientName} />
+                </TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.createdAt)}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.grossPremium))}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.netPremium))}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.commissionAfterTax ?? 0))}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.grossPremium))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.netPremium))}
+                </TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.commissionAfterTax ?? 0))}
+                </TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && <EmptyRow colSpan={6} />}
+          </TableBody>
+        </Table>
+      </AccountsShell>
+    );
+  }
+
+  if (section === "expenses") {
+    const rows = await getExpenseLedger();
+    return (
+      <AccountsShell title={title} subtitle={`${rows.length} expense entries posted.`}>
+        <Table>
+          <TableHeader>
+            <TableRow className="hover:bg-transparent">
+              <TableHead>Code</TableHead>
+              <TableHead>Category</TableHead>
+              <TableHead>Vendor / Employee</TableHead>
+              <TableHead>Date</TableHead>
+              <TableHead className="text-right">Amount</TableHead>
+              <TableHead>Source</TableHead>
+              <TableHead>Status</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.id}>
+                <TableCell className="font-semibold">{r.expenseCode}</TableCell>
+                <TableCell>{r.categoryName ?? "—"}</TableCell>
+                <TableCell>{r.vendor ?? "—"}</TableCell>
+                <TableCell className="text-muted-foreground">{fmtDate(r.expenseDate)}</TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.amount))}
+                </TableCell>
+                <TableCell>
+                  {r.employeeExpenseId ? (
+                    <Link
+                      href="/hrms/expenses"
+                      className="text-primary hover:underline text-xs font-medium"
+                    >
+                      Employee expense
+                    </Link>
+                  ) : (
+                    <span className="text-xs text-muted-foreground">Company</span>
+                  )}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.approvalStatus} />
+                </TableCell>
+              </TableRow>
+            ))}
+            {rows.length === 0 && <EmptyRow colSpan={7} />}
           </TableBody>
         </Table>
       </AccountsShell>
@@ -275,26 +429,63 @@ export default async function AccountsSectionPage({
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="text-sm text-muted-foreground">Live PostgreSQL financial ledger summary.</p>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Receivables ({summary.receivables?.count ?? 0})</CardTitle></CardHeader>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm text-muted-foreground">
+                Receivables ({summary.receivables?.count ?? 0})
+              </CardTitle>
+            </CardHeader>
             <CardContent className="space-y-1">
-              <div className="text-2xl font-semibold tabular-nums">{fmtPKR(Number(summary.receivables?.total ?? 0))}</div>
-              <p className="text-xs text-muted-foreground">Outstanding: {fmtPKR(Number(summary.receivables?.outstanding ?? 0))}</p>
+              <div className="text-2xl font-semibold tabular-nums">
+                {fmtPKR(Number(summary.receivables?.total ?? 0))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Outstanding: {fmtPKR(Number(summary.receivables?.outstanding ?? 0))}
+              </p>
             </CardContent>
           </Card>
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Payables ({summary.payables?.count ?? 0})</CardTitle></CardHeader>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm text-muted-foreground">
+                Payables ({summary.payables?.count ?? 0})
+              </CardTitle>
+            </CardHeader>
             <CardContent className="space-y-1">
-              <div className="text-2xl font-semibold tabular-nums">{fmtPKR(Number(summary.payables?.total ?? 0))}</div>
-              <p className="text-xs text-muted-foreground">Paid: {fmtPKR(Number(summary.payables?.paid ?? 0))}</p>
+              <div className="text-2xl font-semibold tabular-nums">
+                {fmtPKR(Number(summary.payables?.total ?? 0))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Paid: {fmtPKR(Number(summary.payables?.paid ?? 0))}
+              </p>
             </CardContent>
           </Card>
           <Card>
-            <CardHeader className="pb-2"><CardTitle className="text-sm text-muted-foreground">Tax / WHT ({summary.taxes?.count ?? 0})</CardTitle></CardHeader>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm text-muted-foreground">
+                Tax / WHT ({summary.taxes?.count ?? 0})
+              </CardTitle>
+            </CardHeader>
             <CardContent className="space-y-1">
-              <div className="text-2xl font-semibold tabular-nums">{fmtPKR(Number(summary.taxes?.total ?? 0))}</div>
-              <p className="text-xs text-muted-foreground">Paid: {fmtPKR(Number(summary.taxes?.paid ?? 0))}</p>
+              <div className="text-2xl font-semibold tabular-nums">
+                {fmtPKR(Number(summary.taxes?.total ?? 0))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                Paid: {fmtPKR(Number(summary.taxes?.paid ?? 0))}
+              </p>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm text-muted-foreground">
+                Expenses ({summary.expenses?.count ?? 0})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-1">
+              <div className="text-2xl font-semibold tabular-nums">
+                {fmtPKR(Number(summary.expenses?.total ?? 0))}
+              </div>
+              <p className="text-xs text-muted-foreground">Posted expense ledger</p>
             </CardContent>
           </Card>
         </div>
@@ -302,13 +493,15 @@ export default async function AccountsSectionPage({
     );
   }
 
-  const rows = await getInstallmentsList();
+  const rows = await getInstallmentsList(scope);
   return (
     <AccountsShell title={title} subtitle={`${rows.length} installment schedules tracked.`}>
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             <TableHead>#</TableHead>
+            <TableHead>Deal #</TableHead>
+            <TableHead>Client</TableHead>
             <TableHead>Label</TableHead>
             <TableHead>Due Date</TableHead>
             <TableHead className="text-right">Amount</TableHead>
@@ -320,17 +513,47 @@ export default async function AccountsSectionPage({
           {rows.map((r) => (
             <TableRow key={r.id}>
               <TableCell className="font-semibold">{r.installmentNumber}</TableCell>
+              <TableCell>
+                <DealLink dealId={r.dealId} dealNumber={r.dealNumber} />
+              </TableCell>
+              <TableCell>
+                <ClientLink clientId={r.clientId} name={r.clientName} />
+              </TableCell>
               <TableCell>{r.label ?? "Installment"}</TableCell>
               <TableCell className="text-muted-foreground">{fmtDate(r.dueDate)}</TableCell>
-              <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.grossPremium || r.amount))}</TableCell>
-              <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.paidAmount))}</TableCell>
-              <TableCell><StatusBadge status={r.paymentStatus} /></TableCell>
+              <TableCell className="text-right tabular-nums">
+                {fmtPKR(Number(r.grossPremium || r.amount))}
+              </TableCell>
+              <TableCell className="text-right tabular-nums">
+                {fmtPKR(Number(r.paidAmount))}
+              </TableCell>
+              <TableCell>
+                <StatusBadge status={r.paymentStatus} />
+              </TableCell>
             </TableRow>
           ))}
-          {rows.length === 0 && <EmptyRow colSpan={6} />}
+          {rows.length === 0 && <EmptyRow colSpan={8} />}
         </TableBody>
       </Table>
     </AccountsShell>
+  );
+}
+
+function DealLink({ dealId, dealNumber }: { dealId: string | null; dealNumber: string | null }) {
+  if (!dealId) return <span className="text-muted-foreground">—</span>;
+  return (
+    <Link href={`/deals/${dealId}`} className="text-primary hover:underline font-medium">
+      {dealNumber ?? "Open deal"}
+    </Link>
+  );
+}
+
+function ClientLink({ clientId, name }: { clientId: string | null; name: string | null }) {
+  if (!clientId) return <span>{name ?? "—"}</span>;
+  return (
+    <Link href={`/clients/${clientId}`} className="hover:underline">
+      {name ?? "Client"}
+    </Link>
   );
 }
 

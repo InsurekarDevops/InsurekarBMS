@@ -1,12 +1,19 @@
 import { asc, desc, eq, inArray, or } from "drizzle-orm";
+import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { clients, dealStageRemarks, dealStages, deals, profiles } from "@/db/schema";
-import { getServerVisibilityScope } from "@/lib/rbac";
+import { assertPermission, getServerVisibilityScope } from "@/lib/rbac";
 import { PipelineClient } from "@/components/deals/PipelineClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function PipelinePage() {
+  try {
+    await assertPermission("deals.pipeline", "view");
+  } catch {
+    redirect("/dashboard");
+  }
+
   const scope = await getServerVisibilityScope();
 
   const whereClause = scope.all
@@ -23,7 +30,7 @@ export default async function PipelinePage() {
 
   const [stages, dealRows, clientRows, profileRows] = await Promise.all([
     db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
-    db.select().from(deals).where(whereClause).orderBy(desc(deals.createdAt)).limit(400),
+    db.select().from(deals).where(whereClause).orderBy(desc(deals.createdAt)),
     db
       .select({
         id: clients.id,
@@ -70,6 +77,12 @@ export default async function PipelinePage() {
         city: d.city,
         grossPremium: Number(d.grossPremium || 0),
         taggedPremium: Number(d.taggedPremium || 0),
+        netPremium: Number(d.netPremium || 0),
+        commissionPercentage: Number(d.commissionPercentage || 0),
+        marketingBudgetPercentage: Number(d.marketingBudgetPercentage || 0),
+        loading: Number(d.loading || 0),
+        b2bCommission: Number(d.b2bCommission || 0),
+        b2bTakerName: d.b2bTakerName,
       }))}
       users={profileRows.map((p) => ({
         id: p.id,

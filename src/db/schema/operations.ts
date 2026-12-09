@@ -19,21 +19,11 @@ export const payrollRuns = pgTable("payroll_runs", {
     .references(() => profiles.id),
   periodYear: integer("period_year").notNull(),
   periodMonth: integer("period_month").notNull(),
-  grossSalary: numeric("gross_salary", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  taxAmount: numeric("tax_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  deductions: numeric("deductions", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  bonuses: numeric("bonuses", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  allowances: numeric("allowances", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
+  grossSalary: numeric("gross_salary", { precision: 14, scale: 2 }).notNull().default("0"),
+  taxAmount: numeric("tax_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  deductions: numeric("deductions", { precision: 14, scale: 2 }).notNull().default("0"),
+  bonuses: numeric("bonuses", { precision: 14, scale: 2 }).notNull().default("0"),
+  allowances: numeric("allowances", { precision: 14, scale: 2 }).notNull().default("0"),
   commissionAmount: numeric("commission_amount", { precision: 14, scale: 2 })
     .notNull()
     .default("0"),
@@ -46,9 +36,7 @@ export const payrollRuns = pgTable("payroll_runs", {
   advanceDeduction: numeric("advance_deduction", { precision: 14, scale: 2 })
     .notNull()
     .default("0"),
-  netSalary: numeric("net_salary", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
+  netSalary: numeric("net_salary", { precision: 14, scale: 2 }).notNull().default("0"),
   status: text("status").notNull().default("pending"),
   approvedBy: uuid("approved_by").references(() => profiles.id),
   approvedAt: timestamp("approved_at", { withTimezone: true }),
@@ -64,12 +52,8 @@ export const salaryRevisions = pgTable("salary_revisions", {
   profileId: uuid("profile_id")
     .notNull()
     .references(() => profiles.id, { onDelete: "cascade" }),
-  previousSalary: numeric("previous_salary", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
-  newSalary: numeric("new_salary", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
+  previousSalary: numeric("previous_salary", { precision: 14, scale: 2 }).notNull().default("0"),
+  newSalary: numeric("new_salary", { precision: 14, scale: 2 }).notNull().default("0"),
   effectiveDate: date("effective_date").notNull(),
   reason: text("reason"),
   changedBy: uuid("changed_by").references(() => profiles.id),
@@ -100,22 +84,30 @@ export const expenseCategories = pgTable("expense_categories", {
   parentId: uuid("parent_id"),
   name: text("name").notNull(),
   slug: text("slug").notNull(),
+  isSystem: boolean("is_system").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const expenses = pgTable("expenses", {
   id: uuid("id").primaryKey().defaultRandom(),
   expenseCode: text("expense_code").notNull(),
   categoryId: uuid("category_id").references(() => expenseCategories.id),
+  subcategoryId: uuid("subcategory_id"),
+  employeeExpenseId: uuid("employee_expense_id"),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
-  taxAmount: numeric("tax_amount", { precision: 14, scale: 2 })
-    .notNull()
-    .default("0"),
+  taxAmount: numeric("tax_amount", { precision: 14, scale: 2 }).notNull().default("0"),
   vendor: text("vendor"),
   invoiceNumber: text("invoice_number"),
+  paymentMethod: text("payment_method"),
+  paymentDate: date("payment_date"),
   expenseDate: date("expense_date").notNull(),
+  attachmentUrl: text("attachment_url"),
   approvalStatus: text("approval_status").notNull().default("approved"),
+  approvedBy: uuid("approved_by").references(() => profiles.id, { onDelete: "set null" }),
+  createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
   remarks: text("remarks"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const reimbursements = pgTable("reimbursements", {

@@ -62,7 +62,7 @@ export function NewTicketClient({
           subject,
           description: description || undefined,
           department: department as (typeof TICKET_DEPARTMENTS)[number],
-          priority: priority as "low" | "medium" | "high" | "urgent",
+          priority: priority as "low" | "medium" | "high" | "critical",
           assignedTo: optionalId(assignedTo),
           dueDate: dueDate || undefined,
           clientId: optionalId(clientId),
@@ -138,7 +138,7 @@ export function NewTicketClient({
                   <SelectItem value="low">Low</SelectItem>
                   <SelectItem value="medium">Medium</SelectItem>
                   <SelectItem value="high">High</SelectItem>
-                  <SelectItem value="urgent">Urgent</SelectItem>
+                  <SelectItem value="critical">Critical</SelectItem>
                 </SelectContent>
               </Select>
             </div>

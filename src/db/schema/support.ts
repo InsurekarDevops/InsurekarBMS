@@ -1,4 +1,14 @@
-import { pgTable, uuid, text, boolean, date, timestamp, jsonb } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  uuid,
+  text,
+  boolean,
+  date,
+  timestamp,
+  jsonb,
+  numeric,
+  integer,
+} from "drizzle-orm/pg-core";
 import { profiles, teams } from "./auth";
 import { clients } from "./clients";
 import { deals } from "./deals";
@@ -35,7 +45,9 @@ export const tickets = pgTable("tickets", {
   dueDate: date("due_date"),
   slaDueAt: timestamp("sla_due_at", { withTimezone: true }),
   slaBreached: boolean("sla_breached").notNull().default(false),
+  firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+  resolutionMinutes: integer("resolution_minutes"),
   closedAt: timestamp("closed_at", { withTimezone: true }),
   clientId: uuid("client_id").references(() => clients.id),
   dealId: uuid("deal_id").references(() => deals.id),
@@ -45,6 +57,15 @@ export const tickets = pgTable("tickets", {
   deletedAt: timestamp("deleted_at", { withTimezone: true }),
   deletedBy: uuid("deleted_by").references(() => profiles.id),
   deleteReason: text("delete_reason"),
+});
+
+export const ticketSlaSettings = pgTable("ticket_sla_settings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  priority: text("priority").notNull().unique(),
+  categoryId: uuid("category_id"),
+  hours: numeric("hours", { precision: 6, scale: 2 }).notNull().default("8"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 /**

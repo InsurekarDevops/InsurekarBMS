@@ -1,19 +1,27 @@
 import { notFound } from "next/navigation";
-import { desc } from "drizzle-orm";
+import Decimal from "decimal.js";
+import { and, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  assetAssignments,
   assetRequests,
+  assets,
+  dealStages,
+  deals,
   employeeAttendance,
   employeeDependents,
   employeeDocuments,
   employeeExpenses,
   employeeLoansPerks,
   employeeProfiles,
+  expenseCategories,
   hrmsPayrollRuns,
+  payables,
   payslips,
   performanceReviews,
   profiles,
   queryLogs,
+  userTargets,
 } from "@/db/schema";
 import { requireSession } from "@/lib/rbac";
 import { HrmsClient, type HrmsSection } from "@/components/hrms/HrmsClient";
@@ -106,6 +114,112 @@ export default async function HrmsSectionPage({
       ? await db.select().from(queryLogs).orderBy(desc(queryLogs.createdAt)).limit(200)
       : [];
 
+  const now = new Date();
+  const quarterIndex = Math.floor(now.getMonth() / 3);
+  const quarterStartMonth = quarterIndex * 3;
+  const quarterStart = new Date(now.getFullYear(), quarterStartMonth, 1);
+  const quarterEnd = new Date(now.getFullYear(), quarterStartMonth + 3, 1);
+  const quarterLabel = `Q${quarterIndex + 1} ${now.getFullYear()}`;
+  const quarterMonthKeys = Array.from(
+    { length: 3 },
+    (_, i) => `${now.getFullYear()}-${String(quarterStartMonth + i + 1).padStart(2, "0")}-01`,
+  );
+
+  const expenseCategoryOptions =
+    sectionKey === "expenses"
+      ? await db
+          .select({ id: expenseCategories.id, name: expenseCategories.name })
+          .from(expenseCategories)
+          .orderBy(expenseCategories.name)
+      : [];
+
+  const attainmentDeals =
+    sectionKey === "performance"
+      ? await db
+          .select({
+            assignedDoId: deals.assignedDoId,
+            grossPremium: deals.grossPremium,
+            netPremium: deals.netPremium,
+            taggedPremium: deals.taggedPremium,
+            totalIncome: deals.totalIncome,
+            isWon: dealStages.isWon,
+            isLost: dealStages.isLost,
+          })
+          .from(deals)
+          .leftJoin(dealStages, eq(deals.stageId, dealStages.id))
+          .where(
+            and(
+              gte(deals.createdAt, quarterStart),
+              lt(deals.createdAt, quarterEnd),
+              isNull(deals.deletedAt),
+            ),
+          )
+      : [];
+
+  const attainmentTargets =
+    sectionKey === "performance"
+      ? await db
+          .select({
+            userId: userTargets.userId,
+            targetAmount: userTargets.targetAmount,
+          })
+          .from(userTargets)
+          .where(inArray(userTargets.periodMonth, quarterMonthKeys))
+      : [];
+
+  const attainmentCommissions =
+    sectionKey === "performance"
+      ? await db
+          .select({
+            payeeProfileId: payables.payeeProfileId,
+            amount: payables.originalAmount,
+          })
+          .from(payables)
+          .where(
+            and(
+              eq(payables.category, "commission"),
+              gte(payables.createdAt, quarterStart),
+              lt(payables.createdAt, quarterEnd),
+            ),
+          )
+      : [];
+
+  const attainmentExpenses =
+    sectionKey === "performance"
+      ? await db
+          .select({
+            profileId: employeeExpenses.profileId,
+            amount: employeeExpenses.amount,
+          })
+          .from(employeeExpenses)
+          .where(
+            and(
+              gte(employeeExpenses.createdAt, quarterStart),
+              lt(employeeExpenses.createdAt, quarterEnd),
+            ),
+          )
+      : [];
+
+  const myAssets =
+    sectionKey === "asset-requests"
+      ? await db
+          .select({
+            id: assets.id,
+            name: assets.name,
+            category: assets.category,
+            assetCode: assets.assetCode,
+            serialNumber: assets.serialNumber,
+            status: assets.status,
+            assignedAt: assetAssignments.assignedAt,
+          })
+          .from(assets)
+          .leftJoin(
+            assetAssignments,
+            and(eq(assetAssignments.assetId, assets.id), isNull(assetAssignments.returnedAt)),
+          )
+          .where(and(eq(assets.assignedTo, session.profileId), ne(assets.status, "disposed")))
+      : [];
+
   // Compensation is Admin/Management-only; do not ship salaries to the client
   // payload for team leads or DOs.
   const canSeeSalary = session.role === "admin" || session.role === "management";
@@ -143,6 +257,70 @@ export default async function HrmsSectionPage({
     };
   });
 
+  const performanceAttainment =
+    sectionKey === "performance"
+      ? employees.map((employee) => {
+          const mine = attainmentDeals.filter((d) => d.assignedDoId === employee.id);
+          const won = mine.filter((d) => d.isWon === true);
+          const lost = mine.filter((d) => d.isLost === true);
+          const pipeline = mine.filter((d) => !d.isWon && !d.isLost);
+
+          const wonGross = won.reduce(
+            (acc, d) => acc.plus(new Decimal(d.grossPremium ?? 0)),
+            new Decimal(0),
+          );
+          const wonNet = won.reduce(
+            (acc, d) => acc.plus(new Decimal(d.netPremium ?? 0)),
+            new Decimal(0),
+          );
+          const wonTagged = won.reduce(
+            (acc, d) => acc.plus(new Decimal(d.taggedPremium ?? 0)),
+            new Decimal(0),
+          );
+          const revenue = won.reduce(
+            (acc, d) => acc.plus(new Decimal(d.totalIncome ?? 0)),
+            new Decimal(0),
+          );
+          const pipelineValue = pipeline.reduce(
+            (acc, d) => acc.plus(new Decimal(d.grossPremium ?? 0)),
+            new Decimal(0),
+          );
+          const target = attainmentTargets
+            .filter((t) => t.userId === employee.id)
+            .reduce((acc, t) => acc.plus(new Decimal(t.targetAmount ?? 0)), new Decimal(0));
+          const commission = attainmentCommissions
+            .filter((c) => c.payeeProfileId === employee.id)
+            .reduce((acc, c) => acc.plus(new Decimal(c.amount ?? 0)), new Decimal(0));
+          const expense = attainmentExpenses
+            .filter((e) => e.profileId === employee.id)
+            .reduce((acc, e) => acc.plus(new Decimal(e.amount ?? 0)), new Decimal(0));
+          const quarterSalary = canSeeSalary
+            ? new Decimal(employee.baseSalary ?? 0).times(3)
+            : new Decimal(0);
+          const achievementPct = target.gt(0) ? wonGross.div(target).times(100) : new Decimal(0);
+
+          return {
+            profileId: employee.id,
+            employeeName: employee.fullName,
+            department: employee.department,
+            deals: mine.length,
+            won: won.length,
+            lost: lost.length,
+            pipelineValue: pipelineValue.toFixed(2),
+            wonGross: wonGross.toFixed(2),
+            wonNet: wonNet.toFixed(2),
+            wonTagged: wonTagged.toFixed(2),
+            revenue: canSeeSalary ? revenue.toFixed(2) : null,
+            target: target.toFixed(2),
+            achievementPct: achievementPct.toFixed(2),
+            commission: commission.toFixed(2),
+            expenses: expense.toFixed(2),
+            quarterSalary: canSeeSalary ? quarterSalary.toFixed(2) : null,
+            compensation: canSeeSalary ? commission.plus(quarterSalary).toFixed(2) : null,
+          };
+        })
+      : [];
+
   return (
     <div className="p-6 max-w-[1440px] mx-auto">
       <HrmsClient
@@ -150,6 +328,18 @@ export default async function HrmsSectionPage({
         role={session.role}
         currentUserId={session.profileId}
         employees={employees}
+        expenseCategories={expenseCategoryOptions}
+        performanceAttainment={performanceAttainment}
+        performanceQuarter={quarterLabel}
+        myAssets={myAssets.map((a) => ({
+          id: a.id,
+          name: a.name,
+          category: a.category,
+          assetCode: a.assetCode,
+          serialNumber: a.serialNumber,
+          status: a.status,
+          assignedAt: (a.assignedAt ?? new Date()).toISOString(),
+        }))}
         dependents={allDependents
           .filter((d) => allowedIds.has(d.profileId))
           .map((d) => ({
@@ -170,6 +360,7 @@ export default async function HrmsSectionPage({
             employeeName: nameMap.get(e.profileId) ?? "Unknown",
             expenseType: e.expenseType,
             projectTag: e.projectTag,
+            expenseCategoryId: e.expenseCategoryId ?? null,
             amount: e.amount,
             description: e.description,
             status: e.status,
@@ -286,9 +477,12 @@ export default async function HrmsSectionPage({
             employeeName: q.profileId ? (nameMap.get(q.profileId) ?? "Unknown") : "System",
             subject: q.subject,
             category: q.category,
+            department: q.department,
             priority: q.priority,
             status: q.status,
+            assignedToName: q.assignedTo ? (nameMap.get(q.assignedTo) ?? null) : null,
             createdAt: q.createdAt.toISOString(),
+            firstResponseAt: q.firstResponseAt ? q.firstResponseAt.toISOString() : null,
             dueAt: q.dueAt ? q.dueAt.toISOString() : null,
             resolvedAt: q.resolvedAt ? q.resolvedAt.toISOString() : null,
             resolutionCategory: q.resolutionCategory,

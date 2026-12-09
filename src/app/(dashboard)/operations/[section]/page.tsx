@@ -5,16 +5,11 @@ import {
   getEmployeePerformanceList,
   getExpensesList,
   getOperationsOverviewCounts,
-  getPayrollList,
   getRefundsList,
   getReimbursementsList,
   getUnderwritingList,
 } from "@/db/queries/operations.queries";
-import {
-  assertManagementOrAdmin,
-  getServerVisibilityScope,
-  requireSession,
-} from "@/lib/rbac";
+import { assertManagementOrAdmin, getServerVisibilityScope, requireSession } from "@/lib/rbac";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -31,7 +26,6 @@ export const dynamic = "force-dynamic";
 
 const SECTION_TITLES: Record<string, string> = {
   underwriting: "Underwriting Requests",
-  payroll: "Payroll Runs",
   commissions: "Commission Disbursements",
   performance: "Employee Performance",
   expenses: "Operating Expenses",
@@ -41,13 +35,7 @@ const SECTION_TITLES: Record<string, string> = {
   reports: "Operations Reports",
 };
 
-const MGMT_ONLY = new Set([
-  "payroll",
-  "commissions",
-  "performance",
-  "expenses",
-  "reports",
-]);
+const MGMT_ONLY = new Set(["commissions", "performance", "expenses", "reports"]);
 
 export default async function OperationsSectionPage({
   params,
@@ -89,43 +77,16 @@ export default async function OperationsSectionPage({
               <TableRow key={r.id}>
                 <TableCell className="font-semibold">{r.requestNo ?? r.id.slice(0, 8)}</TableCell>
                 <TableCell>{r.clientName ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{r.product ?? r.insuranceClass}</TableCell>
+                <TableCell className="text-muted-foreground">
+                  {r.product ?? r.insuranceClass}
+                </TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.requestDate)}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.estimatedPremium ?? 0))}</TableCell>
-                <TableCell><StatusBadge status={r.status} /></TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && <EmptyRow colSpan={6} />}
-          </TableBody>
-        </Table>
-      </OpsShell>
-    );
-  }
-
-  if (section === "payroll") {
-    const rows = await getPayrollList();
-    return (
-      <OpsShell title={title} subtitle={`${rows.length} payroll runs.`}>
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead>Employee</TableHead>
-              <TableHead>Period</TableHead>
-              <TableHead className="text-right">Gross</TableHead>
-              <TableHead className="text-right">Deductions</TableHead>
-              <TableHead className="text-right">Net Salary</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="font-semibold">{r.employeeName ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{r.periodYear}-{String(r.periodMonth).padStart(2, "0")}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.grossSalary))}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.deductions))}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.netSalary))}</TableCell>
-                <TableCell><StatusBadge status={r.status} /></TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.estimatedPremium ?? 0))}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.status} />
+                </TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && <EmptyRow colSpan={6} />}
@@ -156,9 +117,15 @@ export default async function OperationsSectionPage({
                 <TableCell className="font-semibold">{r.expenseCode}</TableCell>
                 <TableCell>{r.vendor ?? "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.expenseDate)}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.amount))}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.taxAmount))}</TableCell>
-                <TableCell><StatusBadge status={r.approvalStatus} /></TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.amount))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.taxAmount))}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.approvalStatus} />
+                </TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && <EmptyRow colSpan={6} />}
@@ -190,8 +157,12 @@ export default async function OperationsSectionPage({
                 <TableCell>{r.employeeName ?? "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{r.description}</TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.expenseDate)}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.amount))}</TableCell>
-                <TableCell><StatusBadge status={r.status} /></TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.amount))}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.status} />
+                </TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && <EmptyRow colSpan={6} />}
@@ -222,7 +193,9 @@ export default async function OperationsSectionPage({
                 <TableCell>{r.documentType}</TableCell>
                 <TableCell className="text-muted-foreground">{r.trackingNumber ?? "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.dispatchDate)}</TableCell>
-                <TableCell><StatusBadge status={r.documentStatus} /></TableCell>
+                <TableCell>
+                  <StatusBadge status={r.documentStatus} />
+                </TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && <EmptyRow colSpan={5} />}
@@ -254,10 +227,18 @@ export default async function OperationsSectionPage({
                 <TableCell className="font-semibold">{r.policyNo}</TableCell>
                 <TableCell>{r.name}</TableCell>
                 <TableCell className="text-muted-foreground">{r.doName ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{fmtDate(r.refundProcessDate)}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.premium))}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.refunded))}</TableCell>
-                <TableCell><StatusBadge status={r.status} /></TableCell>
+                <TableCell className="text-muted-foreground">
+                  {fmtDate(r.refundProcessDate)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.premium))}
+                </TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.refunded))}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.status} />
+                </TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && <EmptyRow colSpan={7} />}
@@ -288,9 +269,15 @@ export default async function OperationsSectionPage({
                 <TableCell className="font-semibold">{r.payeeName ?? "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{r.description ?? "—"}</TableCell>
                 <TableCell className="text-muted-foreground">{fmtDate(r.dueDate)}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.originalAmount))}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.paidAmount))}</TableCell>
-                <TableCell><StatusBadge status={r.status} /></TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.originalAmount))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.paidAmount))}
+                </TableCell>
+                <TableCell>
+                  <StatusBadge status={r.status} />
+                </TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && <EmptyRow colSpan={6} />}
@@ -320,8 +307,12 @@ export default async function OperationsSectionPage({
                 <TableCell className="font-semibold">{r.fullName}</TableCell>
                 <TableCell className="text-muted-foreground">{r.email}</TableCell>
                 <TableCell className="text-right tabular-nums">{r.dealCount}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">{fmtPKR(Number(r.grossSum))}</TableCell>
-                <TableCell className="text-right tabular-nums">{fmtPKR(Number(r.taggedSum))}</TableCell>
+                <TableCell className="text-right font-medium tabular-nums">
+                  {fmtPKR(Number(r.grossSum))}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {fmtPKR(Number(r.taggedSum))}
+                </TableCell>
               </TableRow>
             ))}
             {rows.length === 0 && <EmptyRow colSpan={5} />}
@@ -335,9 +326,15 @@ export default async function OperationsSectionPage({
   return (
     <OpsShell title={title} subtitle="Consolidated operations metrics from PostgreSQL.">
       <div className="p-6 grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm">
-        <div>Underwriting Requests: <span className="font-semibold">{summary.underwritingCount}</span></div>
-        <div>Refunds: <span className="font-semibold">{summary.refundCount}</span></div>
-        <div>Dispatch Records: <span className="font-semibold">{summary.dispatchCount}</span></div>
+        <div>
+          Underwriting Requests: <span className="font-semibold">{summary.underwritingCount}</span>
+        </div>
+        <div>
+          Refunds: <span className="font-semibold">{summary.refundCount}</span>
+        </div>
+        <div>
+          Dispatch Records: <span className="font-semibold">{summary.dispatchCount}</span>
+        </div>
       </div>
     </OpsShell>
   );

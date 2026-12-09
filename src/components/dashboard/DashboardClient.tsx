@@ -539,9 +539,9 @@ export function DashboardClient({
             <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
             Refresh
           </Button>
-          {(role === "admin" || role === "management") && (
+          {role === "admin" && (
             <Button size="sm" asChild>
-              <Link href="/master">
+              <Link href="/master?tab=stages">
                 <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5" />
                 Setup pipelines
               </Link>

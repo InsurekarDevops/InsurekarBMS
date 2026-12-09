@@ -13,6 +13,7 @@ import {
   TICKET_DEPARTMENTS,
   TICKET_PRIORITIES,
 } from "@/lib/service-desk";
+import { getSlaHoursForPriority } from "@/lib/services/ticket-sla.service";
 
 const TaskDateSchema = z
   .string()
@@ -103,6 +104,7 @@ export async function createTicketAction(input: z.infer<typeof CreateTicketSchem
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = CreateTicketSchema.parse(input);
+    const slaHours = await getSlaHoursForPriority(parsed.priority);
 
     const [created] = await db
       .insert(tickets)
@@ -114,7 +116,9 @@ export async function createTicketAction(input: z.infer<typeof CreateTicketSchem
         priority: parsed.priority,
         status: "new",
         assignedTeamId: session.teamId ?? null,
-        slaDueAt: computeSlaDueAt(parsed.priority),
+        slaDueAt: computeSlaDueAt(parsed.priority, new Date(), {
+          [parsed.priority]: slaHours,
+        }),
         createdBy: session.profileId,
       })
       .returning({ id: tickets.id, ticketNumber: tickets.ticketNumber });

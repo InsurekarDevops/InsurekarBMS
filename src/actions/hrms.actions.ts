@@ -6,13 +6,17 @@ import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
+  assetAssignments,
   assetRequests,
+  assets,
   employeeAttendance,
   employeeDependents,
   employeeExpenses,
   employeeLoansPerks,
   employeeProfiles,
+  expenses,
   hrmsPayrollRuns,
+  payables,
   payslips,
   performanceReviews,
   profiles,
@@ -317,6 +321,7 @@ export async function submitExpenseAction(input: {
   targetProfileId?: string;
   expenseType: "advance" | "reimbursement";
   projectTag: string;
+  expenseCategoryId?: string;
   amount: string;
   description?: string;
 }) {
@@ -327,6 +332,7 @@ export async function submitExpenseAction(input: {
         targetProfileId: z.string().uuid().optional(),
         expenseType: z.enum(["advance", "reimbursement"]),
         projectTag: z.string().trim().min(1, "Validation: Project tag is required").max(160),
+        expenseCategoryId: z.string().uuid().optional(),
         amount: MoneySchema,
         description: z.string().trim().max(600).optional(),
       })
@@ -340,6 +346,7 @@ export async function submitExpenseAction(input: {
       profileId: ownerId,
       expenseType: parsed.expenseType,
       projectTag: parsed.projectTag,
+      expenseCategoryId: parsed.expenseCategoryId ?? null,
       amount: parsed.amount,
       description: parsed.description || null,
       status: "submitted",
@@ -377,7 +384,14 @@ export async function advanceExpenseStatusAction(input: {
 
     const expense = await db.query.employeeExpenses.findFirst({
       where: eq(employeeExpenses.id, parsed.expenseId),
-      columns: { profileId: true, status: true },
+      columns: {
+        profileId: true,
+        status: true,
+        amount: true,
+        expenseType: true,
+        description: true,
+        expenseCategoryId: true,
+      },
     });
     if (!expense) {
       throw new Error("Not Found: Expense does not exist.");
@@ -433,8 +447,62 @@ export async function advanceExpenseStatusAction(input: {
 
     await db.update(employeeExpenses).set(patch).where(eq(employeeExpenses.id, parsed.expenseId));
 
+    // Accounts settlement posts the reimbursement to the expense ledger and a
+    // matching payable, once per employee expense (unique employee_expense_id).
+    if (parsed.nextStatus === "accounts_settled") {
+      const finalAmount =
+        parsed.adjustedAmount && Number(parsed.adjustedAmount) > 0
+          ? new Decimal(parsed.adjustedAmount).toFixed(2)
+          : new Decimal(expense.amount).toFixed(2);
+      const today = new Date().toISOString().slice(0, 10);
+      const owner = await db.query.profiles.findFirst({
+        where: eq(profiles.id, expense.profileId),
+        columns: { fullName: true, email: true },
+      });
+
+      await db.transaction(async (tx) => {
+        const existing = await tx.query.expenses.findFirst({
+          where: eq(expenses.employeeExpenseId, parsed.expenseId),
+          columns: { id: true },
+        });
+        if (existing) return;
+
+        const [ledger] = await tx
+          .insert(expenses)
+          .values({
+            expenseCode: `EMP-${parsed.expenseId.slice(0, 8).toUpperCase()}`,
+            categoryId: expense.expenseCategoryId ?? null,
+            employeeExpenseId: parsed.expenseId,
+            amount: finalAmount,
+            vendor: owner?.fullName ?? owner?.email ?? "Employee",
+            expenseDate: today,
+            paymentDate: today,
+            approvalStatus: "paid",
+            approvedBy: session.profileId,
+            createdBy: session.profileId,
+            remarks: `Employee ${expense.expenseType}: ${expense.description ?? "expense claim"}`,
+          })
+          .returning({ id: expenses.id });
+
+        await tx.insert(payables).values({
+          category: "expense",
+          payeeProfileId: expense.profileId,
+          payeeName: owner?.fullName ?? owner?.email ?? null,
+          expenseId: ledger?.id ?? null,
+          description: `Employee ${expense.expenseType} settlement`,
+          originalAmount: finalAmount,
+          paidAmount: finalAmount,
+          outstandingAmount: "0",
+          paymentDate: today,
+          status: "paid",
+        });
+      });
+    }
+
     revalidatePath("/hrms");
     revalidatePath("/hrms/expenses");
+    revalidatePath("/accounts/expenses");
+    revalidatePath("/accounts/payables");
     return { updated: true };
   });
 }
@@ -1014,24 +1082,67 @@ export async function updateAssetRequestStatusAction(input: {
 
     const request = await db.query.assetRequests.findFirst({
       where: eq(assetRequests.id, parsed.requestId),
-      columns: { profileId: true },
+      columns: {
+        profileId: true,
+        assetCategory: true,
+        assetCode: true,
+        serialNumber: true,
+        imeiNumber: true,
+        chassisNumber: true,
+        registrationNumber: true,
+        justification: true,
+      },
     });
     if (!request) {
       throw new Error("Not Found: Asset request does not exist.");
     }
     await assertCanManageEmployee(request.profileId);
 
-    await db
-      .update(assetRequests)
-      .set({
-        status: parsed.status,
-        approvedBy: session.profileId,
-        adminNotes: parsed.adminNotes || null,
-        updatedAt: new Date(),
-      })
-      .where(eq(assetRequests.id, parsed.requestId));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(assetRequests)
+        .set({
+          status: parsed.status,
+          approvedBy: session.profileId,
+          adminNotes: parsed.adminNotes || null,
+          updatedAt: new Date(),
+        })
+        .where(eq(assetRequests.id, parsed.requestId));
+
+      if (parsed.status === "fulfilled") {
+        const today = new Date().toISOString().slice(0, 10);
+        const [created] = await tx
+          .insert(assets)
+          .values({
+            name: `${request.assetCategory} — ${request.justification.slice(0, 60)}`,
+            category: request.assetCategory,
+            assetCode: request.assetCode,
+            serialNumber: request.serialNumber,
+            imeiNumber: request.imeiNumber,
+            chassisNumber: request.chassisNumber,
+            registrationNumber: request.registrationNumber,
+            assignedTo: request.profileId,
+            purchaseDate: today,
+            status: "active",
+            notes: `Fulfilled from asset request ${parsed.requestId.slice(0, 8)}`,
+            createdBy: session.profileId,
+          })
+          .returning({ id: assets.id });
+
+        if (created) {
+          await tx.insert(assetAssignments).values({
+            assetId: created.id,
+            profileId: request.profileId,
+            assignedBy: session.profileId,
+            notes: "Allotted on request fulfilment",
+          });
+        }
+      }
+    });
 
     revalidatePath("/hrms");
+    revalidatePath("/hrms/asset-requests");
+    revalidatePath("/assets");
     return { updated: true };
   });
 }
@@ -1212,7 +1323,9 @@ function querySlaHours(priority: string) {
 export async function createQueryLogAction(input: {
   subject: string;
   category?: string;
+  department?: string;
   priority?: "low" | "medium" | "high" | "urgent";
+  assignedTo?: string;
 }) {
   return safeActionHandler(async () => {
     const session = await requireSession();
@@ -1220,7 +1333,11 @@ export async function createQueryLogAction(input: {
       .object({
         subject: z.string().trim().min(3, "Validation: Query subject is required").max(300),
         category: z.string().trim().max(80).default("general"),
+        department: z
+          .enum(["operations", "accounts", "hrms", "sales", "it", "general"])
+          .default("operations"),
         priority: z.enum(["low", "medium", "high", "urgent"]).default("medium"),
+        assignedTo: z.string().uuid().optional(),
       })
       .parse(input);
 
@@ -1230,8 +1347,10 @@ export async function createQueryLogAction(input: {
       profileId: session.profileId,
       subject: parsed.subject,
       category: parsed.category,
+      department: parsed.department,
       priority: parsed.priority,
-      status: "open",
+      status: parsed.assignedTo ? "assigned" : "open",
+      assignedTo: parsed.assignedTo ?? null,
       dueAt,
     });
 
@@ -1258,7 +1377,7 @@ export async function resolveQueryLogAction(input: {
 
     const log = await db.query.queryLogs.findFirst({
       where: eq(queryLogs.id, parsed.queryId),
-      columns: { profileId: true },
+      columns: { profileId: true, firstResponseAt: true },
     });
     if (!log) {
       throw new Error("Not Found: Query does not exist.");
@@ -1267,11 +1386,13 @@ export async function resolveQueryLogAction(input: {
       await assertCanManageEmployee(log.profileId);
     }
 
+    const respondedAt = new Date();
     await db
       .update(queryLogs)
       .set({
         status: "resolved",
-        resolvedAt: new Date(),
+        firstResponseAt: log.firstResponseAt ?? respondedAt,
+        resolvedAt: respondedAt,
         resolutionNotes: parsed.resolutionNotes || null,
         resolutionCategory: parsed.resolutionCategory || null,
       })

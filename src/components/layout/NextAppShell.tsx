@@ -3,10 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useClerk } from "@clerk/nextjs";
-import {
-  SessionTimeout,
-  broadcastManualLogout,
-} from "@/components/SessionTimeout";
+import { SessionTimeout, broadcastManualLogout } from "@/components/SessionTimeout";
 import {
   LayoutDashboard,
   Briefcase,
@@ -33,9 +30,9 @@ import {
   Wallet,
   Receipt,
   FileText,
+  FileCheck2,
   CreditCard,
   CalendarClock,
-  Wallet2,
   Landmark,
   TrendingUp,
   Award,
@@ -61,6 +58,8 @@ type NavItem = {
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   roles?: UserRole[];
+  /** Granular permission key; item is hidden when the resolved level is "none". */
+  perm?: string;
 };
 
 type NavGroup = {
@@ -120,7 +119,7 @@ const groups: NavGroup[] = [
       { to: "/hrms/employees", label: "Employees", icon: Users },
       { to: "/hrms/expenses", label: "Expenses", icon: Receipt },
       { to: "/hrms/attendance", label: "Attendance", icon: CalendarClock },
-      { to: "/hrms/payroll", label: "Loans & Perks", icon: HandCoins },
+      { to: "/hrms/payroll", label: "Payroll & Perks", icon: HandCoins },
       { to: "/hrms/asset-requests", label: "Asset Requests", icon: Boxes },
       { to: "/hrms/performance", label: "KPIs & OKRs", icon: Award },
       { to: "/hrms/queries", label: "Query Tracking", icon: LifeBuoy },
@@ -149,13 +148,25 @@ const groups: NavGroup[] = [
     label: "Accounts",
     icon: Wallet,
     items: [
-      { to: "/accounts", label: "Dashboard", icon: LayoutDashboard },
-      { to: "/accounts/receivables", label: "Receivables", icon: Receipt },
+      {
+        to: "/accounts",
+        label: "Dashboard",
+        icon: LayoutDashboard,
+        roles: ["admin", "management"],
+        perm: "accounts.dashboard",
+      },
+      {
+        to: "/accounts/receivables",
+        label: "Receivables",
+        icon: Receipt,
+        perm: "accounts.receivables",
+      },
       {
         to: "/accounts/payables",
         label: "Payables",
         icon: Wallet,
         roles: ["admin", "management"],
+        perm: "accounts.payables",
       },
       {
         to: "/hrms/expenses",
@@ -164,35 +175,64 @@ const groups: NavGroup[] = [
         roles: ["admin", "management"],
       },
       {
+        to: "/accounts/expenses",
+        label: "Expense Ledger",
+        icon: ReceiptText,
+        roles: ["admin", "management"],
+        perm: "accounts.payables",
+      },
+      {
         to: "/accounts/sales",
         label: "Sales",
         icon: TrendingUp,
         roles: ["admin", "management"],
+        perm: "accounts.sales",
       },
       {
         to: "/accounts/tax",
         label: "Tax",
         icon: Landmark,
         roles: ["admin", "management"],
+        perm: "accounts.taxes",
       },
       {
         to: "/accounts/b2b",
         label: "B2B Commission",
         icon: HandCoins,
         roles: ["admin", "management"],
+        perm: "accounts.b2b",
       },
       {
         to: "/accounts/installments",
         label: "Installments",
         icon: CalendarClock,
+        perm: "accounts.installments",
       },
-      { to: "/accounts/invoices", label: "Invoices", icon: FileText },
-      { to: "/accounts/payments", label: "Payments", icon: CreditCard },
+      {
+        to: "/accounts/invoices",
+        label: "Invoices",
+        icon: FileText,
+        perm: "operations.invoice_issue",
+      },
+      {
+        to: "/accounts/approvals",
+        label: "Invoice Approvals",
+        icon: FileCheck2,
+        roles: ["admin", "management"],
+        perm: "operations.invoice_issue",
+      },
+      {
+        to: "/accounts/payments",
+        label: "Payments",
+        icon: CreditCard,
+        perm: "operations.payments",
+      },
       {
         to: "/accounts/reports",
         label: "Finance Reports",
         icon: BarChart3,
-        roles: ["admin", "management", "team_lead"],
+        roles: ["admin", "management"],
+        perm: "accounts.dashboard",
       },
     ],
   },
@@ -210,12 +250,6 @@ const groups: NavGroup[] = [
         to: "/operations/underwriting",
         label: "Underwriting",
         icon: FileSearch,
-      },
-      {
-        to: "/operations/payroll",
-        label: "Payroll",
-        icon: Wallet2,
-        roles: ["admin", "management"],
       },
       {
         to: "/operations/commissions",
@@ -289,8 +323,9 @@ const groups: NavGroup[] = [
     expandable: true,
     items: [
       { to: "/master?tab=companies", label: "Insurance Companies", icon: Building2 },
-      { to: "/master?tab=commissions", label: "Commission Settings", icon: DollarSign },
-      { to: "/master?tab=products", label: "Products", icon: Database },
+      { to: "/master?tab=commission", label: "Commission Settings", icon: DollarSign },
+      { to: "/master?tab=types", label: "Products", icon: Database },
+      { to: "/master?tab=stages", label: "Pipeline Stages", icon: KanbanSquare },
     ],
   },
   {
@@ -307,9 +342,17 @@ interface NextAppShellProps {
     email: string;
     role: UserRole;
   };
+  canViewPipeline?: boolean;
+  /** Granular permission visibility map resolved on the server. */
+  perms?: Record<string, boolean>;
 }
 
-export function NextAppShell({ children, session }: NextAppShellProps) {
+export function NextAppShell({
+  children,
+  session,
+  canViewPipeline = true,
+  perms,
+}: NextAppShellProps) {
   const { signOut } = useClerk();
   const { theme, toggle } = useTheme();
   const pathname = usePathname() ?? "/dashboard";
@@ -328,9 +371,7 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
             </div>
             <div>
               <div className="font-semibold leading-tight">Insurekar</div>
-              <div className="text-xs text-sidebar-foreground/60">
-                BMS &amp; ERP
-              </div>
+              <div className="text-xs text-sidebar-foreground/60">BMS &amp; ERP</div>
             </div>
           </div>
         </div>
@@ -339,14 +380,16 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
           {groups.map((g) => {
             if (g.roles && !g.roles.includes(session.role)) return null;
             const visibleItems = g.items.filter(
-              (i) => !i.roles || i.roles.includes(session.role),
+              (i) =>
+                (!i.roles || i.roles.includes(session.role)) &&
+                (i.to !== "/pipeline" || canViewPipeline) &&
+                (!i.perm || perms?.[i.perm] !== false),
             );
             if (visibleItems.length === 0) return null;
 
             if (visibleItems.length === 1 && !g.expandable) {
               const item = visibleItems[0];
-              const active =
-                pathname === item.to || pathname.startsWith(item.to + "/");
+              const active = pathname === item.to || pathname.startsWith(item.to + "/");
               const Icon = item.icon;
               return (
                 <Link
@@ -366,11 +409,7 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
             }
 
             return (
-              <NavSection
-                key={g.label}
-                group={{ ...g, items: visibleItems }}
-                pathname={pathname}
-              />
+              <NavSection key={g.label} group={{ ...g, items: visibleItems }} pathname={pathname} />
             );
           })}
         </nav>
@@ -392,11 +431,7 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
               title="Toggle theme"
               className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent/60 h-7 w-7"
             >
-              {theme === "dark" ? (
-                <Sun className="w-4 h-4" />
-              ) : (
-                <Moon className="w-4 h-4" />
-              )}
+              {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </Button>
           </div>
           <Button
@@ -421,17 +456,9 @@ export function NextAppShell({ children, session }: NextAppShellProps) {
   );
 }
 
-function NavSection({
-  group,
-  pathname,
-}: {
-  group: NavGroup;
-  pathname: string;
-}) {
+function NavSection({ group, pathname }: { group: NavGroup; pathname: string }) {
   const hasActive = group.items.some(
-    (i) =>
-      pathname === i.to.split("?")[0] ||
-      pathname.startsWith(i.to.split("?")[0] + "/"),
+    (i) => pathname === i.to.split("?")[0] || pathname.startsWith(i.to.split("?")[0] + "/"),
   );
   const [open, setOpen] = useState(hasActive);
   const Icon = group.icon;
@@ -463,8 +490,7 @@ function NavSection({
         <div className="mt-0.5 ml-4 pl-3 border-l border-sidebar-border/70 space-y-0.5">
           {group.items.map((item) => {
             const basePath = item.to.split("?")[0];
-            const active =
-              pathname === basePath || pathname.startsWith(basePath + "/");
+            const active = pathname === basePath || pathname.startsWith(basePath + "/");
             const ItemIcon = item.icon;
             return (
               <Link

@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -85,6 +85,36 @@ export interface HrmsClientProps {
   role: "admin" | "management" | "team_lead" | "do";
   currentUserId: string;
   employees: HrmsEmployeeRow[];
+  expenseCategories: { id: string; name: string }[];
+  performanceAttainment: {
+    profileId: string;
+    employeeName: string;
+    department: string | null;
+    deals: number;
+    won: number;
+    lost: number;
+    pipelineValue: string;
+    wonGross: string;
+    wonNet: string;
+    wonTagged: string;
+    revenue: string | null;
+    target: string;
+    achievementPct: string;
+    commission: string;
+    expenses: string;
+    quarterSalary: string | null;
+    compensation: string | null;
+  }[];
+  performanceQuarter: string;
+  myAssets: {
+    id: string;
+    name: string;
+    category: string | null;
+    assetCode: string | null;
+    serialNumber: string | null;
+    status: string;
+    assignedAt: string;
+  }[];
   dependents: {
     id: string;
     profileId: string;
@@ -101,6 +131,7 @@ export interface HrmsClientProps {
     employeeName: string;
     expenseType: string;
     projectTag: string;
+    expenseCategoryId: string | null;
     amount: string;
     description: string | null;
     status: string;
@@ -197,9 +228,12 @@ export interface HrmsClientProps {
     employeeName: string;
     subject: string;
     category: string;
+    department: string;
     priority: string;
     status: string;
+    assignedToName: string | null;
     createdAt: string;
+    firstResponseAt: string | null;
     dueAt: string | null;
     resolvedAt: string | null;
     resolutionCategory: string | null;
@@ -332,6 +366,10 @@ export function HrmsClient({
   role,
   currentUserId,
   employees,
+  expenseCategories,
+  performanceAttainment,
+  performanceQuarter,
+  myAssets,
   dependents,
   expenses,
   attendance,
@@ -365,6 +403,7 @@ export function HrmsClient({
   const [expEmpId, setExpEmpId] = React.useState(employees[0]?.id ?? currentUserId);
   const [expType, setExpType] = React.useState<"advance" | "reimbursement">("reimbursement");
   const [expProject, setExpProject] = React.useState("");
+  const [expCategoryId, setExpCategoryId] = React.useState("");
   const [expAmount, setExpAmount] = React.useState("");
   const [expDesc, setExpDesc] = React.useState("");
   const [settleTarget, setSettleTarget] = React.useState<{
@@ -434,6 +473,8 @@ export function HrmsClient({
 
   const [qSubject, setQSubject] = React.useState("");
   const [qPriority, setQPriority] = React.useState<"low" | "medium" | "high" | "urgent">("medium");
+  const [qDepartment, setQDepartment] = React.useState("operations");
+  const [qAssignedTo, setQAssignedTo] = React.useState("");
 
   const empOptions: SearchableOption[] = React.useMemo(
     () =>
@@ -925,6 +966,12 @@ export function HrmsClient({
                             <td className="py-3.5 px-4 capitalize">{ex.expenseType}</td>
                             <td className="py-3.5 px-4">
                               <div className="font-medium">{ex.projectTag}</div>
+                              {ex.expenseCategoryId && (
+                                <div className="text-[11px] text-muted-foreground">
+                                  {expenseCategories.find((c) => c.id === ex.expenseCategoryId)
+                                    ?.name ?? "Expense head"}
+                                </div>
+                              )}
                               {ex.description && (
                                 <div className="text-[11px] text-muted-foreground truncate max-w-xs">
                                   {ex.description}
@@ -1994,52 +2041,143 @@ export function HrmsClient({
               r.justification.toLowerCase().includes(q),
           );
           return (
-            <Card>
-              <CardContent className="p-0 overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50 text-muted-foreground border-b">
-                    <tr>
-                      <th className="text-left py-3 px-4 font-medium">Employee</th>
-                      <th className="text-left py-3 px-4 font-medium">Asset Category</th>
-                      <th className="text-left py-3 px-4 font-medium">Asset Code / Serial</th>
-                      <th className="text-left py-3 px-4 font-medium">Justification</th>
-                      <th className="text-left py-3 px-4 font-medium">Date</th>
-                      <th className="text-left py-3 px-4 font-medium">Status</th>
-                      {isTlOrAbove && <th className="text-right py-3 px-4 font-medium">Action</th>}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/70">
-                    {rows.length === 0 ? (
+            <>
+              <Card>
+                <CardHeader className="pb-3">
+                  <CardTitle className="text-base">My Allotted Assets</CardTitle>
+                </CardHeader>
+                <CardContent className="p-0 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/50 text-muted-foreground border-b">
                       <tr>
-                        <td colSpan={isTlOrAbove ? 7 : 6} className="p-4">
-                          <EmptyState
-                            icon={Boxes}
-                            title="No asset requests found"
-                            description="Submit a request for a laptop, phone, or company vehicle."
-                            actionLabel="Request Asset"
-                            onAction={() => setModalOpen(true)}
-                          />
-                        </td>
+                        <th className="text-left py-3 px-4 font-medium">Asset</th>
+                        <th className="text-left py-3 px-4 font-medium">Category</th>
+                        <th className="text-left py-3 px-4 font-medium">Code / Serial</th>
+                        <th className="text-left py-3 px-4 font-medium">Allotted</th>
+                        <th className="text-left py-3 px-4 font-medium">Status</th>
                       </tr>
-                    ) : (
-                      rows.map((r) => (
-                        <tr key={r.id} className="hover:bg-muted/30">
-                          <td className="py-3.5 px-4 font-semibold">{r.employeeName}</td>
-                          <td className="py-3.5 px-4 capitalize font-medium">{r.assetCategory}</td>
-                          <td className="py-3.5 px-4 text-muted-foreground tabular-nums">
-                            {formatAssetIdentifiers(r)}
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {myAssets.length === 0 ? (
+                        <tr>
+                          <td colSpan={5} className="text-center py-8 text-muted-foreground">
+                            No assets currently allotted to you.
                           </td>
-                          <td className="py-3.5 px-4 text-muted-foreground">{r.justification}</td>
-                          <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">
-                            {fmtDate(r.createdAt)}
+                        </tr>
+                      ) : (
+                        myAssets.map((asset) => (
+                          <tr key={asset.id} className="hover:bg-muted/30">
+                            <td className="py-3.5 px-4 font-semibold">{asset.name}</td>
+                            <td className="py-3.5 px-4 capitalize text-muted-foreground">
+                              {asset.category ?? "—"}
+                            </td>
+                            <td className="py-3.5 px-4 text-muted-foreground">
+                              {[asset.assetCode, asset.serialNumber].filter(Boolean).join(" · ") ||
+                                "—"}
+                            </td>
+                            <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">
+                              {fmtDate(asset.assignedAt)}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <StatusChip value={asset.status} />
+                            </td>
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+
+              <Card>
+                <CardContent className="p-0 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/50 text-muted-foreground border-b">
+                      <tr>
+                        <th className="text-left py-3 px-4 font-medium">Employee</th>
+                        <th className="text-left py-3 px-4 font-medium">Asset Category</th>
+                        <th className="text-left py-3 px-4 font-medium">Asset Code / Serial</th>
+                        <th className="text-left py-3 px-4 font-medium">Justification</th>
+                        <th className="text-left py-3 px-4 font-medium">Date</th>
+                        <th className="text-left py-3 px-4 font-medium">Status</th>
+                        {isTlOrAbove && (
+                          <th className="text-right py-3 px-4 font-medium">Action</th>
+                        )}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {rows.length === 0 ? (
+                        <tr>
+                          <td colSpan={isTlOrAbove ? 7 : 6} className="p-4">
+                            <EmptyState
+                              icon={Boxes}
+                              title="No asset requests found"
+                              description="Submit a request for a laptop, phone, or company vehicle."
+                              actionLabel="Request Asset"
+                              onAction={() => setModalOpen(true)}
+                            />
                           </td>
-                          <td className="py-3.5 px-4">
-                            <StatusChip value={r.status} />
-                          </td>
-                          {isTlOrAbove && (
-                            <td className="py-3.5 px-4 text-right space-x-1.5">
-                              {r.status === "pending" && (
-                                <>
+                        </tr>
+                      ) : (
+                        rows.map((r) => (
+                          <tr key={r.id} className="hover:bg-muted/30">
+                            <td className="py-3.5 px-4 font-semibold">{r.employeeName}</td>
+                            <td className="py-3.5 px-4 capitalize font-medium">
+                              {r.assetCategory}
+                            </td>
+                            <td className="py-3.5 px-4 text-muted-foreground tabular-nums">
+                              {formatAssetIdentifiers(r)}
+                            </td>
+                            <td className="py-3.5 px-4 text-muted-foreground">{r.justification}</td>
+                            <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">
+                              {fmtDate(r.createdAt)}
+                            </td>
+                            <td className="py-3.5 px-4">
+                              <StatusChip value={r.status} />
+                            </td>
+                            {isTlOrAbove && (
+                              <td className="py-3.5 px-4 text-right space-x-1.5">
+                                {r.status === "pending" && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7 text-xs"
+                                      onClick={() =>
+                                        runAction(
+                                          () =>
+                                            updateAssetRequestStatusAction({
+                                              requestId: r.id,
+                                              status: "approved",
+                                            }),
+                                          "Asset request approved.",
+                                          false,
+                                        )
+                                      }
+                                    >
+                                      Approve
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 text-xs text-rose-600"
+                                      onClick={() =>
+                                        runAction(
+                                          () =>
+                                            updateAssetRequestStatusAction({
+                                              requestId: r.id,
+                                              status: "rejected",
+                                            }),
+                                          "Asset request rejected.",
+                                          false,
+                                        )
+                                      }
+                                    >
+                                      Reject
+                                    </Button>
+                                  </>
+                                )}
+                                {r.status === "approved" && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -2049,44 +2187,26 @@ export function HrmsClient({
                                         () =>
                                           updateAssetRequestStatusAction({
                                             requestId: r.id,
-                                            status: "approved",
+                                            status: "fulfilled",
                                           }),
-                                        "Asset request approved.",
+                                        "Asset allotted and added to register.",
                                         false,
                                       )
                                     }
                                   >
-                                    Approve
+                                    Fulfill
                                   </Button>
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-7 text-xs text-rose-600"
-                                    onClick={() =>
-                                      runAction(
-                                        () =>
-                                          updateAssetRequestStatusAction({
-                                            requestId: r.id,
-                                            status: "rejected",
-                                          }),
-                                        "Asset request rejected.",
-                                        false,
-                                      )
-                                    }
-                                  >
-                                    Reject
-                                  </Button>
-                                </>
-                              )}
-                            </td>
-                          )}
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </CardContent>
-            </Card>
+                                )}
+                              </td>
+                            )}
+                          </tr>
+                        ))
+                      )}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
+            </>
           );
         })()}
 
@@ -2240,6 +2360,87 @@ export function HrmsClient({
                   </table>
                 </CardContent>
               </Card>
+
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-base">
+                    Computed Attainment — {performanceQuarter}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="p-0 overflow-x-auto">
+                  <table className="w-full text-xs">
+                    <thead className="bg-muted/50 text-muted-foreground border-b">
+                      <tr>
+                        <th className="text-left py-3 px-4 font-medium">Employee</th>
+                        <th className="text-right py-3 px-4 font-medium">Deals</th>
+                        <th className="text-right py-3 px-4 font-medium">Won / Lost</th>
+                        <th className="text-right py-3 px-4 font-medium">Won Gross</th>
+                        <th className="text-right py-3 px-4 font-medium">Target</th>
+                        <th className="text-right py-3 px-4 font-medium">Achievement</th>
+                        <th className="text-right py-3 px-4 font-medium">Revenue</th>
+                        <th className="text-right py-3 px-4 font-medium">Commission</th>
+                        <th className="text-right py-3 px-4 font-medium">Expenses</th>
+                        <th className="text-right py-3 px-4 font-medium">Compensation</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border/70">
+                      {performanceAttainment.filter(
+                        (a) => !q || a.employeeName.toLowerCase().includes(q),
+                      ).length === 0 ? (
+                        <tr>
+                          <td colSpan={10} className="text-center py-10 text-muted-foreground">
+                            No production data for this quarter.
+                          </td>
+                        </tr>
+                      ) : (
+                        performanceAttainment
+                          .filter((a) => !q || a.employeeName.toLowerCase().includes(q))
+                          .map((a) => (
+                            <tr key={a.profileId} className="hover:bg-muted/30">
+                              <td className="py-3.5 px-4 font-semibold">
+                                {a.employeeName}
+                                {a.department && (
+                                  <span className="block text-[11px] font-normal text-muted-foreground">
+                                    {a.department}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums">{a.deals}</td>
+                              <td className="py-3.5 px-4 text-right tabular-nums">
+                                <span className="text-emerald-600 dark:text-emerald-400">
+                                  {a.won}
+                                </span>
+                                {" / "}
+                                <span className="text-rose-600 dark:text-rose-400">{a.lost}</span>
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums">
+                                {fmtPKR(Number(a.wonGross))}
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums">
+                                {fmtPKR(Number(a.target))}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-semibold tabular-nums">
+                                {Number(a.achievementPct).toFixed(1)}%
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums">
+                                {a.revenue === null ? "—" : fmtPKR(Number(a.revenue))}
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums">
+                                {fmtPKR(Number(a.commission))}
+                              </td>
+                              <td className="py-3.5 px-4 text-right tabular-nums">
+                                {fmtPKR(Number(a.expenses))}
+                              </td>
+                              <td className="py-3.5 px-4 text-right font-medium tabular-nums">
+                                {a.compensation === null ? "—" : fmtPKR(Number(a.compensation))}
+                              </td>
+                            </tr>
+                          ))
+                      )}
+                    </tbody>
+                  </table>
+                </CardContent>
+              </Card>
             </>
           );
         })()}
@@ -2268,10 +2469,21 @@ export function HrmsClient({
                 new Date(qr.resolvedAt).getTime() > new Date(qr.dueAt).getTime()) ||
               isSlaOverdue(qr.dueAt, qr.status),
           ).length;
+          const resolvedDurations = rows
+            .filter((qr) => qr.resolvedAt)
+            .map(
+              (qr) =>
+                (new Date(qr.resolvedAt as string).getTime() - new Date(qr.createdAt).getTime()) /
+                3_600_000,
+            )
+            .filter((hours) => Number.isFinite(hours) && hours >= 0);
+          const avgResolutionHours = resolvedDurations.length
+            ? resolvedDurations.reduce((sum, hours) => sum + hours, 0) / resolvedDurations.length
+            : null;
 
           return (
             <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
                 <Card>
                   <CardContent className="p-5">
                     <p className="text-xs font-medium text-muted-foreground">Opened This Month</p>
@@ -2285,6 +2497,18 @@ export function HrmsClient({
                     <p className="text-xs font-medium text-muted-foreground">Resolved This Month</p>
                     <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1 text-emerald-600 dark:text-emerald-400">
                       {resolvedThisMonth.length}
+                    </p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="p-5">
+                    <p className="text-xs font-medium text-muted-foreground">Avg Resolution</p>
+                    <p className="text-2xl font-semibold tracking-tight tabular-nums mt-1">
+                      {avgResolutionHours === null
+                        ? "—"
+                        : avgResolutionHours < 24
+                          ? `${avgResolutionHours.toFixed(1)}h`
+                          : `${(avgResolutionHours / 24).toFixed(1)}d`}
                     </p>
                   </CardContent>
                 </Card>
@@ -2312,9 +2536,11 @@ export function HrmsClient({
                     <thead className="bg-muted/50 text-muted-foreground border-b">
                       <tr>
                         <th className="text-left py-3 px-4 font-medium">Employee</th>
+                        <th className="text-left py-3 px-4 font-medium">Department</th>
                         <th className="text-left py-3 px-4 font-medium">Query Subject</th>
                         <th className="text-left py-3 px-4 font-medium">Priority</th>
                         <th className="text-left py-3 px-4 font-medium">SLA</th>
+                        <th className="text-left py-3 px-4 font-medium">Assigned To</th>
                         <th className="text-left py-3 px-4 font-medium">Status</th>
                         <th className="text-right py-3 px-4 font-medium">Resolution Time</th>
                         {isTlOrAbove && (
@@ -2325,7 +2551,7 @@ export function HrmsClient({
                     <tbody className="divide-y divide-border/70">
                       {rows.length === 0 ? (
                         <tr>
-                          <td colSpan={isTlOrAbove ? 7 : 6} className="p-4">
+                          <td colSpan={isTlOrAbove ? 9 : 8} className="p-4">
                             <EmptyState
                               icon={LifeBuoy}
                               title="No queries logged"
@@ -2346,6 +2572,9 @@ export function HrmsClient({
                               }
                             >
                               <td className="py-3.5 px-4 font-semibold">{qr.employeeName}</td>
+                              <td className="py-3.5 px-4 capitalize text-muted-foreground">
+                                {qr.department}
+                              </td>
                               <td className="py-3.5 px-4">
                                 <div>{qr.subject}</div>
                                 <div className="text-[10px] text-muted-foreground capitalize">
@@ -2363,6 +2592,9 @@ export function HrmsClient({
                                 }`}
                               >
                                 {formatSla(qr.dueAt, qr.status)}
+                              </td>
+                              <td className="py-3.5 px-4 text-muted-foreground">
+                                {qr.assignedToName ?? "Unassigned"}
                               </td>
                               <td className="py-3.5 px-4">
                                 <StatusChip value={qr.status} />
@@ -2655,6 +2887,15 @@ export function HrmsClient({
                 />
               </div>
               <div className="space-y-1.5">
+                <Label>Expense Head (Accounts)</Label>
+                <SearchableSelect
+                  options={expenseCategories.map((c) => ({ value: c.id, label: c.name }))}
+                  value={expCategoryId}
+                  onValueChange={setExpCategoryId}
+                  placeholder="Select expense head"
+                />
+              </div>
+              <div className="space-y-1.5">
                 <Label>Project / Account Tag</Label>
                 <Input
                   value={expProject}
@@ -2696,6 +2937,7 @@ export function HrmsClient({
                           targetProfileId: isManagerOrAdmin ? expEmpId : undefined,
                           expenseType: expType,
                           projectTag: expProject,
+                          expenseCategoryId: expCategoryId || undefined,
                           amount: expAmount || "0",
                           description: expDesc,
                         }),
@@ -3398,6 +3640,30 @@ export function HrmsClient({
                   onValueChange={(v) => setQPriority(v as "low" | "medium" | "high" | "urgent")}
                 />
               </div>
+              <div className="space-y-1.5">
+                <Label>Route to Department</Label>
+                <SearchableSelect
+                  options={[
+                    { value: "operations", label: "Operations" },
+                    { value: "accounts", label: "Accounts" },
+                    { value: "hrms", label: "HRMS" },
+                    { value: "sales", label: "Sales" },
+                    { value: "it", label: "IT" },
+                    { value: "general", label: "General" },
+                  ]}
+                  value={qDepartment}
+                  onValueChange={setQDepartment}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Assign To (optional)</Label>
+                <SearchableSelect
+                  options={employees.map((e) => ({ value: e.id, label: e.fullName }))}
+                  value={qAssignedTo}
+                  onValueChange={setQAssignedTo}
+                  placeholder="Unassigned"
+                />
+              </div>
               <div className="flex justify-end gap-2 pt-2 border-t">
                 <Button variant="outline" onClick={() => setModalOpen(false)}>
                   Cancel
@@ -3410,6 +3676,9 @@ export function HrmsClient({
                         createQueryLogAction({
                           subject: qSubject,
                           priority: qPriority,
+                          department: qDepartment as
+                            "operations" | "accounts" | "hrms" | "sales" | "it" | "general",
+                          assignedTo: qAssignedTo || undefined,
                         }),
                       "Query logged.",
                     )

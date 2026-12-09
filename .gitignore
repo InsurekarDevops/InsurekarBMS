@@ -18,7 +18,8 @@ dist-ssr
 .env
 .gitignore
 /Previous version
-/Previous BMS
+/Lovable BMS
+
 
 # Local-only / machine-specific files (e.g. *.local overrides)
 *.local

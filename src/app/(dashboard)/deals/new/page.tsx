@@ -96,6 +96,7 @@ export default async function NewDealPage() {
       companyOptions={companyRows.map((c) => ({ value: c.id, label: c.name }))}
       typeOptions={typeRows.map((t) => ({ value: t.id, label: t.name }))}
       stageOptions={stageRows.map((s) => ({ value: s.id, label: s.name }))}
+      lostStageIds={stageRows.filter((s) => s.isLost).map((s) => s.id)}
       sourceOptions={sourceRows.map((s) => ({ value: s.id, label: s.name }))}
       doOptions={staffRows.map((p) => ({
         value: p.id,

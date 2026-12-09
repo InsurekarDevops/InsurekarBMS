@@ -5,7 +5,7 @@ import { count, eq } from "drizzle-orm";
 import { clerkClient } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { db } from "@/db";
-import { appSettings, profiles, teams, userRoles } from "@/db/schema";
+import { profiles, teams, userRoles } from "@/db/schema";
 import { assertAdmin, assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import { assertUserDeletable } from "@/lib/services/user-lifecycle.service";
@@ -335,34 +335,5 @@ export async function deleteUserAction(userId: string) {
     revalidatePath("/review");
     revalidatePath("/targets");
     return { deleted: true as const, userId: targetId };
-  });
-}
-
-export async function saveAssetsRegisterAction(assetsJson: string) {
-  return safeActionHandler(async () => {
-    await assertManagementOrAdmin();
-    let raw: unknown;
-    try {
-      raw = JSON.parse(assetsJson);
-    } catch {
-      throw new Error("Validation: Invalid assets payload.");
-    }
-    const parsedAssets = z
-      .array(z.record(z.string(), z.unknown()))
-      .max(5000, "Validation: Asset register is too large")
-      .parse(raw);
-
-    await db
-      .insert(appSettings)
-      .values({
-        key: "company_assets_register",
-        value: JSON.stringify(parsedAssets),
-      })
-      .onConflictDoUpdate({
-        target: appSettings.key,
-        set: { value: JSON.stringify(parsedAssets), updatedAt: new Date() },
-      });
-    revalidatePath("/assets");
-    return { saved: true };
   });
 }

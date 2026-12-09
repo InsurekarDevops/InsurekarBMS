@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { Plus, RotateCcw, Trash2, UserCheck } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,16 +12,19 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  SearchableSelect,
-  type SearchableOption,
-} from "@/components/shared/SearchableSelect";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import { StatusBadge } from "@/components/shared/StatusBadge";
-import { saveAssetsRegisterAction } from "@/actions/admin.actions";
+import {
+  assignAssetAction,
+  createAssetAction,
+  deleteAssetAction,
+  returnAssetAction,
+} from "@/actions/assets.actions";
 import { fmtDate, fmtPKR } from "@/lib/format";
 
 export interface AssetItem {
@@ -38,10 +41,21 @@ export interface AssetItem {
   salvageValue: string;
   usefulLifeYears: string;
   assignedToId: string;
-  assignedToName: string;
   location: string;
   status: string;
   notes: string;
+}
+
+export interface AssetAssignmentRow {
+  id: string;
+  assetId: string;
+  assetName: string;
+  profileId: string;
+  employeeName: string;
+  assignedAt: string;
+  returnedAt: string | null;
+  returnCondition: string | null;
+  notes: string | null;
 }
 
 const CATEGORIES: SearchableOption[] = [
@@ -55,9 +69,9 @@ const CATEGORIES: SearchableOption[] = [
 ];
 
 const STATUSES: SearchableOption[] = [
-  { value: "Active", label: "Active" },
-  { value: "In Maintenance", label: "In Maintenance" },
-  { value: "Disposed", label: "Disposed" },
+  { value: "active", label: "Active" },
+  { value: "in_maintenance", label: "In Maintenance" },
+  { value: "disposed", label: "Disposed" },
 ];
 
 function computeDepreciation(a: AssetItem) {
@@ -74,16 +88,12 @@ function computeDepreciation(a: AssetItem) {
     const now = new Date();
     monthsElapsed = Math.max(
       0,
-      (now.getFullYear() - start.getFullYear()) * 12 +
-        (now.getMonth() - start.getMonth()),
+      (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth()),
     );
   }
   const maxMonths = life.times(12).toNumber();
   const effectiveMonths = Math.min(monthsElapsed, maxMonths);
-  const accumulated = Decimal.min(
-    depreciable,
-    monthly.times(effectiveMonths),
-  );
+  const accumulated = Decimal.min(depreciable, monthly.times(effectiveMonths));
   const bookValue = Decimal.max(salvage, cost.minus(accumulated));
 
   return {
@@ -98,13 +108,16 @@ function computeDepreciation(a: AssetItem) {
 
 export function AssetsClient({
   initialAssets,
+  initialAssignments,
   staffOptions,
 }: {
   initialAssets: AssetItem[];
+  initialAssignments: AssetAssignmentRow[];
   staffOptions: SearchableOption[];
 }) {
   const router = useRouter();
   const [assets, setAssets] = useState<AssetItem[]>(initialAssets);
+  const [assignments] = useState<AssetAssignmentRow[]>(initialAssignments);
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -116,16 +129,26 @@ export function AssetsClient({
   const [imeiNumber, setImeiNumber] = useState("");
   const [chassisNumber, setChassisNumber] = useState("");
   const [registrationNumber, setRegistrationNumber] = useState("");
-  const [purchaseDate, setPurchaseDate] = useState(
-    new Date().toISOString().slice(0, 10),
-  );
+  const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
   const [purchaseCost, setPurchaseCost] = useState("");
   const [salvageValue, setSalvageValue] = useState("0");
   const [usefulLifeYears, setUsefulLifeYears] = useState("5");
   const [assignedToId, setAssignedToId] = useState("");
   const [location, setLocation] = useState("");
-  const [status, setStatus] = useState("Active");
+  const [status, setStatus] = useState("active");
   const [notes, setNotes] = useState("");
+
+  const [assignTarget, setAssignTarget] = useState<AssetItem | null>(null);
+  const [assignProfileId, setAssignProfileId] = useState("");
+  const [assignNotes, setAssignNotes] = useState("");
+  const [returnTarget, setReturnTarget] = useState<AssetItem | null>(null);
+  const [returnCondition, setReturnCondition] = useState("good");
+
+  useEffect(() => {
+    setAssets(initialAssets);
+  }, [initialAssets]);
+
+  const staffName = (id: string) => staffOptions.find((s) => s.value === id)?.label ?? "Unassigned";
 
   const enriched = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -157,56 +180,95 @@ export function AssetsClient({
     };
   }, [assets]);
 
-  const persist = async (next: AssetItem[]) => {
-    setBusy(true);
-    const res = await saveAssetsRegisterAction(JSON.stringify(next));
-    setBusy(false);
-    if (res.error) {
-      toast.error(res.error);
-      return false;
-    }
-    setAssets(next);
-    router.refresh();
-    return true;
-  };
-
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || busy) return;
-    const assignedOpt = staffOptions.find((s) => s.value === assignedToId);
-    const newItem: AssetItem = {
-      id: crypto.randomUUID(),
+    setBusy(true);
+    const res = await createAssetAction({
       name: name.trim(),
       category,
-      serialNumber: serialNumber.trim(),
       assetCode: assetCode.trim() || undefined,
+      serialNumber: serialNumber.trim() || undefined,
       imeiNumber: imeiNumber.trim() || undefined,
       chassisNumber: chassisNumber.trim() || undefined,
       registrationNumber: registrationNumber.trim() || undefined,
       purchaseDate,
       purchaseCost: purchaseCost || "0",
       salvageValue: salvageValue || "0",
-      usefulLifeYears: usefulLifeYears || "5",
-      assignedToId,
-      assignedToName: assignedOpt?.label ?? "Unassigned",
-      location: location.trim(),
-      status,
-      notes: notes.trim(),
-    };
-    const ok = await persist([newItem, ...assets]);
-    if (ok) {
-      toast.success("Asset saved.");
-      setName("");
-      setSerialNumber("");
-      setAssetCode("");
-      setImeiNumber("");
-      setChassisNumber("");
-      setRegistrationNumber("");
-      setPurchaseCost("");
-      setSalvageValue("0");
-      setNotes("");
-      setOpen(false);
+      usefulLifeYears: Number(usefulLifeYears || 5),
+      assignedTo: assignedToId || undefined,
+      location: location.trim() || undefined,
+      status: status as "active" | "in_maintenance" | "disposed",
+      notes: notes.trim() || undefined,
+    });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
     }
+    toast.success("Asset saved.");
+    setName("");
+    setSerialNumber("");
+    setAssetCode("");
+    setImeiNumber("");
+    setChassisNumber("");
+    setRegistrationNumber("");
+    setPurchaseCost("");
+    setSalvageValue("0");
+    setNotes("");
+    setAssignedToId("");
+    setOpen(false);
+    router.refresh();
+  };
+
+  const handleAssign = async () => {
+    if (!assignTarget || !assignProfileId || busy) return;
+    setBusy(true);
+    const res = await assignAssetAction({
+      assetId: assignTarget.id,
+      profileId: assignProfileId,
+      notes: assignNotes.trim() || undefined,
+    });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Asset assigned.");
+    setAssignTarget(null);
+    setAssignProfileId("");
+    setAssignNotes("");
+    router.refresh();
+  };
+
+  const handleReturn = async () => {
+    if (!returnTarget || busy) return;
+    setBusy(true);
+    const res = await returnAssetAction({
+      assetId: returnTarget.id,
+      returnCondition,
+    });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Asset returned to store.");
+    setReturnTarget(null);
+    router.refresh();
+  };
+
+  const handleDelete = async (assetId: string) => {
+    setBusy(true);
+    const res = await deleteAssetAction({ assetId });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    setAssets((prev) => prev.filter((x) => x.id !== assetId));
+    toast.success("Asset removed.");
+    router.refresh();
   };
 
   return (
@@ -215,7 +277,7 @@ export function AssetsClient({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Assets</h1>
           <p className="text-sm text-muted-foreground">
-            Company asset register with purchase cost, depreciation and current
+            Company asset register with purchase cost, depreciation, allotment history and current
             book value.
           </p>
         </div>
@@ -234,30 +296,20 @@ export function AssetsClient({
         </Card>
         <Card>
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">
-              Total Purchase Value
-            </p>
-            <p className="text-2xl font-bold mt-1 tabular-nums">
-              {fmtPKR(totals.cost)}
-            </p>
+            <p className="text-xs text-muted-foreground">Total Purchase Value</p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{fmtPKR(totals.cost)}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
-            <p className="text-xs text-muted-foreground">
-              Accumulated Depreciation
-            </p>
-            <p className="text-2xl font-bold mt-1 tabular-nums">
-              {fmtPKR(totals.acc)}
-            </p>
+            <p className="text-xs text-muted-foreground">Accumulated Depreciation</p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{fmtPKR(totals.acc)}</p>
           </CardContent>
         </Card>
         <Card>
           <CardContent className="p-4">
             <p className="text-xs text-muted-foreground">Current Book Value</p>
-            <p className="text-2xl font-bold mt-1 tabular-nums">
-              {fmtPKR(totals.book)}
-            </p>
+            <p className="text-2xl font-bold mt-1 tabular-nums">{fmtPKR(totals.book)}</p>
           </CardContent>
         </Card>
       </div>
@@ -266,6 +318,7 @@ export function AssetsClient({
         <TabsList>
           <TabsTrigger value="register">Asset Register</TabsTrigger>
           <TabsTrigger value="depreciation">Depreciation Schedule</TabsTrigger>
+          <TabsTrigger value="assignments">Allotment History</TabsTrigger>
         </TabsList>
 
         <TabsContent value="register">
@@ -298,9 +351,7 @@ export function AssetsClient({
                   {enriched.map((a) => (
                     <tr key={a.id} className="hover:bg-muted/30">
                       <td className="px-4 py-3 font-medium">{a.name}</td>
-                      <td className="px-4 py-3 text-muted-foreground">
-                        {a.category}
-                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{a.category}</td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {[
                           a.assetCode,
@@ -312,30 +363,55 @@ export function AssetsClient({
                           .filter(Boolean)
                           .join(" · ") || "—"}
                       </td>
-                      <td className="px-4 py-3">{a.assignedToName}</td>
+                      <td className="px-4 py-3">
+                        {a.assignedToId ? staffName(a.assignedToId) : "Unassigned"}
+                      </td>
                       <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                         {a.purchaseDate ? fmtDate(a.purchaseDate) : "—"}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {fmtPKR(a.dep.cost)}
-                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">{fmtPKR(a.dep.cost)}</td>
                       <td className="px-4 py-3 text-right tabular-nums">
                         {fmtPKR(a.dep.bookValue)}
                       </td>
                       <td className="px-4 py-3">
-                        <StatusBadge status={a.status.toLowerCase()} />
+                        <StatusBadge status={a.status} />
                       </td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-right whitespace-nowrap">
+                        {a.status !== "disposed" && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title={a.assignedToId ? "Reassign asset" : "Assign asset"}
+                            disabled={busy}
+                            onClick={() => {
+                              setAssignTarget(a);
+                              setAssignProfileId(a.assignedToId);
+                            }}
+                          >
+                            <UserCheck className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {a.assignedToId && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title="Return asset to store"
+                            disabled={busy}
+                            onClick={() => {
+                              setReturnTarget(a);
+                              setReturnCondition("good");
+                            }}
+                          >
+                            <RotateCcw className="h-4 w-4" />
+                          </Button>
+                        )}
                         <Button
                           size="icon"
                           variant="ghost"
                           className="text-rose-600"
-                          onClick={async () => {
-                            const ok = await persist(
-                              assets.filter((x) => x.id !== a.id),
-                            );
-                            if (ok) toast.success("Asset removed.");
-                          }}
+                          title="Delete asset"
+                          disabled={busy}
+                          onClick={() => handleDelete(a.id)}
                         >
                           <Trash2 className="h-4 w-4" />
                         </Button>
@@ -344,10 +420,7 @@ export function AssetsClient({
                   ))}
                   {enriched.length === 0 && (
                     <tr>
-                      <td
-                        colSpan={9}
-                        className="px-4 py-10 text-center text-muted-foreground"
-                      >
+                      <td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
                         No assets recorded yet.
                       </td>
                     </tr>
@@ -391,21 +464,11 @@ export function AssetsClient({
                       <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                         {a.purchaseDate ? fmtDate(a.purchaseDate) : "—"}
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {fmtPKR(a.dep.cost)}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {fmtPKR(a.dep.salvage)}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {a.usefulLifeYears}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {fmtPKR(a.dep.yearly)}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums">
-                        {fmtPKR(a.dep.monthly)}
-                      </td>
+                      <td className="px-4 py-3 text-right tabular-nums">{fmtPKR(a.dep.cost)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{fmtPKR(a.dep.salvage)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{a.usefulLifeYears}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{fmtPKR(a.dep.yearly)}</td>
+                      <td className="px-4 py-3 text-right tabular-nums">{fmtPKR(a.dep.monthly)}</td>
                       <td className="px-4 py-3 text-right tabular-nums">
                         {fmtPKR(a.dep.accumulated)}
                       </td>
@@ -416,11 +479,51 @@ export function AssetsClient({
                   ))}
                   {enriched.length === 0 && (
                     <tr>
-                      <td
-                        colSpan={9}
-                        className="px-4 py-10 text-center text-muted-foreground"
-                      >
+                      <td colSpan={9} className="px-4 py-10 text-center text-muted-foreground">
                         No assets recorded yet.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="assignments">
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="text-base">Allotment &amp; Return History</CardTitle>
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="text-left px-4 py-3">Asset</th>
+                    <th className="text-left px-4 py-3">Employee</th>
+                    <th className="text-left px-4 py-3">Assigned</th>
+                    <th className="text-left px-4 py-3">Returned</th>
+                    <th className="text-left px-4 py-3">Condition</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {assignments.map((row) => (
+                    <tr key={row.id} className="hover:bg-muted/30">
+                      <td className="px-4 py-3 font-medium">{row.assetName}</td>
+                      <td className="px-4 py-3">{row.employeeName}</td>
+                      <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                        {fmtDate(row.assignedAt)}
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
+                        {row.returnedAt ? fmtDate(row.returnedAt) : "In use"}
+                      </td>
+                      <td className="px-4 py-3 capitalize">{row.returnCondition ?? "—"}</td>
+                    </tr>
+                  ))}
+                  {assignments.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
+                        No allotment records yet.
                       </td>
                     </tr>
                   )}
@@ -539,10 +642,7 @@ export function AssetsClient({
               <div className="space-y-1.5">
                 <Label>Assigned To</Label>
                 <SearchableSelect
-                  options={[
-                    { value: "", label: "Unassigned" },
-                    ...staffOptions,
-                  ]}
+                  options={[{ value: "", label: "Unassigned" }, ...staffOptions]}
                   value={assignedToId}
                   onValueChange={setAssignedToId}
                 />
@@ -558,27 +658,15 @@ export function AssetsClient({
               </div>
               <div className="space-y-1.5 sm:col-span-2">
                 <Label>Status</Label>
-                <SearchableSelect
-                  options={STATUSES}
-                  value={status}
-                  onValueChange={setStatus}
-                />
+                <SearchableSelect options={STATUSES} value={status} onValueChange={setStatus} />
               </div>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="a-notes">Notes</Label>
-              <Input
-                id="a-notes"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
+              <Input id="a-notes" value={notes} onChange={(e) => setNotes(e.target.value)} />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={busy}>
@@ -586,6 +674,80 @@ export function AssetsClient({
               </Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(assignTarget)} onOpenChange={(o) => !o && setAssignTarget(null)}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>Assign Asset</DialogTitle>
+            <DialogDescription>
+              Allot {assignTarget?.name} to an employee. Any previous open assignment is closed
+              automatically.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Employee</Label>
+              <SearchableSelect
+                options={staffOptions}
+                value={assignProfileId}
+                onValueChange={setAssignProfileId}
+                placeholder="Select employee"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="assign-notes">Notes</Label>
+              <Input
+                id="assign-notes"
+                value={assignNotes}
+                onChange={(e) => setAssignNotes(e.target.value)}
+                placeholder="Handover notes (optional)"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setAssignTarget(null)}>
+                Cancel
+              </Button>
+              <Button disabled={busy || !assignProfileId} onClick={handleAssign}>
+                {busy ? "Assigning..." : "Assign"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(returnTarget)} onOpenChange={(o) => !o && setReturnTarget(null)}>
+        <DialogContent className="sm:max-w-[440px]">
+          <DialogHeader>
+            <DialogTitle>Return Asset</DialogTitle>
+            <DialogDescription>
+              Record the return of {returnTarget?.name} to the company asset store.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Condition</Label>
+              <SearchableSelect
+                options={[
+                  { value: "good", label: "Good" },
+                  { value: "fair", label: "Fair" },
+                  { value: "damaged", label: "Damaged" },
+                  { value: "lost", label: "Lost" },
+                ]}
+                value={returnCondition}
+                onValueChange={setReturnCondition}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button variant="outline" onClick={() => setReturnTarget(null)}>
+                Cancel
+              </Button>
+              <Button disabled={busy} onClick={handleReturn}>
+                {busy ? "Saving..." : "Confirm Return"}
+              </Button>
+            </div>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

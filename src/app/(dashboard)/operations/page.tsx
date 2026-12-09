@@ -19,9 +19,7 @@ export default async function OperationsDashboardPage() {
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Operations Dashboard
-        </h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Operations Dashboard</h1>
         <p className="text-sm text-muted-foreground">
           Underwriting, commissions, travel postings, payroll, dispatch, and refunds.
         </p>
@@ -61,17 +59,21 @@ export default async function OperationsDashboardPage() {
         <Link href="/operations/expenses">
           <Card className="hover:border-primary/50 transition-colors">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-muted-foreground">Expenses ({metrics.expenseCount})</CardTitle>
+              <CardTitle className="text-sm text-muted-foreground">
+                Expenses ({metrics.expenseCount})
+              </CardTitle>
             </CardHeader>
             <CardContent className="text-2xl font-semibold tabular-nums">
               {fmtPKR(Number(metrics.expenseTotal))}
             </CardContent>
           </Card>
         </Link>
-        <Link href="/operations/payroll">
+        <Link href="/hrms/payroll">
           <Card className="hover:border-primary/50 transition-colors">
             <CardHeader className="pb-2">
-              <CardTitle className="text-sm text-muted-foreground">Payroll ({metrics.payrollCount})</CardTitle>
+              <CardTitle className="text-sm text-muted-foreground">
+                Payroll ({metrics.payrollCount})
+              </CardTitle>
             </CardHeader>
             <CardContent className="text-2xl font-semibold tabular-nums">
               {fmtPKR(Number(metrics.payrollTotal))}

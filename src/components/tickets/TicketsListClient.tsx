@@ -34,10 +34,7 @@ interface TicketsListClientProps {
   view: "mine" | "team" | "all";
 }
 
-export function TicketsListClient({
-  initialTickets,
-  view,
-}: TicketsListClientProps) {
+export function TicketsListClient({ initialTickets, view }: TicketsListClientProps) {
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -49,10 +46,8 @@ export function TicketsListClient({
       ticket.ticketNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
       ticket.description?.toLowerCase().includes(searchTerm.toLowerCase());
 
-    const matchesStatus =
-      statusFilter === "all" || ticket.status === statusFilter;
-    const matchesPriority =
-      priorityFilter === "all" || ticket.priority === priorityFilter;
+    const matchesStatus = statusFilter === "all" || ticket.status === statusFilter;
+    const matchesPriority = priorityFilter === "all" || ticket.priority === priorityFilter;
 
     return matchesSearch && matchesStatus && matchesPriority;
   });
@@ -120,11 +115,12 @@ export function TicketsListClient({
           <SelectContent>
             <SelectItem value="all">All Statuses</SelectItem>
             <SelectItem value="new">New</SelectItem>
-            <SelectItem value="open">Open</SelectItem>
+            <SelectItem value="assigned">Assigned</SelectItem>
             <SelectItem value="in_progress">In Progress</SelectItem>
-            <SelectItem value="waiting">Waiting</SelectItem>
+            <SelectItem value="on_hold">On Hold</SelectItem>
             <SelectItem value="resolved">Resolved</SelectItem>
             <SelectItem value="closed">Closed</SelectItem>
+            <SelectItem value="reopened">Reopened</SelectItem>
           </SelectContent>
         </Select>
         <Select value={priorityFilter} onValueChange={setPriorityFilter}>
@@ -136,7 +132,7 @@ export function TicketsListClient({
             <SelectItem value="low">Low</SelectItem>
             <SelectItem value="medium">Medium</SelectItem>
             <SelectItem value="high">High</SelectItem>
-            <SelectItem value="urgent">Urgent</SelectItem>
+            <SelectItem value="critical">Critical</SelectItem>
           </SelectContent>
         </Select>
         <TableExportButton
@@ -170,29 +166,15 @@ export function TicketsListClient({
           <table className="w-full">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Ticket #
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Subject
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Department
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Priority
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Status
-                </th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Ticket #</th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Subject</th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Department</th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Priority</th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Status</th>
                 {view !== "mine" && (
-                  <th className="px-4 py-3 text-left text-sm font-medium">
-                    Created By
-                  </th>
+                  <th className="px-4 py-3 text-left text-sm font-medium">Created By</th>
                 )}
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Created
-                </th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Created</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -227,14 +209,10 @@ export function TicketsListClient({
                     <td className="px-4 py-3 text-sm capitalize">
                       {ticket.department.replace("_", " ")}
                     </td>
-                    <td className="px-4 py-3">
-                      {getPriorityBadge(ticket.priority)}
-                    </td>
+                    <td className="px-4 py-3">{getPriorityBadge(ticket.priority)}</td>
                     <td className="px-4 py-3">{getStatusBadge(ticket.status)}</td>
                     {view !== "mine" && (
-                      <td className="px-4 py-3 text-sm">
-                        {ticket.creatorName || "—"}
-                      </td>
+                      <td className="px-4 py-3 text-sm">{ticket.creatorName || "—"}</td>
                     )}
                     <td className="px-4 py-3 text-sm tabular-nums">
                       {format(new Date(ticket.createdAt), "dd MMM yyyy")}

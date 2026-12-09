@@ -87,6 +87,9 @@ export async function getTicketsList(scope: ServerVisibilityScope, section?: str
         AND ${tickets.status} NOT IN ('resolved', 'closed')
       )`,
       slaDueAt: tickets.slaDueAt,
+      firstResponseAt: tickets.firstResponseAt,
+      resolvedAt: tickets.resolvedAt,
+      resolutionMinutes: tickets.resolutionMinutes,
       dueDate: tickets.dueDate,
       assigneeName: profiles.fullName,
       createdAt: tickets.createdAt,

@@ -62,6 +62,7 @@ export const employeeExpenses = pgTable("employee_expenses", {
     .references(() => profiles.id, { onDelete: "cascade" }),
   expenseType: text("expense_type").notNull(),
   projectTag: text("project_tag").notNull(),
+  expenseCategoryId: uuid("expense_category_id"),
   dealId: uuid("deal_id").references(() => deals.id, { onDelete: "set null" }),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
   description: text("description"),
@@ -223,13 +224,56 @@ export const queryLogs = pgTable("query_logs", {
   profileId: uuid("profile_id").references(() => profiles.id, { onDelete: "set null" }),
   subject: text("subject").notNull(),
   category: text("category").notNull().default("general"),
+  department: text("department").notNull().default("operations"),
   priority: text("priority").notNull().default("medium"),
   status: text("status").notNull().default("open"),
   assignedTo: uuid("assigned_to").references(() => profiles.id, { onDelete: "set null" }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  firstResponseAt: timestamp("first_response_at", { withTimezone: true }),
   dueAt: timestamp("due_at", { withTimezone: true }),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),
   resolutionNotes: text("resolution_notes"),
   resolutionCategory: text("resolution_category"),
   reopenedCount: integer("reopened_count").notNull().default(0),
+});
+
+/** Company asset register (relational replacement for the old JSON blob). */
+export const assets = pgTable("assets", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  category: text("category"),
+  assetCode: text("asset_code"),
+  serialNumber: text("serial_number"),
+  imeiNumber: text("imei_number"),
+  chassisNumber: text("chassis_number"),
+  registrationNumber: text("registration_number"),
+  assignedTo: uuid("assigned_to").references(() => profiles.id, { onDelete: "set null" }),
+  location: text("location"),
+  purchaseDate: date("purchase_date").notNull().defaultNow(),
+  purchaseCost: numeric("purchase_cost", { precision: 14, scale: 2 }).notNull().default("0"),
+  salvageValue: numeric("salvage_value", { precision: 14, scale: 2 }).notNull().default("0"),
+  usefulLifeYears: integer("useful_life_years").notNull().default(5),
+  depreciationMethod: text("depreciation_method").notNull().default("straight_line"),
+  status: text("status").notNull().default("active"),
+  notes: text("notes"),
+  createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Assignment history for company assets (allotment / return trail). */
+export const assetAssignments = pgTable("asset_assignments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  assetId: uuid("asset_id")
+    .notNull()
+    .references(() => assets.id, { onDelete: "cascade" }),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  assignedBy: uuid("assigned_by").references(() => profiles.id, { onDelete: "set null" }),
+  assignedAt: timestamp("assigned_at", { withTimezone: true }).defaultNow().notNull(),
+  returnedAt: timestamp("returned_at", { withTimezone: true }),
+  returnCondition: text("return_condition"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

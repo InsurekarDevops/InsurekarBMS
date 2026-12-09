@@ -27,6 +27,9 @@ export interface TicketListItem {
   status: string;
   slaBreached: boolean;
   slaDueAt: string | null;
+  firstResponseAt?: string | null;
+  resolvedAt?: string | null;
+  resolutionMinutes?: number | null;
   dueDate: string | null;
   assigneeName: string | null;
   createdAt: string;
@@ -55,16 +58,50 @@ export function TicketsClient({
     );
   }, [tickets, search]);
 
-  const summary = useMemo(
-    () => ({
+  const summary = useMemo(() => {
+    const resolvedTickets = tickets.filter((t) => t.resolvedAt);
+    const resolutionHours = resolvedTickets
+      .map((t) => {
+        if (t.resolutionMinutes !== null && t.resolutionMinutes !== undefined) {
+          return t.resolutionMinutes / 60;
+        }
+        const created = new Date(t.createdAt).getTime();
+        const resolved = t.resolvedAt ? new Date(t.resolvedAt).getTime() : Number.NaN;
+        return (resolved - created) / 3_600_000;
+      })
+      .filter((h) => Number.isFinite(h) && h >= 0);
+    const firstResponseHours = tickets
+      .filter((t) => t.firstResponseAt)
+      .map(
+        (t) =>
+          (new Date(t.firstResponseAt as string).getTime() - new Date(t.createdAt).getTime()) /
+          3_600_000,
+      )
+      .filter((h) => Number.isFinite(h) && h >= 0);
+
+    return {
       total: tickets.length,
-      active: tickets.filter((t) => ["new", "open", "in_progress", "waiting"].includes(t.status))
-        .length,
+      active: tickets.filter((t) =>
+        ["new", "assigned", "in_progress", "on_hold", "reopened"].includes(t.status),
+      ).length,
       resolved: tickets.filter((t) => ["resolved", "closed"].includes(t.status)).length,
       breached: tickets.filter((t) => t.slaBreached).length,
-    }),
-    [tickets],
-  );
+      avgResolution:
+        resolutionHours.length > 0
+          ? resolutionHours.reduce((a, b) => a + b, 0) / resolutionHours.length
+          : null,
+      avgFirstResponse:
+        firstResponseHours.length > 0
+          ? firstResponseHours.reduce((a, b) => a + b, 0) / firstResponseHours.length
+          : null,
+    };
+  }, [tickets]);
+
+  const fmtHours = (hours: number | null) => {
+    if (hours === null) return "—";
+    if (hours < 24) return `${hours.toFixed(1)}h`;
+    return `${(hours / 24).toFixed(1)}d`;
+  };
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
@@ -81,7 +118,7 @@ export function TicketsClient({
       </div>
 
       {showSummary && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
           <div className="rounded-lg border bg-card p-4">
             <div className="text-sm text-muted-foreground">Total Tickets</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{summary.total}</div>
@@ -97,6 +134,18 @@ export function TicketsClient({
           <div className="rounded-lg border bg-card p-4">
             <div className="text-sm text-muted-foreground">SLA Breached</div>
             <div className="mt-1 text-2xl font-semibold tabular-nums">{summary.breached}</div>
+          </div>
+          <div className="rounded-lg border bg-card p-4">
+            <div className="text-sm text-muted-foreground">Avg First Response</div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">
+              {fmtHours(summary.avgFirstResponse)}
+            </div>
+          </div>
+          <div className="rounded-lg border bg-card p-4">
+            <div className="text-sm text-muted-foreground">Avg Resolution</div>
+            <div className="mt-1 text-2xl font-semibold tabular-nums">
+              {fmtHours(summary.avgResolution)}
+            </div>
           </div>
         </div>
       )}
@@ -119,6 +168,7 @@ export function TicketsClient({
                 <TableHead>Due Date</TableHead>
                 <TableHead>Status</TableHead>
                 {showSla && <TableHead>SLA</TableHead>}
+                {(showSla || showSummary) && <TableHead>Resolution</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -145,12 +195,21 @@ export function TicketsClient({
                       )}
                     </TableCell>
                   )}
+                  {(showSla || showSummary) && (
+                    <TableCell className="text-muted-foreground tabular-nums">
+                      {t.resolutionMinutes !== null && t.resolutionMinutes !== undefined
+                        ? fmtHours(t.resolutionMinutes / 60)
+                        : t.resolvedAt
+                          ? "Resolved"
+                          : "Open"}
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
               {filtered.length === 0 && (
                 <TableRow className="hover:bg-transparent">
                   <TableCell
-                    colSpan={showSla ? 7 : 6}
+                    colSpan={6 + (showSla ? 1 : 0) + (showSla || showSummary ? 1 : 0)}
                     className="text-center py-10 text-muted-foreground"
                   >
                     No tickets found.
