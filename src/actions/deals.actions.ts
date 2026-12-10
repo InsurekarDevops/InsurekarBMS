@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { z } from "zod";
@@ -327,6 +327,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
 
     revalidatePath("/deals");
     revalidatePath("/dashboard");
+    revalidateTag("dashboard", { expire: 0 });
     return { dealId: created.id, dealNumber: created.dealNumber };
   });
 }
@@ -500,6 +501,7 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
     revalidatePath(`/deals/${parsed.dealId}`);
     revalidatePath("/deals");
     revalidatePath("/dashboard");
+    revalidateTag("dashboard", { expire: 0 });
     revalidatePath("/pipeline");
     return updated;
   });
@@ -566,6 +568,7 @@ export async function softDeleteDealAction(input: z.infer<typeof SoftDeleteDealS
 
     revalidatePath("/deals");
     revalidatePath("/dashboard");
+    revalidateTag("dashboard", { expire: 0 });
     revalidatePath("/pipeline");
     return { deleted: true };
   });
@@ -662,6 +665,7 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
     revalidatePath(`/deals/${parsed.dealId}`);
     revalidatePath("/deals");
     revalidatePath("/dashboard");
+    revalidateTag("dashboard", { expire: 0 });
     return updated;
   });
 }

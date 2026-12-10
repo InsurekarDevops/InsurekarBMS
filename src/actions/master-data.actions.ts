@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -148,6 +148,7 @@ export async function updateMasterItemAction(input: z.infer<typeof UpdateMasterI
     revalidatePath("/pipeline");
     revalidatePath("/deals");
     revalidatePath("/dashboard");
+    revalidateTag("dashboard", { expire: 0 });
     return row;
   });
 }
@@ -216,6 +217,7 @@ export async function updateTaggedBaseAction(input: { basePercentage: string }) 
       });
     revalidatePath("/master");
     revalidatePath("/dashboard");
+    revalidateTag("dashboard", { expire: 0 });
     revalidatePath("/deals/new");
     return { basePercentage };
   });
