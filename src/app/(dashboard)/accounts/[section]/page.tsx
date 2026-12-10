@@ -43,7 +43,7 @@ const SECTION_TITLES: Record<string, string> = {
 };
 
 /** Company-wide ledgers without a team/DO column stay Management-only. */
-const MGMT_ONLY = new Set(["payables", "tax", "b2b", "expenses", "reports", "approvals"]);
+const MGMT_ONLY = new Set(["payables", "sales", "tax", "b2b", "expenses", "reports", "approvals"]);
 
 const SECTION_PERMS: Record<string, string> = {
   receivables: "accounts.receivables",

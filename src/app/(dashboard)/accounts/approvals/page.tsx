@@ -1,6 +1,7 @@
 import { Metadata } from "next";
+import { redirect } from "next/navigation";
 import { FileCheck } from "lucide-react";
-import { assertAdmin } from "@/lib/rbac";
+import { assertManagementOrAdmin } from "@/lib/rbac";
 import { getInvoicesForApproval } from "@/actions/invoices.actions";
 import { InvoiceApprovalsClient } from "@/components/accounts/InvoiceApprovalsClient";
 
@@ -10,9 +11,15 @@ export const metadata: Metadata = {
 };
 
 export default async function InvoiceApprovalsPage() {
-  // Admin-only page (view access for all roles, but actions restricted)
-  const session = await assertAdmin();
-  
+  // Management may review the queue; approving/rejecting stays Admin-only
+  // (approveInvoiceAction/rejectInvoiceAction call assertAdmin()).
+  let session: Awaited<ReturnType<typeof assertManagementOrAdmin>>;
+  try {
+    session = await assertManagementOrAdmin();
+  } catch {
+    redirect("/dashboard");
+  }
+
   const result = await getInvoicesForApproval();
   const invoices = result.data || [];
 
@@ -23,16 +30,14 @@ export default async function InvoiceApprovalsPage() {
           <FileCheck className="h-5 w-5 text-primary" />
         </div>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Invoice Approvals
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Invoice Approvals</h1>
           <p className="text-sm text-muted-foreground">
             Review and approve pending invoices before sending to clients
           </p>
         </div>
       </div>
 
-      <InvoiceApprovalsClient initialInvoices={invoices} isAdmin={true} />
+      <InvoiceApprovalsClient initialInvoices={invoices} isAdmin={session.role === "admin"} />
     </div>
   );
 }

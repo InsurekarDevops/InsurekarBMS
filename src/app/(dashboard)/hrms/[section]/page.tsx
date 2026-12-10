@@ -24,7 +24,7 @@ import {
   queryLogs,
   userTargets,
 } from "@/db/schema";
-import { requireSession } from "@/lib/rbac";
+import { getServerVisibilityScope, requireSession } from "@/lib/rbac";
 import { HrmsClient, type HrmsSection } from "@/components/hrms/HrmsClient";
 
 export const dynamic = "force-dynamic";
@@ -256,12 +256,17 @@ export default async function HrmsSectionPage({
     docCountMap.set(d.profileId, (docCountMap.get(d.profileId) ?? 0) + 1);
   }
 
-  const scopedProfiles =
-    session.role === "admin" || session.role === "management"
-      ? allProfiles
-      : session.role === "team_lead" && session.teamId
-        ? allProfiles.filter((p) => p.teamId === session.teamId || p.id === session.profileId)
-        : allProfiles.filter((p) => p.id === session.profileId);
+  // Team Leads see every team they lead (not just their home team); DOs see only
+  // themselves. Same resolution the deals/clients DALs use.
+  const scope = await getServerVisibilityScope();
+  const scopedProfiles = scope.all
+    ? allProfiles
+    : scope.role === "team_lead"
+      ? allProfiles.filter(
+          (p) =>
+            p.id === scope.profileId || (p.teamId !== null && scope.ledTeamIds.includes(p.teamId)),
+        )
+      : allProfiles.filter((p) => p.id === scope.profileId);
 
   const allowedIds = new Set(scopedProfiles.map((p) => p.id));
 

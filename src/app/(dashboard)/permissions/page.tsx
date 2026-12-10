@@ -1,13 +1,13 @@
 import { redirect } from "next/navigation";
 import { getPermissionsOverview } from "@/db/queries/support.queries";
-import { assertManagementOrAdmin } from "@/lib/rbac";
+import { assertAdmin } from "@/lib/rbac";
 import { PermissionsClient } from "@/components/admin/PermissionsClient";
 
 export const dynamic = "force-dynamic";
 
 export default async function PermissionsPage() {
   try {
-    await assertManagementOrAdmin();
+    await assertAdmin();
   } catch {
     redirect("/dashboard");
   }

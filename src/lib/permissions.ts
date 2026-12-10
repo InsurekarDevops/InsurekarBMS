@@ -100,7 +100,14 @@ export const PERMISSION_GROUPS: PermGroup[] = [
       { key: "deals.financials", label: "Deal Financial Information", module: "deals" },
       { key: "deals.documents", label: "Deal Documents", module: "deals" },
       { key: "deals.payments", label: "Deal Payments", module: "deals" },
-      { key: "deals.pipeline", label: "Pipeline", module: "deals" },
+      {
+        key: "deals.pipeline",
+        label: "Pipeline",
+        module: "deals",
+        // DOs move deals between stages, so every role keeps pipeline access
+        // until an admin revokes it in the permission matrix.
+        defaultLevel: "full",
+      },
       { key: "deals.tasks", label: "Tasks", module: "deals" },
       { key: "deals.renewals", label: "Renewals", module: "renewals" },
       { key: "leads.unassigned", label: "Unassigned Leads", module: "leads" },
@@ -128,12 +135,32 @@ export const PERMISSION_GROUPS: PermGroup[] = [
     label: "Refunds",
     items: [
       { key: "refunds.view", label: "Refunds — View", module: "operations", defaultLevel: "view" },
-      { key: "refunds.import", label: "Upload/Import Refund Sheet", module: "operations", defaultLevel: "none" },
+      {
+        key: "refunds.import",
+        label: "Upload/Import Refund Sheet",
+        module: "operations",
+        defaultLevel: "none",
+      },
       { key: "refunds.add", label: "Add Refund", module: "operations", defaultLevel: "none" },
       { key: "refunds.edit", label: "Edit Refund", module: "operations", defaultLevel: "none" },
-      { key: "refunds.status", label: "Update Refund Status", module: "operations", defaultLevel: "none" },
-      { key: "refunds.remarks", label: "View Refund Remarks", module: "operations", defaultLevel: "none" },
-      { key: "refunds.export", label: "Export Refund Data", module: "operations", defaultLevel: "none" },
+      {
+        key: "refunds.status",
+        label: "Update Refund Status",
+        module: "operations",
+        defaultLevel: "none",
+      },
+      {
+        key: "refunds.remarks",
+        label: "View Refund Remarks",
+        module: "operations",
+        defaultLevel: "none",
+      },
+      {
+        key: "refunds.export",
+        label: "Export Refund Data",
+        module: "operations",
+        defaultLevel: "none",
+      },
     ],
   },
   {
@@ -144,7 +171,11 @@ export const PERMISSION_GROUPS: PermGroup[] = [
       { key: "admin.review", label: "Review User", module: "admin" },
       { key: "admin.targets", label: "Monthly Targets", module: "admin" },
       { key: "admin.activity", label: "Activity Log", module: "admin" },
-      { key: "admin.master", label: "Master Data (Companies, Commissions, Products)", module: "admin" },
+      {
+        key: "admin.master",
+        label: "Master Data (Companies, Commissions, Products)",
+        module: "admin",
+      },
     ],
   },
 ];

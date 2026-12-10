@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { employeeDependents, employeeDocuments, profiles, teams, userRoles } from "@/db/schema";
-import { requireSession } from "@/lib/rbac";
+import { getServerVisibilityScope, requireSession } from "@/lib/rbac";
 import { EmployeeProfileClient } from "@/components/admin/EmployeeProfileClient";
 
 export const dynamic = "force-dynamic";
@@ -15,18 +15,28 @@ export default async function HrmsEmployeeDetailPage({
   const session = await requireSession();
   const { id } = await params;
 
-  const canAccess =
-    session.role === "admin" || session.role === "management" || session.profileId === id;
-
-  if (!canAccess) {
-    redirect("/hrms/employees");
-  }
-
   // Sequential loads keep this page on one pooled connection (Supavisor
   // times out bursts of new connections).
   const profileRow = await db.query.profiles.findFirst({
     where: eq(profiles.id, id),
   });
+  if (!profileRow) notFound();
+
+  // Admin/Management see everyone, a Team Lead sees the members of teams they
+  // lead, and everyone else sees only their own profile. Viewing is read-only;
+  // edits stay behind canManage below.
+  const scope = await getServerVisibilityScope();
+  const canAccess =
+    scope.all ||
+    scope.profileId === id ||
+    (scope.role === "team_lead" &&
+      profileRow.teamId !== null &&
+      scope.ledTeamIds.includes(profileRow.teamId));
+
+  if (!canAccess) {
+    redirect("/hrms/employees");
+  }
+
   const roleRow = await db.query.userRoles.findFirst({
     where: eq(userRoles.userId, id),
   });
@@ -40,8 +50,6 @@ export default async function HrmsEmployeeDetailPage({
     .from(employeeDependents)
     .where(eq(employeeDependents.profileId, id))
     .orderBy(desc(employeeDependents.createdAt));
-
-  if (!profileRow) notFound();
 
   const teamRow = profileRow.teamId
     ? await db.query.teams.findFirst({

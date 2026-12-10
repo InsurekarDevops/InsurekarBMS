@@ -138,7 +138,7 @@ const groups: NavGroup[] = [
         roles: ["admin"],
       },
       { to: "/assets", label: "Assets", icon: Boxes },
-      { to: "/permissions", label: "Access & Permissions", icon: Shield },
+      { to: "/permissions", label: "Access & Permissions", icon: Shield, roles: ["admin"] },
       { to: "/review", label: "Review User", icon: UserSearch },
       { to: "/targets", label: "Monthly Targets", icon: Target },
       { to: "/activity", label: "Activity Log", icon: History },

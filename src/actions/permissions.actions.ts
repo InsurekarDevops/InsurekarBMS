@@ -5,7 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { permissionAuditLog, userPermissions } from "@/db/schema";
-import { assertManagementOrAdmin } from "@/lib/rbac";
+import { assertAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
 const UpsertPermissionSchema = z.object({
@@ -16,7 +16,7 @@ const UpsertPermissionSchema = z.object({
 
 export async function upsertUserPermissionAction(input: z.infer<typeof UpsertPermissionSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAdmin();
     const parsed = UpsertPermissionSchema.parse(input);
 
     await db.transaction(async (tx) => {

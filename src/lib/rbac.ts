@@ -266,8 +266,9 @@ export async function getServerVisibilityScope(): Promise<ServerVisibilityScope>
 
 /**
  * Resolves a granular permission key server-side. Admin/Management always have
- * full access. When no row exists we keep the legacy default (full) so a user
- * is only restricted after an explicit "No Access" is saved in the matrix.
+ * full access. Everything else is deny-by-default: without an explicit grant in
+ * the permission matrix a Team Lead/DO gets "none", except for keys that declare
+ * a permissive `defaultLevel` (e.g. the deal pipeline, which DOs work in daily).
  */
 export const getPermissionLevel = cache(async (key: string): Promise<AccessLevel> => {
   const session = await requireSession();
@@ -287,7 +288,7 @@ export const getPermissionLevel = cache(async (key: string): Promise<AccessLevel
     return row.level as AccessLevel;
   }
 
-  return PERM_DEFS[key]?.defaultLevel ?? "full";
+  return PERM_DEFS[key]?.defaultLevel ?? "none";
 });
 
 /**
@@ -321,7 +322,7 @@ export const getPermissionLevels = cache(
 
     const stored = new Map(rows.map((row) => [row.permKey, row.level as AccessLevel]));
     for (const key of keys) {
-      levels[key] = stored.get(key) ?? PERM_DEFS[key]?.defaultLevel ?? "full";
+      levels[key] = stored.get(key) ?? PERM_DEFS[key]?.defaultLevel ?? "none";
     }
     return levels;
   },
