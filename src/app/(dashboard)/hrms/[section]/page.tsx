@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import Decimal from "decimal.js";
-import { and, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
 import {
   assetAssignments,
@@ -20,6 +20,7 @@ import {
   payslips,
   performanceReviews,
   profiles,
+  queryLogMessages,
   queryLogs,
   userTargets,
 } from "@/db/schema";
@@ -112,6 +113,30 @@ export default async function HrmsSectionPage({
   const allQueries: (typeof queryLogs.$inferSelect)[] =
     sectionKey === "queries"
       ? await db.select().from(queryLogs).orderBy(desc(queryLogs.createdAt)).limit(200)
+      : [];
+  const allQueryMessages =
+    sectionKey === "queries"
+      ? await db
+          .select()
+          .from(queryLogMessages)
+          .orderBy(asc(queryLogMessages.createdAt))
+          .limit(2000)
+      : [];
+  const allAssets =
+    sectionKey === "asset-requests"
+      ? await db
+          .select({
+            id: assets.id,
+            name: assets.name,
+            category: assets.category,
+            assetCode: assets.assetCode,
+            serialNumber: assets.serialNumber,
+            status: assets.status,
+            assignedTo: assets.assignedTo,
+          })
+          .from(assets)
+          .orderBy(asc(assets.name))
+          .limit(500)
       : [];
 
   const now = new Date();
@@ -453,8 +478,18 @@ export default async function HrmsSectionPage({
             justification: r.justification,
             urgency: r.urgency,
             status: r.status,
+            assetId: r.assetId,
             createdAt: r.createdAt.toISOString(),
           }))}
+        assetRegister={allAssets.map((a) => ({
+          id: a.id,
+          name: a.name,
+          category: a.category,
+          assetCode: a.assetCode,
+          serialNumber: a.serialNumber,
+          status: a.status,
+          assignedTo: a.assignedTo,
+        }))}
         reviews={allReviews
           .filter((r) => allowedIds.has(r.profileId))
           .map((r) => ({
@@ -488,6 +523,13 @@ export default async function HrmsSectionPage({
             resolutionCategory: q.resolutionCategory,
             reopenedCount: q.reopenedCount,
           }))}
+        queryMessages={allQueryMessages.map((m) => ({
+          id: m.id,
+          queryId: m.queryId,
+          authorName: m.authorId ? (nameMap.get(m.authorId) ?? "System") : "System",
+          message: m.message,
+          createdAt: m.createdAt.toISOString(),
+        }))}
       />
     </div>
   );

@@ -183,6 +183,7 @@ export const assetRequests = pgTable("asset_requests", {
   justification: text("justification").notNull(),
   urgency: text("urgency").notNull().default("medium"),
   status: text("status").notNull().default("pending"),
+  assetId: uuid("asset_id").references(() => assets.id, { onDelete: "set null" }),
   approvedBy: uuid("approved_by"),
   adminNotes: text("admin_notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -235,6 +236,17 @@ export const queryLogs = pgTable("query_logs", {
   resolutionNotes: text("resolution_notes"),
   resolutionCategory: text("resolution_category"),
   reopenedCount: integer("reopened_count").notNull().default(0),
+});
+
+/** Threaded responses on an employee query (requester + responding department). */
+export const queryLogMessages = pgTable("query_log_messages", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  queryId: uuid("query_id")
+    .notNull()
+    .references(() => queryLogs.id, { onDelete: "cascade" }),
+  authorId: uuid("author_id").references(() => profiles.id, { onDelete: "set null" }),
+  message: text("message").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 /** Company asset register (relational replacement for the old JSON blob). */

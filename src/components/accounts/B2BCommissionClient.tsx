@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -54,13 +55,13 @@ function fmtPKR(amount: string | number): string {
 
 /**
  * B2BCommissionClient: Interactive table for managing B2B commission tax & transfers.
- * 
+ *
  * UI Principles:
  * - Soft header background (bg-muted/50)
  * - Right-aligned currency columns
  * - Color-coded pill badges (pending=amber, transferred=emerald)
  * - Icon button for actions (Settings2)
- * 
+ *
  * Best Practices:
  * - Real-time net commission calculation
  * - Optimistic UI updates with error rollback
@@ -75,11 +76,9 @@ export function B2BCommissionClient({ deals }: B2BCommissionClientProps) {
         net: acc.net + parseFloat(d.b2bNetAmount || "0"),
         pending:
           acc.pending +
-          (d.b2bTransferStatus === "transferred"
-            ? 0
-            : parseFloat(d.b2bNetAmount || "0")),
+          (d.b2bTransferStatus === "transferred" ? 0 : parseFloat(d.b2bNetAmount || "0")),
       }),
-      { gross: 0, tax: 0, net: 0, pending: 0 }
+      { gross: 0, tax: 0, net: 0, pending: 0 },
     );
   }, [deals]);
 
@@ -89,11 +88,7 @@ export function B2BCommissionClient({ deals }: B2BCommissionClientProps) {
         <KPI label="Gross B2B Commission" value={fmtPKR(totals.gross)} />
         <KPI label="Tax Deducted" value={fmtPKR(totals.tax)} />
         <KPI label="Net Commission" value={fmtPKR(totals.net)} />
-        <KPI
-          label="Pending Transfer"
-          value={fmtPKR(totals.pending)}
-          tone="danger"
-        />
+        <KPI label="Pending Transfer" value={fmtPKR(totals.pending)} tone="danger" />
       </div>
 
       <Card>
@@ -102,45 +97,22 @@ export function B2BCommissionClient({ deals }: B2BCommissionClientProps) {
             <thead className="bg-muted/50 border-b">
               <tr>
                 <th className="px-3 py-3 text-left font-medium text-xs">Deal</th>
-                <th className="px-3 py-3 text-left font-medium text-xs">
-                  Commission Taker
-                </th>
-                <th className="px-3 py-3 text-right font-medium text-xs">
-                  Comm. %
-                </th>
-                <th className="px-3 py-3 text-right font-medium text-xs">
-                  Gross Commission
-                </th>
-                <th className="px-3 py-3 text-left font-medium text-xs">
-                  Tax Deduction
-                </th>
-                <th className="px-3 py-3 text-right font-medium text-xs">
-                  Tax Rate
-                </th>
-                <th className="px-3 py-3 text-right font-medium text-xs">
-                  Tax Amount
-                </th>
-                <th className="px-3 py-3 text-right font-medium text-xs">
-                  Net Commission
-                </th>
-                <th className="px-3 py-3 text-left font-medium text-xs">
-                  Transfer Status
-                </th>
-                <th className="px-3 py-3 text-left font-medium text-xs">
-                  Transfer Date
-                </th>
-                <th className="px-3 py-3 text-right font-medium text-xs">
-                  Actions
-                </th>
+                <th className="px-3 py-3 text-left font-medium text-xs">Commission Taker</th>
+                <th className="px-3 py-3 text-right font-medium text-xs">Comm. %</th>
+                <th className="px-3 py-3 text-right font-medium text-xs">Gross Commission</th>
+                <th className="px-3 py-3 text-left font-medium text-xs">Tax Deduction</th>
+                <th className="px-3 py-3 text-right font-medium text-xs">Tax Rate</th>
+                <th className="px-3 py-3 text-right font-medium text-xs">Tax Amount</th>
+                <th className="px-3 py-3 text-right font-medium text-xs">Net Commission</th>
+                <th className="px-3 py-3 text-left font-medium text-xs">Transfer Status</th>
+                <th className="px-3 py-3 text-left font-medium text-xs">Transfer Date</th>
+                <th className="px-3 py-3 text-right font-medium text-xs">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {deals.length === 0 && (
                 <tr>
-                  <td
-                    colSpan={11}
-                    className="px-3 py-8 text-center text-muted-foreground"
-                  >
+                  <td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">
                     No B2B commissions found
                   </td>
                 </tr>
@@ -148,13 +120,14 @@ export function B2BCommissionClient({ deals }: B2BCommissionClientProps) {
               {deals.map((deal) => (
                 <tr key={deal.id} className="hover:bg-muted/30">
                   <td className="px-3 py-3">
-                    <span className="font-mono text-xs font-medium">
+                    <Link
+                      href={`/deals/${deal.id}`}
+                      className="font-mono text-xs font-medium text-primary hover:underline"
+                    >
                       {deal.dealNumber}
-                    </span>
+                    </Link>
                   </td>
-                  <td className="px-3 py-3">
-                    {deal.takerName || "—"}
-                  </td>
+                  <td className="px-3 py-3">{deal.takerName || "—"}</td>
                   <td className="px-3 py-3 text-right tabular-nums">
                     {deal.b2bCommissionType === "percentage"
                       ? `${parseFloat(deal.b2bCommissionPercentage || "0").toFixed(2)}%`
@@ -178,13 +151,9 @@ export function B2BCommissionClient({ deals }: B2BCommissionClientProps) {
                     )}
                   </td>
                   <td className="px-3 py-3 text-right tabular-nums">
-                    {deal.b2bTaxDeduct
-                      ? `${parseFloat(deal.b2bTaxRate || "0").toFixed(2)}%`
-                      : "—"}
+                    {deal.b2bTaxDeduct ? `${parseFloat(deal.b2bTaxRate || "0").toFixed(2)}%` : "—"}
                   </td>
-                  <td className="px-3 py-3 text-right tabular-nums">
-                    {fmtPKR(deal.b2bTaxAmount)}
-                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums">{fmtPKR(deal.b2bTaxAmount)}</td>
                   <td className="px-3 py-3 text-right tabular-nums font-semibold">
                     {fmtPKR(deal.b2bNetAmount)}
                   </td>
@@ -197,9 +166,7 @@ export function B2BCommissionClient({ deals }: B2BCommissionClientProps) {
                           : "bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950 dark:text-amber-400"
                       }
                     >
-                      {deal.b2bTransferStatus === "transferred"
-                        ? "Transferred"
-                        : "Pending"}
+                      {deal.b2bTransferStatus === "transferred" ? "Transferred" : "Pending"}
                     </Badge>
                   </td>
                   <td className="px-3 py-3">
@@ -222,9 +189,8 @@ export function B2BCommissionClient({ deals }: B2BCommissionClientProps) {
       </Card>
 
       <p className="text-xs text-muted-foreground">
-        Deducted tax automatically creates a linked Tax Payable record against
-        the B2B commission taker, and the net amount becomes a B2B Commission
-        Payable in the Payables ledger.
+        Deducted tax automatically creates a linked Tax Payable record against the B2B commission
+        taker, and the net amount becomes a B2B Commission Payable in the Payables ledger.
       </p>
     </div>
   );
@@ -233,14 +199,10 @@ export function B2BCommissionClient({ deals }: B2BCommissionClientProps) {
 function ProcessDialog({ deal }: { deal: Deal }) {
   const [open, setOpen] = React.useState(false);
   const [deduct, setDeduct] = React.useState(!!deal.b2bTaxDeduct);
-  const [rate, setRate] = React.useState(
-    String(parseFloat(deal.b2bTaxRate || "0"))
-  );
-  const [transferred, setTransferred] = React.useState(
-    deal.b2bTransferStatus === "transferred"
-  );
+  const [rate, setRate] = React.useState(String(parseFloat(deal.b2bTaxRate || "0")));
+  const [transferred, setTransferred] = React.useState(deal.b2bTransferStatus === "transferred");
   const [date, setDate] = React.useState(
-    deal.b2bTransferDate ?? new Date().toISOString().slice(0, 10)
+    deal.b2bTransferDate ?? new Date().toISOString().slice(0, 10),
   );
   const [busy, setBusy] = React.useState(false);
 
@@ -285,17 +247,13 @@ function ProcessDialog({ deal }: { deal: Deal }) {
           <div className="flex items-center justify-between rounded-md border p-3">
             <div>
               <Label className="text-sm">Deduct tax from commission?</Label>
-              <p className="text-xs text-muted-foreground">
-                Accountant controlled
-              </p>
+              <p className="text-xs text-muted-foreground">Accountant controlled</p>
             </div>
             <Switch checked={deduct} onCheckedChange={setDeduct} />
           </div>
           {deduct && (
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Tax rate (%)
-              </Label>
+              <Label className="text-xs text-muted-foreground">Tax rate (%)</Label>
               <Input
                 type="text"
                 inputMode="decimal"
@@ -306,10 +264,7 @@ function ProcessDialog({ deal }: { deal: Deal }) {
           )}
           <div className="rounded-md border p-3 space-y-2 text-sm bg-muted/30">
             <Row k="Gross B2B Commission" v={fmtPKR(gross)} />
-            <Row
-              k={`Tax${deduct ? ` (${taxRate.toFixed(2)}%)` : ""}`}
-              v={fmtPKR(tax)}
-            />
+            <Row k={`Tax${deduct ? ` (${taxRate.toFixed(2)}%)` : ""}`} v={fmtPKR(tax)} />
             <div className="border-t pt-2">
               <Row k="Net Commission" v={fmtPKR(net)} bold />
             </div>
@@ -320,9 +275,7 @@ function ProcessDialog({ deal }: { deal: Deal }) {
           </div>
           {transferred && (
             <div className="space-y-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Transfer date
-              </Label>
+              <Label className="text-xs text-muted-foreground">Transfer date</Label>
               <DateField value={date} onChange={(v) => setDate(v)} />
             </div>
           )}
@@ -349,21 +302,11 @@ function Row({ k, v, bold }: { k: string; v: string; bold?: boolean }) {
   );
 }
 
-function KPI({
-  label,
-  value,
-  tone,
-}: {
-  label: string;
-  value: string;
-  tone?: "danger";
-}) {
+function KPI({ label, value, tone }: { label: string; value: string; tone?: "danger" }) {
   return (
     <Card>
       <CardContent className="p-4">
-        <div className="text-[11px] uppercase text-muted-foreground tracking-wide">
-          {label}
-        </div>
+        <div className="text-[11px] uppercase text-muted-foreground tracking-wide">{label}</div>
         <div
           className={`text-lg font-semibold mt-1 tabular-nums ${tone === "danger" ? "text-destructive" : ""}`}
         >

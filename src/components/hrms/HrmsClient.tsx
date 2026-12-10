@@ -21,6 +21,7 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import {
   addLoanOrPerkAction,
   advanceExpenseStatusAction,
+  allotAssetRequestAction,
   approvePayrollRunAction,
   attachExpenseReceiptAction,
   createQueryLogAction,
@@ -31,6 +32,7 @@ import {
   markAttendanceAction,
   reopenQueryLogAction,
   resolveQueryLogAction,
+  respondToQueryAction,
   savePerformanceReviewAction,
   submitAssetRequestAction,
   submitExpenseAction,
@@ -208,6 +210,23 @@ export interface HrmsClientProps {
     justification: string;
     urgency: string;
     status: string;
+    assetId: string | null;
+    createdAt: string;
+  }[];
+  assetRegister: {
+    id: string;
+    name: string;
+    category: string | null;
+    assetCode: string | null;
+    serialNumber: string | null;
+    status: string;
+    assignedTo: string | null;
+  }[];
+  queryMessages: {
+    id: string;
+    queryId: string;
+    authorName: string;
+    message: string;
     createdAt: string;
   }[];
   reviews: {
@@ -377,6 +396,8 @@ export function HrmsClient({
   payrollRuns,
   payslips,
   assetRequests,
+  assetRegister,
+  queryMessages,
   reviews,
   queries,
 }: HrmsClientProps) {
@@ -458,6 +479,18 @@ export function HrmsClient({
   const [arChassis, setArChassis] = React.useState("");
   const [arReg, setArReg] = React.useState("");
 
+  const [allotTarget, setAllotTarget] = React.useState<
+    HrmsClientProps["assetRequests"][number] | null
+  >(null);
+  const [allotMode, setAllotMode] = React.useState<"existing" | "new">("new");
+  const [allotAssetId, setAllotAssetId] = React.useState("");
+  const [allotName, setAllotName] = React.useState("");
+  const [allotNotes, setAllotNotes] = React.useState("");
+
+  const [replyQueryId, setReplyQueryId] = React.useState<string | null>(null);
+  const [replyText, setReplyText] = React.useState("");
+  const [threadTarget, setThreadTarget] = React.useState<string | null>(null);
+
   const [prEmpId, setPrEmpId] = React.useState(employees[0]?.id ?? "");
   const [prQuarter, setPrQuarter] = React.useState<"Q1" | "Q2" | "Q3" | "Q4">("Q1");
   const [prKpiRows, setPrKpiRows] = React.useState<
@@ -528,6 +561,60 @@ export function HrmsClient({
     }
     router.refresh();
     return true;
+  };
+
+  const applyAutoKpis = (profileId: string) => {
+    const att = performanceAttainment.find((a) => a.profileId === profileId);
+    if (!att) return;
+    const achievement = Math.min(100, Math.max(0, Number(att.achievementPct) || 0));
+    const revenue = Number(att.revenue ?? 0);
+    const expenses = Number(att.expenses ?? 0);
+    const salary = Number(att.quarterSalary ?? 0);
+    const expenseRatio = revenue > 0 ? (expenses / revenue) * 100 : 0;
+    const contribution = revenue - salary - expenses;
+    const netMargin = revenue > 0 ? (contribution / revenue) * 100 : 0;
+
+    setPrKpiRows([
+      {
+        name: "Tagged premium vs target",
+        weight: "40",
+        managerScore: String(Math.round(achievement)),
+        selfScore: String(Math.round(achievement)),
+      },
+      {
+        name: "Expense ratio to revenue",
+        weight: "30",
+        managerScore: String(Math.round(Math.max(0, 100 - expenseRatio))),
+        selfScore: String(Math.round(Math.max(0, 100 - expenseRatio))),
+      },
+      {
+        name: "Net contribution margin",
+        weight: "30",
+        managerScore: String(Math.round(Math.max(0, Math.min(100, netMargin)))),
+        selfScore: String(Math.round(Math.max(0, Math.min(100, netMargin)))),
+      },
+    ]);
+
+    setPrOkrRows([
+      {
+        objective: "Achieve tagged premium target",
+        keyResult: "Tagged premium vs assigned quarterly target",
+        target: att.target !== "0.00" ? att.target : att.wonTagged,
+        actual: att.wonTagged,
+      },
+      {
+        objective: "Grow revenue against compensation",
+        keyResult: "Won revenue compared with salary + commission",
+        target: att.compensation ?? "0",
+        actual: att.revenue ?? "0",
+      },
+      {
+        objective: "Keep expenses within 10% of revenue",
+        keyResult: "Employee expenses as a share of won revenue",
+        target: "10",
+        actual: expenseRatio.toFixed(2),
+      },
+    ]);
   };
 
   const handleReceiptUpload = async (
@@ -2100,6 +2187,7 @@ export function HrmsClient({
                         <th className="text-left py-3 px-4 font-medium">Justification</th>
                         <th className="text-left py-3 px-4 font-medium">Date</th>
                         <th className="text-left py-3 px-4 font-medium">Status</th>
+                        <th className="text-left py-3 px-4 font-medium">Allotted Asset</th>
                         {isTlOrAbove && (
                           <th className="text-right py-3 px-4 font-medium">Action</th>
                         )}
@@ -2108,7 +2196,7 @@ export function HrmsClient({
                     <tbody className="divide-y divide-border/70">
                       {rows.length === 0 ? (
                         <tr>
-                          <td colSpan={isTlOrAbove ? 7 : 6} className="p-4">
+                          <td colSpan={isTlOrAbove ? 8 : 7} className="p-4">
                             <EmptyState
                               icon={Boxes}
                               title="No asset requests found"
@@ -2134,6 +2222,12 @@ export function HrmsClient({
                             </td>
                             <td className="py-3.5 px-4">
                               <StatusChip value={r.status} />
+                            </td>
+                            <td className="py-3.5 px-4 text-muted-foreground">
+                              {r.assetId
+                                ? (assetRegister.find((a) => a.id === r.assetId)?.name ??
+                                  "Allotted")
+                                : "—"}
                             </td>
                             {isTlOrAbove && (
                               <td className="py-3.5 px-4 text-right space-x-1.5">
@@ -2177,24 +2271,20 @@ export function HrmsClient({
                                     </Button>
                                   </>
                                 )}
-                                {r.status === "approved" && (
+                                {r.status === "approved" && !r.assetId && (
                                   <Button
                                     size="sm"
                                     variant="outline"
                                     className="h-7 text-xs"
-                                    onClick={() =>
-                                      runAction(
-                                        () =>
-                                          updateAssetRequestStatusAction({
-                                            requestId: r.id,
-                                            status: "fulfilled",
-                                          }),
-                                        "Asset allotted and added to register.",
-                                        false,
-                                      )
-                                    }
+                                    onClick={() => {
+                                      setAllotTarget(r);
+                                      setAllotMode("new");
+                                      setAllotAssetId("");
+                                      setAllotName("");
+                                      setAllotNotes("");
+                                    }}
                                   >
-                                    Fulfill
+                                    Allot Asset
                                   </Button>
                                 )}
                               </td>
@@ -2542,16 +2632,15 @@ export function HrmsClient({
                         <th className="text-left py-3 px-4 font-medium">SLA</th>
                         <th className="text-left py-3 px-4 font-medium">Assigned To</th>
                         <th className="text-left py-3 px-4 font-medium">Status</th>
+                        <th className="text-left py-3 px-4 font-medium">1st Response</th>
                         <th className="text-right py-3 px-4 font-medium">Resolution Time</th>
-                        {isTlOrAbove && (
-                          <th className="text-right py-3 px-4 font-medium">Action</th>
-                        )}
+                        <th className="text-right py-3 px-4 font-medium">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/70">
                       {rows.length === 0 ? (
                         <tr>
-                          <td colSpan={isTlOrAbove ? 9 : 8} className="p-4">
+                          <td colSpan={10} className="p-4">
                             <EmptyState
                               icon={LifeBuoy}
                               title="No queries logged"
@@ -2599,12 +2688,38 @@ export function HrmsClient({
                               <td className="py-3.5 px-4">
                                 <StatusChip value={qr.status} />
                               </td>
+                              <td className="py-3.5 px-4 text-muted-foreground tabular-nums">
+                                {qr.firstResponseAt
+                                  ? formatResolutionTime(qr.createdAt, qr.firstResponseAt)
+                                  : "—"}
+                              </td>
                               <td className="py-3.5 px-4 text-right font-medium tabular-nums">
                                 {formatResolutionTime(qr.createdAt, qr.resolvedAt)}
                               </td>
-                              {isTlOrAbove && (
-                                <td className="py-3.5 px-4 text-right space-x-1.5">
-                                  {qr.status !== "resolved" ? (
+                              <td className="py-3.5 px-4 text-right space-x-1.5">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs"
+                                  onClick={() => {
+                                    setReplyQueryId(qr.id);
+                                    setReplyText("");
+                                  }}
+                                >
+                                  Respond
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 text-xs"
+                                  onClick={() => setThreadTarget(qr.id)}
+                                >
+                                  Thread
+                                  {queryMessages.filter((m) => m.queryId === qr.id).length > 0 &&
+                                    ` (${queryMessages.filter((m) => m.queryId === qr.id).length})`}
+                                </Button>
+                                {isTlOrAbove &&
+                                  (qr.status !== "resolved" ? (
                                     <Button
                                       size="sm"
                                       variant="outline"
@@ -2634,9 +2749,8 @@ export function HrmsClient({
                                     >
                                       Reopen
                                     </Button>
-                                  )}
-                                </td>
-                              )}
+                                  ))}
+                              </td>
                             </tr>
                           );
                         })
@@ -3292,6 +3406,20 @@ export function HrmsClient({
                 <Label>Employee</Label>
                 <SearchableSelect options={empOptions} value={prEmpId} onValueChange={setPrEmpId} />
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-muted/30 px-3 py-2">
+                <p className="text-xs text-muted-foreground">
+                  Auto-derive KPIs/OKRs from tagged premium, salary and expenses.
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 text-xs"
+                  onClick={() => applyAutoKpis(prEmpId)}
+                >
+                  Use Auto KPIs
+                </Button>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <Label>Quarter</Label>
@@ -3799,6 +3927,226 @@ export function HrmsClient({
                 {busy ? "Rejecting..." : "Confirm Rejection"}
               </Button>
             </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(allotTarget)} onOpenChange={(o) => !o && setAllotTarget(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Allot Asset</DialogTitle>
+            <DialogDescription>
+              {allotTarget
+                ? `Allot a company asset to ${allotTarget.employeeName} for the approved ${allotTarget.assetCategory} request.`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Source</Label>
+              <SearchableSelect
+                options={[
+                  { value: "new", label: "Create new asset from request" },
+                  { value: "existing", label: "Use an existing register asset" },
+                ]}
+                value={allotMode}
+                onValueChange={(v) => setAllotMode(v as "existing" | "new")}
+              />
+            </div>
+            {allotMode === "existing" ? (
+              <div className="space-y-1.5">
+                <Label>Asset</Label>
+                <SearchableSelect
+                  options={assetRegister
+                    .filter(
+                      (a) =>
+                        !a.assignedTo &&
+                        (a.category ?? "").toLowerCase() ===
+                          (allotTarget?.assetCategory ?? "").toLowerCase(),
+                    )
+                    .map((a) => ({
+                      value: a.id,
+                      label: a.name,
+                      sublabel:
+                        [a.assetCode, a.serialNumber].filter(Boolean).join(" · ") || undefined,
+                    }))}
+                  value={allotAssetId}
+                  onValueChange={setAllotAssetId}
+                  placeholder="Select an available asset"
+                />
+                {assetRegister.filter(
+                  (a) =>
+                    !a.assignedTo &&
+                    (a.category ?? "").toLowerCase() ===
+                      (allotTarget?.assetCategory ?? "").toLowerCase(),
+                ).length === 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    No available {allotTarget?.assetCategory} in the register. Create a new one
+                    instead.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-1.5">
+                <Label>Asset Name</Label>
+                <Input
+                  value={allotName}
+                  onChange={(e) => setAllotName(e.target.value)}
+                  placeholder={`${allotTarget?.assetCategory ?? "Asset"} — ${allotTarget?.justification.slice(0, 40) ?? ""}`}
+                  className="h-10"
+                />
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label>Notes</Label>
+              <Input
+                value={allotNotes}
+                onChange={(e) => setAllotNotes(e.target.value)}
+                placeholder="Optional handover notes"
+                className="h-10"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setAllotTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={busy || (allotMode === "existing" && !allotAssetId)}
+                onClick={() => {
+                  if (!allotTarget) return;
+                  runAction(
+                    async () => {
+                      const res = await allotAssetRequestAction({
+                        requestId: allotTarget.id,
+                        createAsset: allotMode === "new",
+                        assetId: allotMode === "existing" ? allotAssetId : undefined,
+                        assetName: allotMode === "new" ? allotName || undefined : undefined,
+                        notes: allotNotes || undefined,
+                      });
+                      if (!res.error) setAllotTarget(null);
+                      return res;
+                    },
+                    "Asset allotted and added to the register.",
+                    false,
+                  );
+                }}
+              >
+                {busy ? "Allotting..." : "Allot Asset"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(replyQueryId)}
+        onOpenChange={(o) => {
+          if (!o) {
+            setReplyQueryId(null);
+            setReplyText("");
+          }
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Respond to Query</DialogTitle>
+            <DialogDescription>
+              Replies from the assigned department stamp the first-response SLA. The requester can
+              also post follow-up messages here.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Message</Label>
+              <Input
+                value={replyText}
+                onChange={(e) => setReplyText(e.target.value)}
+                placeholder="Type your response..."
+                className="h-10"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setReplyQueryId(null);
+                  setReplyText("");
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                disabled={busy || !replyText.trim()}
+                onClick={() => {
+                  if (!replyQueryId) return;
+                  runAction(
+                    async () => {
+                      const res = await respondToQueryAction({
+                        queryId: replyQueryId,
+                        message: replyText,
+                      });
+                      if (!res.error) {
+                        setReplyQueryId(null);
+                        setReplyText("");
+                      }
+                      return res;
+                    },
+                    "Response posted.",
+                    false,
+                  );
+                }}
+              >
+                {busy ? "Posting..." : "Post Response"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(threadTarget)} onOpenChange={(o) => !o && setThreadTarget(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Query Thread</DialogTitle>
+            <DialogDescription>
+              Conversation between the requester and the responding department.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-2 max-h-80 overflow-y-auto">
+            {queryMessages.filter((m) => m.queryId === threadTarget).length === 0 ? (
+              <p className="text-sm text-muted-foreground">No messages yet.</p>
+            ) : (
+              queryMessages
+                .filter((m) => m.queryId === threadTarget)
+                .map((m) => (
+                  <div key={m.id} className="rounded-md border bg-muted/30 p-3">
+                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span className="font-medium">{m.authorName}</span>
+                      <span>{fmtDateTime(m.createdAt)}</span>
+                    </div>
+                    <p className="text-sm mt-1 whitespace-pre-wrap">{m.message}</p>
+                  </div>
+                ))
+            )}
+          </div>
+          <div className="flex justify-end gap-2 pt-2 border-t">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setThreadTarget(null);
+              }}
+            >
+              Close
+            </Button>
+            <Button
+              onClick={() => {
+                if (!threadTarget) return;
+                setReplyQueryId(threadTarget);
+                setThreadTarget(null);
+                setReplyText("");
+              }}
+            >
+              Respond
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

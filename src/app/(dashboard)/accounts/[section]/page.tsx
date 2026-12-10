@@ -248,6 +248,7 @@ export default async function AccountsSectionPage({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead>Payee</TableHead>
+              <TableHead>Deal #</TableHead>
               <TableHead>Category</TableHead>
               <TableHead>Due Date</TableHead>
               <TableHead className="text-right">Original</TableHead>
@@ -260,6 +261,9 @@ export default async function AccountsSectionPage({
               <TableRow key={r.id}>
                 <TableCell className="font-semibold">
                   {r.payeeName ?? r.description ?? "—"}
+                </TableCell>
+                <TableCell>
+                  <DealLink dealId={r.dealId} dealNumber={r.dealNumber} />
                 </TableCell>
                 <TableCell className="capitalize text-muted-foreground">
                   {r.category.replace(/_/g, " ")}
@@ -276,7 +280,7 @@ export default async function AccountsSectionPage({
                 </TableCell>
               </TableRow>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={6} />}
+            {rows.length === 0 && <EmptyRow colSpan={7} />}
           </TableBody>
         </Table>
       </AccountsShell>

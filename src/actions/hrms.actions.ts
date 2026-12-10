@@ -20,6 +20,7 @@ import {
   payslips,
   performanceReviews,
   profiles,
+  queryLogMessages,
   queryLogs,
   referralLeads,
   referralPartners,
@@ -1147,6 +1148,137 @@ export async function updateAssetRequestStatusAction(input: {
   });
 }
 
+/**
+ * Allots an asset to the employee behind an approved request. Supports either
+ * assigning an existing register entry or creating a new asset from the
+ * request details, and always writes the assignment trail.
+ */
+export async function allotAssetRequestAction(input: {
+  requestId: string;
+  assetId?: string;
+  createAsset?: boolean;
+  assetName?: string;
+  notes?: string;
+}) {
+  return safeActionHandler(async () => {
+    const session = await assertTeamLeadOrAbove();
+    const parsed = z
+      .object({
+        requestId: z.string().uuid(),
+        assetId: z.string().uuid().optional(),
+        createAsset: z.boolean().default(false),
+        assetName: z.string().trim().max(160).optional(),
+        notes: z.string().trim().max(500).optional(),
+      })
+      .parse(input);
+
+    const request = await db.query.assetRequests.findFirst({
+      where: eq(assetRequests.id, parsed.requestId),
+      columns: {
+        id: true,
+        profileId: true,
+        status: true,
+        assetCategory: true,
+        assetCode: true,
+        serialNumber: true,
+        imeiNumber: true,
+        chassisNumber: true,
+        registrationNumber: true,
+        justification: true,
+        assetId: true,
+      },
+    });
+    if (!request) {
+      throw new Error("Not Found: Asset request does not exist.");
+    }
+    await assertCanManageEmployee(request.profileId);
+
+    if (request.assetId) {
+      throw new Error("Validation: An asset is already allotted for this request.");
+    }
+    if (!["pending", "approved"].includes(request.status)) {
+      throw new Error("Validation: Only pending or approved requests can be allotted.");
+    }
+
+    const today = new Date().toISOString().slice(0, 10);
+
+    const assetId = await db.transaction(async (tx) => {
+      let resolvedAssetId = parsed.assetId ?? null;
+
+      if (resolvedAssetId) {
+        const asset = await tx.query.assets.findFirst({
+          where: eq(assets.id, resolvedAssetId),
+          columns: { id: true, assignedTo: true, name: true },
+        });
+        if (!asset) {
+          throw new Error("Not Found: Selected asset does not exist.");
+        }
+        if (asset.assignedTo && asset.assignedTo !== request.profileId) {
+          throw new Error("Validation: That asset is already allotted to another employee.");
+        }
+
+        await tx
+          .update(assets)
+          .set({
+            assignedTo: request.profileId,
+            status: "assigned",
+            updatedAt: new Date(),
+          })
+          .where(eq(assets.id, resolvedAssetId));
+      } else {
+        if (!parsed.createAsset) {
+          throw new Error("Validation: Choose an existing asset or create a new one.");
+        }
+        const [created] = await tx
+          .insert(assets)
+          .values({
+            name:
+              parsed.assetName?.trim() ||
+              `${request.assetCategory} — ${request.justification.slice(0, 60)}`,
+            category: request.assetCategory,
+            assetCode: request.assetCode,
+            serialNumber: request.serialNumber,
+            imeiNumber: request.imeiNumber,
+            chassisNumber: request.chassisNumber,
+            registrationNumber: request.registrationNumber,
+            assignedTo: request.profileId,
+            purchaseDate: today,
+            status: "assigned",
+            notes: parsed.notes || `Allotted from asset request ${parsed.requestId.slice(0, 8)}`,
+            createdBy: session.profileId,
+          })
+          .returning({ id: assets.id });
+        resolvedAssetId = created.id;
+      }
+
+      await tx.insert(assetAssignments).values({
+        assetId: resolvedAssetId,
+        profileId: request.profileId,
+        assignedBy: session.profileId,
+        notes: parsed.notes || "Allotted from HRMS asset request",
+      });
+
+      await tx
+        .update(assetRequests)
+        .set({
+          status: "fulfilled",
+          assetId: resolvedAssetId,
+          approvedBy: session.profileId,
+          adminNotes: parsed.notes || null,
+          updatedAt: new Date(),
+        })
+        .where(eq(assetRequests.id, parsed.requestId));
+
+      return resolvedAssetId;
+    });
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/asset-requests");
+    revalidatePath("/assets");
+    return { allocated: true, assetId };
+  });
+}
+
 export async function savePerformanceReviewAction(input: {
   profileId: string;
   quarter: "Q1" | "Q2" | "Q3" | "Q4";
@@ -1401,6 +1533,74 @@ export async function resolveQueryLogAction(input: {
     revalidatePath("/hrms");
     revalidatePath("/hrms/queries");
     return { resolved: true };
+  });
+}
+
+/**
+ * Adds a message to a query thread. The responding department (assignee,
+ * team lead, admin/management) stamps the first response timestamp so the SLA
+ * "time to respond" is measured separately from total resolution time.
+ */
+export async function respondToQueryAction(input: { queryId: string; message: string }) {
+  return safeActionHandler(async () => {
+    const session = await requireSession();
+    const parsed = z
+      .object({
+        queryId: z.string().uuid(),
+        message: z.string().trim().min(1, "Validation: Message is required").max(1000),
+      })
+      .parse(input);
+
+    const log = await db.query.queryLogs.findFirst({
+      where: eq(queryLogs.id, parsed.queryId),
+      columns: {
+        profileId: true,
+        assignedTo: true,
+        firstResponseAt: true,
+        status: true,
+      },
+    });
+    if (!log) {
+      throw new Error("Not Found: Query does not exist.");
+    }
+
+    const privileged = session.role === "admin" || session.role === "management";
+    const isRequester = log.profileId === session.profileId;
+    const isAssignee = log.assignedTo === session.profileId;
+    if (!privileged && !isRequester && !isAssignee) {
+      if (session.role === "team_lead" && log.profileId) {
+        await assertCanManageEmployee(log.profileId);
+      } else {
+        throw new Error("Forbidden: You cannot respond to this query.");
+      }
+    }
+
+    const now = new Date();
+    const isResponder = !isRequester;
+    const nextStatus =
+      isResponder && ["open", "assigned"].includes(log.status) ? "in_progress" : log.status;
+
+    await db.transaction(async (tx) => {
+      await tx.insert(queryLogMessages).values({
+        queryId: parsed.queryId,
+        authorId: session.profileId,
+        message: parsed.message,
+      });
+
+      await tx
+        .update(queryLogs)
+        .set({
+          firstResponseAt:
+            isResponder && !log.firstResponseAt ? now : (log.firstResponseAt ?? null),
+          status: nextStatus,
+        })
+        .where(eq(queryLogs.id, parsed.queryId));
+    });
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/queries");
+    revalidatePath("/tickets/queries");
+    return { added: true };
   });
 }
 

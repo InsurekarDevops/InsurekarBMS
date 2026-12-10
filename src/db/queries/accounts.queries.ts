@@ -148,6 +148,8 @@ export async function getPayablesList(categoryFilter?: "b2b_commission") {
       id: payables.id,
       category: payables.category,
       payeeName: payables.payeeName,
+      dealId: payables.dealId,
+      dealNumber: deals.dealNumber,
       expenseId: payables.expenseId,
       description: payables.description,
       originalAmount: payables.originalAmount,
@@ -157,6 +159,7 @@ export async function getPayablesList(categoryFilter?: "b2b_commission") {
       status: payables.status,
     })
     .from(payables)
+    .leftJoin(deals, eq(payables.dealId, deals.id))
     .where(categoryFilter ? eq(payables.category, categoryFilter) : undefined)
     .orderBy(desc(payables.createdAt))
     .limit(100);
