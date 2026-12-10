@@ -26,6 +26,7 @@ import {
   referralPartners,
 } from "@/db/schema";
 import {
+  assertAdmin,
   assertCanManageEmployee,
   assertManagementOrAdmin,
   assertTeamLeadOrAbove,
@@ -893,6 +894,38 @@ export async function deletePayrollRunAction(input: { runId: string }) {
   });
 }
 
+/**
+ * Removes an asset request. Admin-only: it is the only destructive action on
+ * the request queue, and a request that already produced an allotment must be
+ * released in the Assets register first so the employee is not silently left
+ * holding (or missing) an asset.
+ */
+export async function deleteAssetRequestAction(input: { requestId: string }) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = z.object({ requestId: z.string().uuid() }).parse(input);
+
+    const request = await db.query.assetRequests.findFirst({
+      where: eq(assetRequests.id, parsed.requestId),
+      columns: { id: true, assetId: true, status: true },
+    });
+    if (!request) {
+      throw new Error("Not Found: Asset request does not exist.");
+    }
+    if (request.assetId) {
+      throw new Error(
+        "Validation: This request already has an allotted asset. Release it in the Assets register before deleting the request.",
+      );
+    }
+
+    await db.delete(assetRequests).where(eq(assetRequests.id, parsed.requestId));
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/asset-requests");
+    return { deleted: true };
+  });
+}
+
 export async function markAttendanceAction(input: {
   profileId?: string;
   attendanceDate: string;
@@ -1492,13 +1525,28 @@ export async function createQueryLogAction(input: {
   });
 }
 
+/**
+ * True when the employee's HRMS department matches the department a query was
+ * routed to. Queries are addressed to a department ("Accounts", "Operations"),
+ * so any member of that department — not just the optional assignee — is the
+ * party responsible for answering and resolving it.
+ */
+async function isEmployeeInDepartment(profileId: string, department: string | null) {
+  if (!department) return false;
+  const record = await db.query.employeeProfiles.findFirst({
+    where: eq(employeeProfiles.profileId, profileId),
+    columns: { department: true },
+  });
+  return (record?.department ?? "").trim().toLowerCase() === department.trim().toLowerCase();
+}
+
 export async function resolveQueryLogAction(input: {
   queryId: string;
   resolutionNotes?: string;
   resolutionCategory?: string;
 }) {
   return safeActionHandler(async () => {
-    await assertTeamLeadOrAbove();
+    const session = await requireSession();
     const parsed = z
       .object({
         queryId: z.string().uuid(),
@@ -1509,13 +1557,27 @@ export async function resolveQueryLogAction(input: {
 
     const log = await db.query.queryLogs.findFirst({
       where: eq(queryLogs.id, parsed.queryId),
-      columns: { profileId: true, firstResponseAt: true },
+      columns: { profileId: true, firstResponseAt: true, department: true },
     });
     if (!log) {
       throw new Error("Not Found: Query does not exist.");
     }
-    if (log.profileId) {
-      await assertCanManageEmployee(log.profileId);
+
+    if (session.role !== "admin" && session.role !== "management") {
+      // A requester can never resolve their own query, even when they belong to
+      // the department it was routed to.
+      let allowed =
+        log.profileId !== session.profileId &&
+        (await isEmployeeInDepartment(session.profileId, log.department));
+      if (!allowed && session.role === "team_lead" && log.profileId) {
+        await assertCanManageEmployee(log.profileId);
+        allowed = true;
+      }
+      if (!allowed) {
+        throw new Error(
+          "Forbidden: Only Admin, Management, the responsible department, or the requester's Team Lead can resolve this query.",
+        );
+      }
     }
 
     const respondedAt = new Date();
@@ -1558,6 +1620,7 @@ export async function respondToQueryAction(input: { queryId: string; message: st
         assignedTo: true,
         firstResponseAt: true,
         status: true,
+        department: true,
       },
     });
     if (!log) {
@@ -1567,7 +1630,14 @@ export async function respondToQueryAction(input: { queryId: string; message: st
     const privileged = session.role === "admin" || session.role === "management";
     const isRequester = log.profileId === session.profileId;
     const isAssignee = log.assignedTo === session.profileId;
-    if (!privileged && !isRequester && !isAssignee) {
+    // The routed department answers the query. Without this an unassigned query
+    // routed to "accounts" could only be answered by Admin/Management.
+    const isTargetDepartment =
+      !privileged && !isRequester && !isAssignee
+        ? await isEmployeeInDepartment(session.profileId, log.department)
+        : false;
+
+    if (!privileged && !isRequester && !isAssignee && !isTargetDepartment) {
       if (session.role === "team_lead" && log.profileId) {
         await assertCanManageEmployee(log.profileId);
       } else {

@@ -25,6 +25,7 @@ import {
   approvePayrollRunAction,
   attachExpenseReceiptAction,
   createQueryLogAction,
+  deleteAssetRequestAction,
   deletePayrollRunAction,
   finalizePerformanceReviewAction,
   generatePayrollRunAction,
@@ -486,6 +487,9 @@ export function HrmsClient({
   const [allotAssetId, setAllotAssetId] = React.useState("");
   const [allotName, setAllotName] = React.useState("");
   const [allotNotes, setAllotNotes] = React.useState("");
+  const [deleteRequestTarget, setDeleteRequestTarget] = React.useState<
+    HrmsClientProps["assetRequests"][number] | null
+  >(null);
 
   const [replyQueryId, setReplyQueryId] = React.useState<string | null>(null);
   const [replyText, setReplyText] = React.useState("");
@@ -566,6 +570,12 @@ export function HrmsClient({
   const applyAutoKpis = (profileId: string) => {
     const att = performanceAttainment.find((a) => a.profileId === profileId);
     if (!att) return;
+    // Salary and compensation are withheld from non-admins, so deriving KPIs
+    // would treat the salary as zero and overstate the contribution margin.
+    if (att.quarterSalary === null) {
+      toast.error("Salary figures are restricted; auto KPIs need salary and expense data.");
+      return;
+    }
     const achievement = Math.min(100, Math.max(0, Number(att.achievementPct) || 0));
     const revenue = Number(att.revenue ?? 0);
     const expenses = Number(att.expenses ?? 0);
@@ -2287,6 +2297,16 @@ export function HrmsClient({
                                     Allot Asset
                                   </Button>
                                 )}
+                                {role === "admin" && (
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 text-xs text-rose-600"
+                                    onClick={() => setDeleteRequestTarget(r)}
+                                  >
+                                    Delete
+                                  </Button>
+                                )}
                               </td>
                             )}
                           </tr>
@@ -3416,6 +3436,12 @@ export function HrmsClient({
                   size="sm"
                   className="h-7 text-xs"
                   onClick={() => applyAutoKpis(prEmpId)}
+                  disabled={!isManagerOrAdmin}
+                  title={
+                    isManagerOrAdmin
+                      ? undefined
+                      : "Salary data is restricted to Admin and Management."
+                  }
                 >
                   Use Auto KPIs
                 </Button>
@@ -3875,6 +3901,44 @@ export function HrmsClient({
                 }}
               >
                 {busy ? "Settling..." : "Confirm & Settle"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ASSET REQUEST DELETE CONFIRMATION (ADMIN ONLY) */}
+      <Dialog
+        open={Boolean(deleteRequestTarget)}
+        onOpenChange={(o) => !o && setDeleteRequestTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete Asset Request</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 text-sm">
+            <p className="text-muted-foreground">
+              {deleteRequestTarget?.employeeName}&apos;s {deleteRequestTarget?.assetCategory}{" "}
+              request will be permanently removed. This cannot be undone.
+            </p>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setDeleteRequestTarget(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={busy}
+                onClick={async () => {
+                  if (!deleteRequestTarget) return;
+                  const deleted = await runAction(
+                    () => deleteAssetRequestAction({ requestId: deleteRequestTarget.id }),
+                    "Asset request deleted.",
+                    false,
+                  );
+                  if (deleted) setDeleteRequestTarget(null);
+                }}
+              >
+                {busy ? "Deleting..." : "Delete Request"}
               </Button>
             </div>
           </div>
