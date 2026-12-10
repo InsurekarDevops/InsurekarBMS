@@ -1,7 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { auth, currentUser } from "@clerk/nextjs/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, withDbRetry } from "@/db";
 import { profiles, teams, userPermissions, userRoles } from "@/db/schema";
 import { levelAllows, PERM_DEFS, type AccessLevel, type PermAction } from "@/lib/permissions";
@@ -57,11 +57,13 @@ export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
   // Supavisor occasionally drops a fresh connection; retry instead of letting
   // a transient pooler hiccup bubble up as an authentication failure (which
   // redirected users back to /sign-in).
-  let profile = await withDbRetry(() =>
-    db.query.profiles.findFirst({
-      where: eq(profiles.clerkUserId, userId),
-      ...SESSION_PROFILE_QUERY,
-    }),
+  let profile = await withDbRetry(
+    () =>
+      db.query.profiles.findFirst({
+        where: eq(profiles.clerkUserId, userId),
+        ...SESSION_PROFILE_QUERY,
+      }),
+    { label: "session.profile" },
   );
 
   // JIT fallback if Svix webhook hasn't created/linked the profile yet
@@ -287,6 +289,43 @@ export const getPermissionLevel = cache(async (key: string): Promise<AccessLevel
 
   return PERM_DEFS[key]?.defaultLevel ?? "full";
 });
+
+/**
+ * Resolves many granular permission keys in a single round-trip. The dashboard
+ * shell needs ~10 keys on every navigation; issuing one query per key meant ten
+ * extra trips to the pooler before the page could render.
+ */
+export const getPermissionLevels = cache(
+  async (keys: readonly string[]): Promise<Record<string, AccessLevel>> => {
+    const session = await requireSession();
+    const levels: Record<string, AccessLevel> = {};
+
+    if (session.role === "admin" || session.role === "management") {
+      for (const key of keys) levels[key] = "full";
+      return levels;
+    }
+
+    const rows = await withDbRetry(
+      () =>
+        db
+          .select({ permKey: userPermissions.permKey, level: userPermissions.level })
+          .from(userPermissions)
+          .where(
+            and(
+              eq(userPermissions.userId, session.profileId),
+              inArray(userPermissions.permKey, [...keys]),
+            ),
+          ),
+      { label: "permission-levels" },
+    );
+
+    const stored = new Map(rows.map((row) => [row.permKey, row.level as AccessLevel]));
+    for (const key of keys) {
+      levels[key] = stored.get(key) ?? PERM_DEFS[key]?.defaultLevel ?? "full";
+    }
+    return levels;
+  },
+);
 
 /**
  * Throws unless the signed-in user may perform `action` on the given

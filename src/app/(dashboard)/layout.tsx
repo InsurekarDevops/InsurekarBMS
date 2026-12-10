@@ -1,9 +1,22 @@
 import { redirect } from "next/navigation";
-import { getPermissionLevel, requireSession } from "@/lib/rbac";
+import { getPermissionLevels, requireSession } from "@/lib/rbac";
 import { levelAllows } from "@/lib/permissions";
 import { NextAppShell } from "@/components/layout/NextAppShell";
 
 export const dynamic = "force-dynamic";
+
+const PERM_KEYS = [
+  "deals.pipeline",
+  "accounts.dashboard",
+  "accounts.receivables",
+  "accounts.payables",
+  "accounts.sales",
+  "accounts.taxes",
+  "accounts.b2b",
+  "accounts.installments",
+  "operations.invoice_issue",
+  "operations.payments",
+] as const;
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   let session;
@@ -14,22 +27,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
     redirect("/sign-in");
   }
 
-  const canViewPipeline = levelAllows(await getPermissionLevel("deals.pipeline"), "view");
-
-  const permKeys = [
-    "accounts.dashboard",
-    "accounts.receivables",
-    "accounts.payables",
-    "accounts.sales",
-    "accounts.taxes",
-    "accounts.b2b",
-    "accounts.installments",
-    "operations.invoice_issue",
-    "operations.payments",
-  ] as const;
-  const permLevels = await Promise.all(permKeys.map((key) => getPermissionLevel(key)));
+  // One query for the whole shell instead of ten single-key lookups.
+  const permLevels = await getPermissionLevels(PERM_KEYS);
+  const canViewPipeline = levelAllows(permLevels["deals.pipeline"], "view");
   const perms = Object.fromEntries(
-    permKeys.map((key, index) => [key, levelAllows(permLevels[index], "view")]),
+    PERM_KEYS.filter((key) => key !== "deals.pipeline").map((key) => [
+      key,
+      levelAllows(permLevels[key], "view"),
+    ]),
   );
 
   return (

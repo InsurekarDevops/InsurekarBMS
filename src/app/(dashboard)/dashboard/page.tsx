@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
-import { db } from "@/db";
+import { db, withDbRetry } from "@/db";
 import {
   appSettings,
   clients,
@@ -25,58 +25,90 @@ export const dynamic = "force-dynamic";
  * The dashboard is read-heavy and every visit used to re-run seven queries.
  * Cache the request-independent dataset for 30s per visibility scope so repeat
  * visits are instant; deal/master-data actions already call
- * `revalidatePath("/dashboard")` to invalidate it after writes.
+ * `revalidatePath("/dashboard")` + `revalidateTag("dashboard")` to invalidate
+ * it after writes.
  */
 const loadDashboardData = unstable_cache(
   async (scope: ServerVisibilityScope) => {
-    const whereClause = buildDealScopeWhere(scope);
+    // Bounded so a pooler hiccup fails in seconds with a labelled log line
+    // instead of hanging the whole route until the platform timeout.
+    return withDbRetry(() => fetchDashboardData(scope), {
+      attempts: 2,
+      label: "dashboard.dataset",
+      timeoutMs: 12_000,
+    });
+  },
+  ["dashboard-dataset"],
+  { revalidate: 30, tags: ["dashboard"] },
+);
 
-    return Promise.all([
-      db
-        .select({
-          id: deals.id,
-          dealNumber: deals.dealNumber,
-          dealType: deals.dealType,
-          grossPremium: deals.grossPremium,
-          netPremium: deals.netPremium,
-          basePercentage: deals.basePercentage,
-          taggedPremium: deals.taggedPremium,
-          commissionPercentage: deals.commissionPercentage,
-          stageId: deals.stageId,
-          insuranceCompanyId: deals.insuranceCompanyId,
-          policyEndDate: deals.policyEndDate,
-          renewalDate: deals.renewalDate,
-          paymentSchedule: deals.paymentSchedule,
-          assignedDoId: deals.assignedDoId,
-          teamLeadId: deals.teamLeadId,
-          teamId: deals.teamId,
-          createdAt: deals.createdAt,
-        })
-        .from(deals)
-        .where(whereClause)
-        .orderBy(desc(deals.createdAt)),
-      // Installments are fetched with the same visibility scope in one query.
-      // Joining avoids building a giant `IN (...)` list from every deal id,
-      // which used to be a sequential second round-trip on large databases.
-      db
-        .select({
-          dealId: dealInstallments.dealId,
-          grossPremium: dealInstallments.grossPremium,
-          netPremium: dealInstallments.netPremium,
-          paidAmount: dealInstallments.paidAmount,
-          paymentStatus: dealInstallments.paymentStatus,
-        })
-        .from(dealInstallments)
-        .innerJoin(deals, eq(dealInstallments.dealId, deals.id))
-        .where(whereClause),
-      db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
-      db
-        .select({ id: insuranceCompanies.id, name: insuranceCompanies.name })
-        .from(insuranceCompanies),
-      db.query.appSettings.findFirst({
-        where: eq(appSettings.key, "tagged_premium_base_percentage"),
-      }),
-      scope.all
+async function fetchDashboardData(scope: ServerVisibilityScope) {
+  const whereClause = buildDealScopeWhere(scope);
+
+  return Promise.all([
+    db
+      .select({
+        id: deals.id,
+        dealNumber: deals.dealNumber,
+        dealType: deals.dealType,
+        grossPremium: deals.grossPremium,
+        netPremium: deals.netPremium,
+        basePercentage: deals.basePercentage,
+        taggedPremium: deals.taggedPremium,
+        commissionPercentage: deals.commissionPercentage,
+        stageId: deals.stageId,
+        insuranceCompanyId: deals.insuranceCompanyId,
+        policyEndDate: deals.policyEndDate,
+        renewalDate: deals.renewalDate,
+        paymentSchedule: deals.paymentSchedule,
+        assignedDoId: deals.assignedDoId,
+        teamLeadId: deals.teamLeadId,
+        teamId: deals.teamId,
+        createdAt: deals.createdAt,
+      })
+      .from(deals)
+      .where(whereClause)
+      .orderBy(desc(deals.createdAt)),
+    // Installments are fetched with the same visibility scope in one query.
+    // Joining avoids building a giant `IN (...)` list from every deal id,
+    // which used to be a sequential second round-trip on large databases.
+    db
+      .select({
+        dealId: dealInstallments.dealId,
+        grossPremium: dealInstallments.grossPremium,
+        netPremium: dealInstallments.netPremium,
+        paidAmount: dealInstallments.paidAmount,
+        paymentStatus: dealInstallments.paymentStatus,
+      })
+      .from(dealInstallments)
+      .innerJoin(deals, eq(dealInstallments.dealId, deals.id))
+      .where(whereClause),
+    // Explicit columns: `select()` on the whole table breaks the moment a new
+    // column is added to the schema but not yet migrated in production.
+    db
+      .select({
+        id: dealStages.id,
+        name: dealStages.name,
+        isWon: dealStages.isWon,
+        isLost: dealStages.isLost,
+      })
+      .from(dealStages)
+      .orderBy(asc(dealStages.sortOrder)),
+    db
+      .select({ id: insuranceCompanies.id, name: insuranceCompanies.name })
+      .from(insuranceCompanies),
+    db.query.appSettings.findFirst({
+      where: eq(appSettings.key, "tagged_premium_base_percentage"),
+    }),
+    scope.all
+      ? db
+          .select({
+            id: profiles.id,
+            fullName: profiles.fullName,
+            email: profiles.email,
+          })
+          .from(profiles)
+      : scope.role === "team_lead" && scope.ledTeamIds.length > 0
         ? db
             .select({
               id: profiles.id,
@@ -84,30 +116,19 @@ const loadDashboardData = unstable_cache(
               email: profiles.email,
             })
             .from(profiles)
-        : scope.role === "team_lead" && scope.ledTeamIds.length > 0
-          ? db
-              .select({
-                id: profiles.id,
-                fullName: profiles.fullName,
-                email: profiles.email,
-              })
-              .from(profiles)
-              .where(inArray(profiles.teamId, scope.ledTeamIds))
-          : Promise.resolve([]),
-      db
-        .select({
-          id: clients.id,
-          companyName: clients.companyName,
-          fullName: clients.fullName,
-          renewalDate: clients.renewalDate,
-        })
-        .from(clients)
-        .where(and(buildClientScopeWhere(scope), isNotNull(clients.renewalDate))),
-    ]);
-  },
-  ["dashboard-dataset"],
-  { revalidate: 30, tags: ["dashboard"] },
-);
+            .where(inArray(profiles.teamId, scope.ledTeamIds))
+        : Promise.resolve([]),
+    db
+      .select({
+        id: clients.id,
+        companyName: clients.companyName,
+        fullName: clients.fullName,
+        renewalDate: clients.renewalDate,
+      })
+      .from(clients)
+      .where(and(buildClientScopeWhere(scope), isNotNull(clients.renewalDate))),
+  ]);
+}
 
 export default async function DashboardPage() {
   const scope = await getServerVisibilityScope();
