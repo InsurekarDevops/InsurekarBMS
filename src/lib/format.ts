@@ -20,6 +20,20 @@ export const fmtNum = (n: number | null | undefined, d = 2) => {
 export const fmtPct = (n: number | null | undefined, d = 2) => `${fmtNum(n, d)}%`;
 
 /**
+ * Normalizes money typed by a human ("1,000", "PKR 1 000.50", "12.5%") into
+ * the canonical Decimal string the Zod money schemas accept. Grouping
+ * separators, currency prefixes and stray characters are stripped as the user
+ * types so the live preview never collapses to zero.
+ */
+export function sanitizeMoneyInput(value: string): string {
+  return value
+    .replace(/[,\s]/g, "")
+    .replace(/^(rs\.?|pkr)/i, "")
+    .replace(/[^\d.]/g, "")
+    .replace(/(\..*)\./g, "$1");
+}
+
+/**
  * Achievement % rounded to 2dp; a non-positive target yields 0 instead of
  * Infinity. Decimal.js keeps the money math drift-free (AGENTS.md Bug #2).
  */

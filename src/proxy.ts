@@ -1,6 +1,6 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 
-const PUBLIC_PREFIXES = ["/sign-in", "/sign-up", "/api/webhooks"];
+const PUBLIC_PREFIXES = ["/sign-in", "/api/webhooks"];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));

@@ -54,7 +54,7 @@ export async function POST(req: Request) {
 
   const { type, data } = evt;
   const primaryEmail = data.email_addresses?.[0];
-  const email = primaryEmail?.email_address;
+  const email = primaryEmail?.email_address?.trim().toLowerCase();
   const emailVerified = primaryEmail?.verification?.status === "verified";
   const fullName = [data.first_name, data.last_name].filter(Boolean).join(" ");
 

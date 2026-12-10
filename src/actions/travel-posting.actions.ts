@@ -5,27 +5,30 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import {
-  dealPolicies,
-  travelPostingRows,
-  travelPostings,
-  travelTransfers,
-} from "@/db/schema";
+import { dealPolicies, travelPostingRows, travelPostings, travelTransfers } from "@/db/schema";
 import { assertManagementOrAdmin, getServerVisibilityScope } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
+
+const moneyString = (fallback?: string) => {
+  const base = z.string().transform((value) =>
+    value
+      .replace(/[,\s]/g, "")
+      .replace(/^(rs\.?|pkr)/i, "")
+      .replace(/[^\d.]/g, ""),
+  );
+  return fallback === undefined ? base : base.default(fallback);
+};
 
 const AddTravelRowSchema = z.object({
   dealId: z.string().uuid(),
   travelAgent: z.string().trim().min(1, "Travel agent / passenger is required"),
   policyNumber: z.string().trim().optional().nullable(),
-  premium: z.string().default("0"),
-  commissionPercentage: z.string().default("0"),
+  premium: moneyString("0"),
+  commissionPercentage: moneyString("0"),
   remarks: z.string().trim().optional().nullable(),
 });
 
-export async function addTravelPostingRowAction(
-  input: z.infer<typeof AddTravelRowSchema>,
-) {
+export async function addTravelPostingRowAction(input: z.infer<typeof AddTravelRowSchema>) {
   return safeActionHandler(async () => {
     await getServerVisibilityScope();
     const parsed = AddTravelRowSchema.parse(input);
@@ -77,15 +80,10 @@ export async function addTravelPostingRowAction(
   });
 }
 
-export async function deleteTravelPostingRowAction(input: {
-  rowId: string;
-  dealId: string;
-}) {
+export async function deleteTravelPostingRowAction(input: { rowId: string; dealId: string }) {
   return safeActionHandler(async () => {
     await getServerVisibilityScope();
-    await db
-      .delete(travelPostingRows)
-      .where(eq(travelPostingRows.id, input.rowId));
+    await db.delete(travelPostingRows).where(eq(travelPostingRows.id, input.rowId));
     revalidatePath(`/deals/${input.dealId}`);
     return { deleted: true };
   });
@@ -117,13 +115,11 @@ const AddDealPolicySchema = z.object({
   coverNoteNumber: z.string().trim().optional().nullable(),
   policyNumber: z.string().trim().optional().nullable(),
   remarks: z.string().trim().optional().nullable(),
-  grossPremium: z.string().default("0"),
-  netPremium: z.string().default("0"),
+  grossPremium: moneyString("0"),
+  netPremium: moneyString("0"),
 });
 
-export async function addDealPolicyAction(
-  input: z.infer<typeof AddDealPolicySchema>,
-) {
+export async function addDealPolicyAction(input: z.infer<typeof AddDealPolicySchema>) {
   return safeActionHandler(async () => {
     await getServerVisibilityScope();
     const parsed = AddDealPolicySchema.parse(input);
@@ -147,10 +143,7 @@ export async function addDealPolicyAction(
   });
 }
 
-export async function deleteDealPolicyAction(input: {
-  policyId: string;
-  dealId: string;
-}) {
+export async function deleteDealPolicyAction(input: { policyId: string; dealId: string }) {
   return safeActionHandler(async () => {
     await getServerVisibilityScope();
     await db.delete(dealPolicies).where(eq(dealPolicies.id, input.policyId));
@@ -162,15 +155,15 @@ export async function deleteDealPolicyAction(input: {
 const AddTravelTransferSchema = z.object({
   dealId: z.string().uuid(),
   transferDate: z.string().min(1),
-  transferMode: z.string().trim().min(1),
+  transferMode: z.enum(["bank_transfer", "cheque", "cash", "online", "other"], {
+    message: "Validation: Invalid transfer mode",
+  }),
   transferRef: z.string().trim().optional().nullable(),
-  amount: z.string(),
+  amount: moneyString(),
   remarks: z.string().trim().optional().nullable(),
 });
 
-export async function addTravelTransferAction(
-  input: z.infer<typeof AddTravelTransferSchema>,
-) {
+export async function addTravelTransferAction(input: z.infer<typeof AddTravelTransferSchema>) {
   return safeActionHandler(async () => {
     const scope = await getServerVisibilityScope();
     const parsed = AddTravelTransferSchema.parse(input);
@@ -195,15 +188,10 @@ export async function addTravelTransferAction(
   });
 }
 
-export async function deleteTravelTransferAction(input: {
-  transferId: string;
-  dealId: string;
-}) {
+export async function deleteTravelTransferAction(input: { transferId: string; dealId: string }) {
   return safeActionHandler(async () => {
     await getServerVisibilityScope();
-    await db
-      .delete(travelTransfers)
-      .where(eq(travelTransfers.id, input.transferId));
+    await db.delete(travelTransfers).where(eq(travelTransfers.id, input.transferId));
     revalidatePath(`/deals/${input.dealId}`);
     return { deleted: true };
   });

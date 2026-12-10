@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Trash2, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { sanitizeMoneyInput } from "@/lib/format";
 
 export interface TravelPolicyRow {
   id: string;
@@ -19,10 +20,12 @@ export interface TravelPolicyRow {
   commissionPercentage: string;
 }
 
+export type TravelTransferMode = "bank_transfer" | "cheque" | "cash" | "online" | "other";
+
 export interface TravelTransferRow {
   id: string;
   transferDate: string;
-  transferMode: string;
+  transferMode: TravelTransferMode | "";
   transferRef: string;
   amount: string;
   remarks: string;
@@ -74,13 +77,13 @@ export function payableOf(row: TravelPolicyRow): number {
 
 /**
  * TravelBulkPolicies: Specialized travel policy bulk entry with commission & payable tracking.
- * 
+ *
  * UI Principles:
  * - Right-aligned numbers for easy comparison
  * - Real-time payable calculation per row
  * - Transfer matching validation (must equal total payable)
  * - Duplicate policy number detection
- * 
+ *
  * Best Practices:
  * - Commission above 45% requires approval (flag but don't block)
  * - Transfer total must match payable total (whole rupee comparison)
@@ -102,14 +105,8 @@ export function TravelBulkPolicies({
     onPoliciesChange(policies.filter((p) => p.id !== id));
   };
 
-  const handleUpdatePolicy = (
-    id: string,
-    field: keyof TravelPolicyRow,
-    value: string
-  ) => {
-    onPoliciesChange(
-      policies.map((p) => (p.id === id ? { ...p, [field]: value } : p))
-    );
+  const handleUpdatePolicy = (id: string, field: keyof TravelPolicyRow, value: string) => {
+    onPoliciesChange(policies.map((p) => (p.id === id ? { ...p, [field]: value } : p)));
   };
 
   const handlePolicyNumberBlur = async (index: number, value: string) => {
@@ -126,14 +123,8 @@ export function TravelBulkPolicies({
     onTransfersChange(transfers.filter((t) => t.id !== id));
   };
 
-  const handleUpdateTransfer = (
-    id: string,
-    field: keyof TravelTransferRow,
-    value: string
-  ) => {
-    onTransfersChange(
-      transfers.map((t) => (t.id === id ? { ...t, [field]: value } : t))
-    );
+  const handleUpdateTransfer = (id: string, field: keyof TravelTransferRow, value: string) => {
+    onTransfersChange(transfers.map((t) => (t.id === id ? { ...t, [field]: value } : t)));
   };
 
   const totals = React.useMemo(() => {
@@ -157,10 +148,7 @@ export function TravelBulkPolicies({
       }
     });
 
-    const totalTransferred = transfers.reduce(
-      (sum, t) => sum + (parseFloat(t.amount) || 0),
-      0
-    );
+    const totalTransferred = transfers.reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
 
     // Whole rupee comparison (same as old system)
     const difference = Math.round(totalTransferred - totalPayable);
@@ -201,36 +189,19 @@ export function TravelBulkPolicies({
               <thead className="bg-muted/50 border-b">
                 <tr>
                   <th className="px-3 py-2 text-left font-medium text-xs">#</th>
-                  <th className="px-3 py-2 text-left font-medium text-xs">
-                    Travel Agent
-                  </th>
-                  <th className="px-3 py-2 text-left font-medium text-xs">
-                    Issue Date
-                  </th>
-                  <th className="px-3 py-2 text-left font-medium text-xs">
-                    Policy Number
-                  </th>
-                  <th className="px-3 py-2 text-right font-medium text-xs">
-                    Premium (PKR)
-                  </th>
-                  <th className="px-3 py-2 text-right font-medium text-xs">
-                    Comm. %
-                  </th>
-                  <th className="px-3 py-2 text-right font-medium text-xs">
-                    Payable
-                  </th>
-                  <th className="px-3 py-2 text-center font-medium text-xs">
-                    Actions
-                  </th>
+                  <th className="px-3 py-2 text-left font-medium text-xs">Travel Agent</th>
+                  <th className="px-3 py-2 text-left font-medium text-xs">Issue Date</th>
+                  <th className="px-3 py-2 text-left font-medium text-xs">Policy Number</th>
+                  <th className="px-3 py-2 text-right font-medium text-xs">Premium (PKR)</th>
+                  <th className="px-3 py-2 text-right font-medium text-xs">Comm. %</th>
+                  <th className="px-3 py-2 text-right font-medium text-xs">Payable</th>
+                  <th className="px-3 py-2 text-center font-medium text-xs">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y">
                 {policies.length === 0 && (
                   <tr>
-                    <td
-                      colSpan={8}
-                      className="px-3 py-8 text-center text-muted-foreground"
-                    >
+                    <td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
                       No travel policies yet. Click "Add Row" to begin.
                     </td>
                   </tr>
@@ -242,18 +213,12 @@ export function TravelBulkPolicies({
 
                   return (
                     <tr key={policy.id} className="hover:bg-muted/30">
-                      <td className="px-3 py-2 text-xs text-muted-foreground">
-                        {index + 1}
-                      </td>
+                      <td className="px-3 py-2 text-xs text-muted-foreground">{index + 1}</td>
                       <td className="px-3 py-2">
                         <Input
                           value={policy.travelAgentName}
                           onChange={(e) =>
-                            handleUpdatePolicy(
-                              policy.id,
-                              "travelAgentName",
-                              e.target.value
-                            )
+                            handleUpdatePolicy(policy.id, "travelAgentName", e.target.value)
                           }
                           disabled={disabled}
                           className="h-8 text-xs"
@@ -265,11 +230,7 @@ export function TravelBulkPolicies({
                           type="date"
                           value={policy.policyIssueDate}
                           onChange={(e) =>
-                            handleUpdatePolicy(
-                              policy.id,
-                              "policyIssueDate",
-                              e.target.value
-                            )
+                            handleUpdatePolicy(policy.id, "policyIssueDate", e.target.value)
                           }
                           disabled={disabled}
                           className="h-8 text-xs"
@@ -280,20 +241,14 @@ export function TravelBulkPolicies({
                           <Input
                             value={policy.policyNumber}
                             onChange={(e) =>
-                              handleUpdatePolicy(
-                                policy.id,
-                                "policyNumber",
-                                e.target.value
-                              )
+                              handleUpdatePolicy(policy.id, "policyNumber", e.target.value)
                             }
-                            onBlur={(e) =>
-                              handlePolicyNumberBlur(index, e.target.value)
-                            }
+                            onBlur={(e) => handlePolicyNumberBlur(index, e.target.value)}
                             disabled={disabled}
                             className={cn(
                               "h-8 text-xs font-mono",
                               duplicateErrors[index] &&
-                                "border-destructive focus-visible:ring-destructive"
+                                "border-destructive focus-visible:ring-destructive",
                             )}
                             placeholder="Policy #..."
                           />
@@ -314,7 +269,7 @@ export function TravelBulkPolicies({
                             handleUpdatePolicy(
                               policy.id,
                               "premium",
-                              e.target.value
+                              sanitizeMoneyInput(e.target.value),
                             )
                           }
                           disabled={disabled}
@@ -331,14 +286,13 @@ export function TravelBulkPolicies({
                               handleUpdatePolicy(
                                 policy.id,
                                 "commissionPercentage",
-                                e.target.value
+                                sanitizeMoneyInput(e.target.value),
                               )
                             }
                             disabled={disabled}
                             className={cn(
                               "h-8 text-xs text-right tabular-nums",
-                              needsApproval &&
-                                "border-amber-500 focus-visible:ring-amber-500"
+                              needsApproval && "border-amber-500 focus-visible:ring-amber-500",
                             )}
                           />
                           {needsApproval && (
@@ -424,14 +378,9 @@ export function TravelBulkPolicies({
           )}
 
           {transfers.map((transfer, index) => (
-            <div
-              key={transfer.id}
-              className="grid grid-cols-12 gap-2 items-start"
-            >
+            <div key={transfer.id} className="grid grid-cols-12 gap-2 items-start">
               <div className="col-span-1 flex items-center justify-center pt-9">
-                <span className="text-xs font-medium text-muted-foreground">
-                  #{index + 1}
-                </span>
+                <span className="text-xs font-medium text-muted-foreground">#{index + 1}</span>
               </div>
               <div className="col-span-2 space-y-1.5">
                 <Label className="text-xs">Transfer Date</Label>
@@ -439,11 +388,7 @@ export function TravelBulkPolicies({
                   type="date"
                   value={transfer.transferDate}
                   onChange={(e) =>
-                    handleUpdateTransfer(
-                      transfer.id,
-                      "transferDate",
-                      e.target.value
-                    )
+                    handleUpdateTransfer(transfer.id, "transferDate", e.target.value)
                   }
                   disabled={disabled}
                   className="h-8 text-xs"
@@ -451,31 +396,27 @@ export function TravelBulkPolicies({
               </div>
               <div className="col-span-2 space-y-1.5">
                 <Label className="text-xs">Mode</Label>
-                <Input
+                <select
                   value={transfer.transferMode}
                   onChange={(e) =>
-                    handleUpdateTransfer(
-                      transfer.id,
-                      "transferMode",
-                      e.target.value
-                    )
+                    handleUpdateTransfer(transfer.id, "transferMode", e.target.value)
                   }
                   disabled={disabled}
-                  className="h-8 text-xs"
-                  placeholder="Bank/Cash..."
-                />
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value="">Select...</option>
+                  <option value="bank_transfer">Bank Transfer</option>
+                  <option value="cheque">Cheque</option>
+                  <option value="cash">Cash</option>
+                  <option value="online">Online</option>
+                  <option value="other">Other</option>
+                </select>
               </div>
               <div className="col-span-2 space-y-1.5">
                 <Label className="text-xs">Reference</Label>
                 <Input
                   value={transfer.transferRef}
-                  onChange={(e) =>
-                    handleUpdateTransfer(
-                      transfer.id,
-                      "transferRef",
-                      e.target.value
-                    )
-                  }
+                  onChange={(e) => handleUpdateTransfer(transfer.id, "transferRef", e.target.value)}
                   disabled={disabled}
                   className="h-8 text-xs font-mono"
                   placeholder="TXN-..."
@@ -488,7 +429,7 @@ export function TravelBulkPolicies({
                   inputMode="decimal"
                   value={transfer.amount}
                   onChange={(e) =>
-                    handleUpdateTransfer(transfer.id, "amount", e.target.value)
+                    handleUpdateTransfer(transfer.id, "amount", sanitizeMoneyInput(e.target.value))
                   }
                   disabled={disabled}
                   className="h-8 text-xs text-right tabular-nums"
@@ -498,13 +439,7 @@ export function TravelBulkPolicies({
                 <Label className="text-xs">Remarks</Label>
                 <Input
                   value={transfer.remarks}
-                  onChange={(e) =>
-                    handleUpdateTransfer(
-                      transfer.id,
-                      "remarks",
-                      e.target.value
-                    )
-                  }
+                  onChange={(e) => handleUpdateTransfer(transfer.id, "remarks", e.target.value)}
                   disabled={disabled}
                   className="h-8 text-xs"
                   placeholder="Optional..."
@@ -532,13 +467,11 @@ export function TravelBulkPolicies({
                 "rounded-md border p-3 space-y-1 text-sm",
                 totals.isMatched
                   ? "bg-emerald-50 border-emerald-200 dark:bg-emerald-950 dark:border-emerald-800"
-                  : "bg-amber-50 border-amber-200 dark:bg-amber-950 dark:border-amber-800"
+                  : "bg-amber-50 border-amber-200 dark:bg-amber-950 dark:border-amber-800",
               )}
             >
               <div className="flex justify-between">
-                <span className="text-muted-foreground">
-                  Total Payable to Own Company:
-                </span>
+                <span className="text-muted-foreground">Total Payable to Own Company:</span>
                 <span className="font-semibold tabular-nums">
                   PKR{" "}
                   {totals.payable.toLocaleString("en-PK", {
@@ -547,9 +480,7 @@ export function TravelBulkPolicies({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-muted-foreground">
-                  Total Transferred:
-                </span>
+                <span className="text-muted-foreground">Total Transferred:</span>
                 <span className="font-semibold tabular-nums">
                   PKR{" "}
                   {totals.transferred.toLocaleString("en-PK", {
@@ -564,7 +495,7 @@ export function TravelBulkPolicies({
                     "font-semibold tabular-nums",
                     totals.isMatched
                       ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-amber-600 dark:text-amber-400"
+                      : "text-amber-600 dark:text-amber-400",
                   )}
                 >
                   {totals.difference >= 0 ? "+" : ""}
@@ -579,9 +510,7 @@ export function TravelBulkPolicies({
                   >
                     ✓ MATCHED
                   </Badge>
-                  <span className="text-xs">
-                    Transfer total matches payable exactly
-                  </span>
+                  <span className="text-xs">Transfer total matches payable exactly</span>
                 </div>
               ) : (
                 <p className="text-xs text-amber-600 dark:text-amber-400 pt-1">
@@ -595,9 +524,8 @@ export function TravelBulkPolicies({
             <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950 p-3 text-sm">
               <p className="text-amber-700 dark:text-amber-400">
                 <strong>Approval Required:</strong> {totals.highCommissionCount}{" "}
-                {totals.highCommissionCount === 1 ? "policy has" : "policies have"}{" "}
-                commission above 45%. These will be flagged for management
-                approval.
+                {totals.highCommissionCount === 1 ? "policy has" : "policies have"} commission above
+                45%. These will be flagged for management approval.
               </p>
             </div>
           )}

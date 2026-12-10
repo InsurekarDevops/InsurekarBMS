@@ -9,6 +9,7 @@ import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { DateField } from "@/components/shared/DateField";
 import { Plus, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { sanitizeMoneyInput } from "@/lib/format";
 
 export type PaymentScheduleType = "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom";
 
@@ -38,7 +39,7 @@ const SCHEDULE_OPTIONS = [
 /**
  * PaymentScheduleBuilder: UI for selecting and building payment schedules.
  * Supports Monthly/Quarterly/Bi-Annual auto-generation and Custom manual entry.
- * 
+ *
  * UI Invariance: Matches existing card, label, button styling.
  * Best Practice: Real-time validation of custom installment totals.
  */
@@ -52,37 +53,29 @@ export function PaymentScheduleBuilder({
   disabled = false,
 }: PaymentScheduleBuilderProps) {
   const isCustom = scheduleType === "Custom";
-  
+
   const handleAddCustom = () => {
-    onCustomInstallmentsChange([
-      ...customInstallments,
-      { dueDate: "", amount: "0" },
-    ]);
+    onCustomInstallmentsChange([...customInstallments, { dueDate: "", amount: "0" }]);
   };
-  
+
   const handleRemoveCustom = (index: number) => {
     onCustomInstallmentsChange(customInstallments.filter((_, i) => i !== index));
   };
-  
+
   const handleUpdateCustom = (index: number, field: keyof CustomInstallment, value: string) => {
     onCustomInstallmentsChange(
-      customInstallments.map((ins, i) =>
-        i === index ? { ...ins, [field]: value } : ins
-      )
+      customInstallments.map((ins, i) => (i === index ? { ...ins, [field]: value } : ins)),
     );
   };
-  
+
   const customSum = React.useMemo(() => {
-    return customInstallments.reduce(
-      (sum, ins) => sum + (parseFloat(ins.amount) || 0),
-      0
-    );
+    return customInstallments.reduce((sum, ins) => sum + (parseFloat(ins.amount) || 0), 0);
   }, [customInstallments]);
-  
+
   const totalExpected = parseFloat(totalAmount) || 0;
   const customDifference = customSum - totalExpected;
   const customIsValid = Math.abs(customDifference) < 0.01;
-  
+
   return (
     <Card>
       <CardHeader>
@@ -104,7 +97,7 @@ export function PaymentScheduleBuilder({
               : "Installments will be auto-generated with even distribution"}
           </p>
         </div>
-        
+
         {isCustom && (
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -120,19 +113,17 @@ export function PaymentScheduleBuilder({
                 Add Installment
               </Button>
             </div>
-            
+
             {customInstallments.length === 0 && (
               <p className="text-sm text-muted-foreground text-center py-4 border border-dashed rounded-md">
                 No installments yet. Click "Add Installment" to begin.
               </p>
             )}
-            
+
             {customInstallments.map((ins, i) => (
               <div key={i} className="grid grid-cols-12 gap-2 items-start">
                 <div className="col-span-1 flex items-center justify-center pt-9">
-                  <span className="text-xs font-medium text-muted-foreground">
-                    #{i + 1}
-                  </span>
+                  <span className="text-xs font-medium text-muted-foreground">#{i + 1}</span>
                 </div>
                 <div className="col-span-5 space-y-1.5">
                   <Label htmlFor={`ins-date-${i}`} className="text-xs">
@@ -153,7 +144,9 @@ export function PaymentScheduleBuilder({
                     type="text"
                     inputMode="decimal"
                     value={ins.amount}
-                    onChange={(e) => handleUpdateCustom(i, "amount", e.target.value)}
+                    onChange={(e) =>
+                      handleUpdateCustom(i, "amount", sanitizeMoneyInput(e.target.value))
+                    }
                     disabled={disabled}
                   />
                 </div>
@@ -171,26 +164,34 @@ export function PaymentScheduleBuilder({
                 </div>
               </div>
             ))}
-            
+
             {customInstallments.length > 0 && (
               <div
                 className={cn(
                   "rounded-md border p-3 space-y-1 text-sm",
                   customIsValid
                     ? "bg-emerald-50 border-emerald-200 dark:bg-emerald-950 dark:border-emerald-800"
-                    : "bg-amber-50 border-amber-200 dark:bg-amber-950 dark:border-amber-800"
+                    : "bg-amber-50 border-amber-200 dark:bg-amber-950 dark:border-amber-800",
                 )}
               >
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Total Installments:</span>
                   <span className="font-semibold tabular-nums">
-                    PKR {customSum.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    PKR{" "}
+                    {customSum.toLocaleString("en-PK", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
                   </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Expected (Net Premium):</span>
                   <span className="font-semibold tabular-nums">
-                    PKR {totalExpected.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    PKR{" "}
+                    {totalExpected.toLocaleString("en-PK", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
                   </span>
                 </div>
                 <div className="flex justify-between pt-1 border-t">
@@ -200,11 +201,14 @@ export function PaymentScheduleBuilder({
                       "font-semibold tabular-nums",
                       customIsValid
                         ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-amber-600 dark:text-amber-400"
+                        : "text-amber-600 dark:text-amber-400",
                     )}
                   >
                     {customDifference >= 0 ? "+" : ""}
-                    {customDifference.toLocaleString("en-PK", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {customDifference.toLocaleString("en-PK", {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
                   </span>
                 </div>
                 {!customIsValid && (

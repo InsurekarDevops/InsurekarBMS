@@ -7,11 +7,17 @@ import { z } from "zod";
 import { db, withScopedTransaction } from "@/db";
 import {
   appSettings,
+  clients,
   deals,
   dealStages,
   dealStageRemarks,
   profiles,
   dealInstallments,
+  dealPolicies,
+  insuranceTypes,
+  travelPostings,
+  travelPostingRows,
+  travelTransfers,
 } from "@/db/schema";
 import {
   assertAdmin,
@@ -33,9 +39,18 @@ import {
   validatePolicyNumberBatch,
 } from "@/lib/services/duplicate-detection.service";
 
-const MoneyStringSchema = z
-  .string()
-  .regex(/^\d+(\.\d{1,4})?$/, "Validation: Invalid currency format");
+// Humans type "1,000", "PKR 1 000", "12.5%" etc. Strip presentation characters
+// before validating so a grouped amount is never rejected as invalid currency.
+const MoneyStringSchema = z.preprocess(
+  (value) =>
+    typeof value === "string"
+      ? value
+          .replace(/[,\s]/g, "")
+          .replace(/^(rs\.?|pkr)/i, "")
+          .replace(/[^\d.]/g, "")
+      : value,
+  z.string().regex(/^\d+(\.\d{1,4})?$/, "Validation: Invalid currency format"),
+);
 
 const CustomInstallmentSchema = z.object({
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid date format"),
@@ -53,10 +68,20 @@ const TravelPolicySchema = z.object({
 
 const TravelTransferSchema = z.object({
   transferDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid date"),
-  transferMode: z.string().trim().min(1, "Validation: Transfer mode required"),
+  transferMode: z.enum(["bank_transfer", "cheque", "cash", "online", "other"], {
+    message: "Validation: Invalid transfer mode",
+  }),
   transferRef: z.string().trim(),
   amount: MoneyStringSchema,
   remarks: z.string().trim().optional(),
+});
+
+const BulkPolicySchema = z.object({
+  coverNoteNumber: z.string().trim().optional().nullable(),
+  policyNumber: z.string().trim().optional().nullable(),
+  grossPremium: MoneyStringSchema,
+  netPremium: MoneyStringSchema,
+  remarks: z.string().trim().optional().nullable(),
 });
 
 const CreateDealSchema = z.object({
@@ -126,6 +151,9 @@ const CreateDealSchema = z.object({
   travelPolicies: z.array(TravelPolicySchema).optional(),
   travelTransfers: z.array(TravelTransferSchema).optional(),
 
+  // Standard (non-travel) bulk policy rows
+  bulkPolicies: z.array(BulkPolicySchema).optional(),
+
   notes: z.string().trim().optional().nullable(),
   lostReason: z.string().trim().max(500).optional().nullable(),
 });
@@ -151,7 +179,81 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       return { dealId: existing.id, dealNumber: existing.dealNumber };
     }
 
-    // 2. Duplicate policy number detection (single deals)
+    const scope = await getServerVisibilityScope();
+
+    // 2. The posted client must be visible to the caller (never trust a UUID).
+    const visibleClient = await db.query.clients.findFirst({
+      where: and(eq(clients.id, parsed.clientId), buildClientScopeWhere(scope)),
+      columns: { id: true },
+    });
+    if (!visibleClient) {
+      throw new Error("Forbidden: Client not found or access denied.");
+    }
+
+    // 3. Stage rules (the DB trigger only guards stage *changes*, not inserts).
+    const targetStage = await db.query.dealStages.findFirst({
+      where: eq(dealStages.id, parsed.stageId),
+      columns: { isWon: true, isLost: true },
+    });
+    if (!targetStage) {
+      throw new Error("Validation: Deal stage not found.");
+    }
+    const lostReason = parsed.lostReason?.trim() || null;
+    if (targetStage.isLost && !lostReason) {
+      throw new Error("Validation: Lost reason is required when creating a deal in a lost stage.");
+    }
+
+    // 4. Bulk rows are the authoritative source for bulk deal totals.
+    const travelPolicies = parsed.travelPolicies ?? [];
+    const insuranceTypeRow = parsed.insuranceTypeId
+      ? await db.query.insuranceTypes.findFirst({
+          where: eq(insuranceTypes.id, parsed.insuranceTypeId),
+          columns: { name: true },
+        })
+      : null;
+    const isTravelProduct = /travel/i.test(insuranceTypeRow?.name ?? "");
+    const isTravelBulk = isTravelProduct && parsed.policyType === "bulk";
+    const isStandardBulk = parsed.policyType === "bulk" && !isTravelProduct;
+    const bulkPolicies = (parsed.bulkPolicies ?? []).filter(
+      (p) =>
+        (p.policyNumber ?? "").trim() !== "" ||
+        new Decimal(p.grossPremium || 0).gt(0) ||
+        new Decimal(p.netPremium || 0).gt(0),
+    );
+
+    let grossPremium = new Decimal(parsed.grossPremium);
+    let netPremium = new Decimal(parsed.netPremium);
+
+    if (isTravelBulk) {
+      if (travelPolicies.length === 0) {
+        throw new Error("Validation: Add at least one travel policy row.");
+      }
+      grossPremium = travelPolicies.reduce((sum, p) => sum.plus(p.premium || 0), new Decimal(0));
+      netPremium = grossPremium;
+    }
+
+    if (isStandardBulk) {
+      if (bulkPolicies.length === 0) {
+        throw new Error("Validation: Add at least one bulk policy row.");
+      }
+      grossPremium = bulkPolicies.reduce((sum, p) => sum.plus(p.grossPremium || 0), new Decimal(0));
+      netPremium = bulkPolicies.reduce((sum, p) => sum.plus(p.netPremium || 0), new Decimal(0));
+    }
+
+    // A deal born Won must carry real premium (receivables/reports depend on it).
+    if (targetStage.isWon && grossPremium.lte(0)) {
+      throw new Error("Validation: A Won deal requires a gross premium greater than 0.");
+    }
+
+    // Travel deals reach Won through a balanced posting; a single travel policy
+    // has no posting (the DB guard would block the later stage move too).
+    if (targetStage.isWon && isTravelProduct && !isTravelBulk) {
+      throw new Error(
+        "Validation: Travel deals can only be created in a Won stage as a Bulk Policy with a Balanced posting.",
+      );
+    }
+
+    // 5. Duplicate policy detection (single, standard bulk and travel bulk).
     if (parsed.policyType === "single" && parsed.policyNumber) {
       const conflict = await checkDealPolicyConflict(parsed.policyNumber);
       if (conflict) {
@@ -161,25 +263,39 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       }
     }
 
-    // 3. Validate travel bulk policies (if applicable)
-    if (parsed.policyType === "bulk" && parsed.travelPolicies && parsed.travelPolicies.length > 0) {
-      // Duplicate detection for all travel policies
-      const policyNumbers = parsed.travelPolicies.map((p, index) => ({
-        index,
-        policyNumber: p.policyNumber,
-      }));
-      const batchResult = await validatePolicyNumberBatch(policyNumbers);
+    if (isStandardBulk) {
+      const batchResult = await validatePolicyNumberBatch(
+        bulkPolicies.map((p, index) => ({ index, policyNumber: p.policyNumber ?? "" })),
+      );
       if (batchResult.length > 0) {
-        const firstConflict = batchResult[0];
-        throw new Error(`Duplicate Travel Policy: ${firstConflict.error}`);
+        const first = batchResult[0];
+        throw new Error(`Duplicate Policy (row ${first.index + 1}): ${first.error}`);
+      }
+    }
+
+    if (isTravelBulk) {
+      const seen = new Map<string, number>();
+      for (let index = 0; index < travelPolicies.length; index += 1) {
+        const policy = travelPolicies[index];
+        const normalized = policy.policyNumber.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+        const firstIndex = seen.get(normalized);
+        if (firstIndex !== undefined) {
+          throw new Error(
+            `Duplicate Travel Policy: row ${index + 1} repeats row ${firstIndex + 1} in this deal.`,
+          );
+        }
+        seen.set(normalized, index);
+
+        const conflict = await checkTravelPolicyConflict(policy.policyNumber);
+        if (conflict) {
+          throw new Error(
+            `Duplicate Travel Policy: ${policy.policyNumber} is already used (${conflict.reference}).`,
+          );
+        }
       }
 
-      // Validate transfer matching (if transfers provided)
       if (parsed.travelTransfers && parsed.travelTransfers.length > 0) {
-        const matchResult = validateTravelTransferMatch(
-          parsed.travelPolicies,
-          parsed.travelTransfers,
-        );
+        const matchResult = validateTravelTransferMatch(travelPolicies, parsed.travelTransfers);
         if (!matchResult.valid) {
           throw new Error(
             `Transfer Mismatch: Transfer total differs from payable by Rs ${Math.abs(matchResult.difference)}`,
@@ -188,15 +304,14 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       }
     }
 
-    // 4. Validate custom installment sum (if custom schedule)
-    if (
-      parsed.paymentSchedule === "Custom" &&
-      parsed.customInstallments &&
-      parsed.customInstallments.length > 0
-    ) {
+    // 6. Payment schedule validation uses the same base the generator splits (net).
+    if (parsed.paymentSchedule === "Custom") {
+      if (!parsed.customInstallments || parsed.customInstallments.length === 0) {
+        throw new Error("Validation: Add at least one custom instalment.");
+      }
       const sumValidation = validateCustomInstallmentSum(
         parsed.customInstallments,
-        parsed.netPremium,
+        netPremium.toFixed(2),
       );
       if (!sumValidation.valid) {
         throw new Error(
@@ -205,14 +320,12 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       }
     }
 
-    // 4b. Lost stages must carry an explicit reason at creation time.
-    const targetStage = await db.query.dealStages.findFirst({
-      where: eq(dealStages.id, parsed.stageId),
-      columns: { isLost: true },
-    });
-    const lostReason = parsed.lostReason?.trim() || null;
-    if (targetStage?.isLost && !lostReason) {
-      throw new Error("Validation: Lost reason is required when creating a deal in a lost stage.");
+    if (
+      parsed.paymentSchedule &&
+      parsed.paymentSchedule !== "Annually" &&
+      !parsed.policyStartDate
+    ) {
+      throw new Error("Validation: Policy start date is required for this payment schedule.");
     }
 
     // 5. Determine originating DO and supervisory Team Lead
@@ -229,7 +342,27 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       where: eq(appSettings.key, "tagged_premium_base_percentage"),
     });
     const basePct = new Decimal(baseSetting?.value ?? "13");
-    const netDec = new Decimal(parsed.netPremium);
+    const netDec = netPremium;
+
+    // Company/type commission is locked by the master matrix — enforce it here
+    // too so a crafted request cannot bypass the read-only field.
+    let commissionPct = new Decimal(parsed.commissionPercentage);
+    if (parsed.insuranceCompanyId && parsed.insuranceTypeId) {
+      const matrixSetting = await db.query.appSettings.findFirst({
+        where: eq(appSettings.key, "company_commission_matrix"),
+      });
+      if (matrixSetting?.value) {
+        try {
+          const matrix = JSON.parse(matrixSetting.value) as Record<string, Record<string, string>>;
+          const locked = matrix[parsed.insuranceCompanyId]?.[parsed.insuranceTypeId];
+          if (locked && locked.trim() !== "" && new Decimal(locked).gte(0)) {
+            commissionPct = new Decimal(locked);
+          }
+        } catch {
+          // A malformed setting must never block deal creation.
+        }
+      }
+    }
 
     // Atomic deal numbering. Two concurrent saves used to read the same MAX()
     // and emit the same `DEAL-xxxxxx`; the sequence (migration 0034) removes
@@ -251,99 +384,269 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       dealNumber = `DEAL-${String(nextNum).padStart(6, "0")}`;
     }
 
-    // 7. Create deal with all extended fields
-    const [created] = await db
-      .insert(deals)
-      .values({
-        dealNumber,
-        submissionKey: parsed.submissionKey,
-        dealType: parsed.dealType,
-        policyType: parsed.policyType,
-        clientId: parsed.clientId,
-        stageId: parsed.stageId,
-        insuranceCompanyId: parsed.insuranceCompanyId ?? null,
-        insuranceTypeId: parsed.insuranceTypeId ?? null,
-        sourceId: parsed.sourceId ?? null,
-        assignedDoId,
-        teamId: doProfile?.teamId ?? session.teamId,
-        teamLeadId: doProfile?.team?.leadId ?? null,
-        city: parsed.city ?? null,
+    // 7. Create the deal and every dependent row atomically. A partial save
+    // (deal without its policies / instalments / travel posting) is worse than
+    // a clean failure, so everything happens inside one transaction.
+    const created = await withScopedTransaction(
+      async (tx) => {
+        const [deal] = await tx
+          .insert(deals)
+          .values({
+            dealNumber,
+            submissionKey: parsed.submissionKey,
+            dealType: parsed.dealType,
+            policyType: parsed.policyType,
+            clientId: parsed.clientId,
+            stageId: parsed.stageId,
+            insuranceCompanyId: parsed.insuranceCompanyId ?? null,
+            insuranceTypeId: parsed.insuranceTypeId ?? null,
+            sourceId: parsed.sourceId ?? null,
+            assignedDoId,
+            teamId: doProfile?.teamId ?? session.teamId,
+            teamLeadId: doProfile?.team?.leadId ?? null,
+            city: parsed.city ?? null,
 
-        // Financial fields
-        grossPremium: new Decimal(parsed.grossPremium).toFixed(2),
-        netPremium: netDec.toFixed(2),
-        basePercentage: basePct.toFixed(4),
-        commissionPercentage: new Decimal(parsed.commissionPercentage).toFixed(4),
-        marketingBudgetPercentage: new Decimal(parsed.marketingBudgetPercentage).toFixed(4),
-        loading: new Decimal(parsed.loading).toFixed(2),
+            // Financial fields (bulk totals are derived server-side from the rows)
+            grossPremium: grossPremium.toFixed(2),
+            netPremium: netDec.toFixed(2),
+            basePercentage: basePct.toFixed(4),
+            commissionPercentage: commissionPct.toFixed(4),
+            marketingBudgetPercentage: new Decimal(parsed.marketingBudgetPercentage).toFixed(4),
+            loading: new Decimal(parsed.loading).toFixed(2),
 
-        // B2B Commission fields
-        b2bCommission: new Decimal(parsed.b2bCommission).toFixed(2),
-        b2bCommissionType: parsed.b2bCommissionType,
-        b2bCommissionPercentage: new Decimal(parsed.b2bCommissionPercentage).toFixed(4),
-        b2bTakerId: parsed.b2bTakerId ?? null,
-        b2bTakerName: parsed.b2bTakerName ?? null,
+            // B2B Commission fields
+            b2bCommission: new Decimal(parsed.b2bCommission).toFixed(2),
+            b2bCommissionType: parsed.b2bCommissionType,
+            b2bCommissionPercentage: new Decimal(parsed.b2bCommissionPercentage).toFixed(4),
+            b2bTakerId: parsed.b2bTakerId ?? null,
+            b2bTakerName: parsed.b2bTakerName ?? null,
 
-        // Policy fields
-        policyNumber: parsed.policyNumber ?? null,
-        coverNoteNumber: parsed.coverNoteNumber ?? null,
-        policyStartDate: parsed.policyStartDate ?? null,
-        policyEndDate: parsed.policyEndDate ?? null,
-        renewalDate: parsed.renewalDate ?? null,
+            // Policy fields
+            policyNumber: parsed.policyNumber ?? null,
+            coverNoteNumber: parsed.coverNoteNumber ?? null,
+            policyStartDate: parsed.policyStartDate ?? null,
+            policyEndDate: parsed.policyEndDate ?? null,
+            renewalDate: parsed.renewalDate ?? null,
 
-        // Payment fields
-        paymentDestination: parsed.paymentDestination,
-        paymentMode: parsed.paymentMode ?? null,
-        paymentSchedule: parsed.paymentSchedule ?? null,
-        paymentReceiveDate: parsed.paymentReceiveDate ?? null,
-        transactionReference: parsed.transactionReference ?? null,
-        paymentRemarks: parsed.paymentRemarks ?? null,
+            // Payment fields
+            paymentDestination: parsed.paymentDestination,
+            paymentMode: parsed.paymentMode ?? null,
+            paymentSchedule: parsed.paymentSchedule ?? null,
+            paymentReceiveDate: parsed.paymentReceiveDate ?? null,
+            transactionReference: parsed.transactionReference ?? null,
+            paymentRemarks: parsed.paymentRemarks ?? null,
+            wonDate: targetStage.isWon
+              ? (parsed.paymentReceiveDate ??
+                parsed.policyStartDate ??
+                new Date().toISOString().slice(0, 10))
+              : null,
 
-        notes: parsed.notes ?? null,
-        lostReason,
-        createdBy: session.profileId,
-      })
-      .returning();
+            notes: parsed.notes ?? null,
+            lostReason,
+            createdBy: session.profileId,
+          })
+          .returning();
 
-    // 8. Generate and create installments (if payment schedule specified)
-    if (parsed.paymentSchedule && parsed.policyStartDate && parsed.paymentSchedule !== "Annually") {
-      const schedule = generatePaymentSchedule({
-        scheduleType: parsed.paymentSchedule,
-        policyStartDate: parsed.policyStartDate,
-        totalAmount: parsed.netPremium,
-        customInstallments: parsed.customInstallments,
-      });
+        // 8. Generate and create instalments (all schedules, including Annually).
+        if (parsed.paymentSchedule && parsed.policyStartDate) {
+          const schedule = generatePaymentSchedule({
+            scheduleType: parsed.paymentSchedule,
+            policyStartDate: parsed.policyStartDate,
+            totalAmount: netDec.toFixed(2),
+            customInstallments: parsed.customInstallments,
+          });
 
-      const installmentValues = schedule.map((inst, idx) => ({
-        dealId: created.id,
-        installmentNumber: idx + 1,
-        label: inst.label,
-        amount: inst.amount,
-        netPremium: inst.amount,
-        dueDate: inst.dueDate,
-        collectionStatus: "due" as const,
-      }));
+          const installmentValues = schedule.map((inst, idx) => ({
+            dealId: deal.id,
+            installmentNumber: idx + 1,
+            label: inst.label,
+            amount: inst.amount,
+            netPremium: inst.amount,
+            dueDate: inst.dueDate,
+            collectionStatus: "due" as const,
+          }));
 
-      if (installmentValues.length > 0) {
-        await db.insert(dealInstallments).values(installmentValues);
-      }
-    }
+          if (installmentValues.length > 0) {
+            await tx.insert(dealInstallments).values(installmentValues);
+          }
+        }
 
-    // 9. Create travel transfers (if travel bulk deal)
-    if (
-      parsed.policyType === "bulk" &&
-      parsed.travelTransfers &&
-      parsed.travelTransfers.length > 0
-    ) {
-      // Travel transfers would go into travel_transfers table (already created in migration 0015)
-      // Implementation depends on schema - skipping for now as it requires travel_transfers import
-    }
+        // 9. Standard (non-travel) bulk policy sheet.
+        if (isStandardBulk && bulkPolicies.length > 0) {
+          await tx.insert(dealPolicies).values(
+            bulkPolicies.map((policy, index) => ({
+              dealId: deal.id,
+              rowNumber: String(index + 1),
+              coverNoteNumber: policy.coverNoteNumber || null,
+              policyNumber: policy.policyNumber?.trim() || null,
+              grossPremium: new Decimal(policy.grossPremium || 0).toFixed(2),
+              netPremium: new Decimal(policy.netPremium || 0).toFixed(2),
+              remarks: policy.remarks || null,
+            })),
+          );
+        }
+
+        // 10. Travel bulk posting: header + policy rows + amount transfers.
+        if (isTravelBulk) {
+          const totalPremium = travelPolicies.reduce(
+            (sum, p) => sum.plus(p.premium || 0),
+            new Decimal(0),
+          );
+          const transfers = (parsed.travelTransfers ?? []).filter((t) =>
+            new Decimal(t.amount || 0).gt(0),
+          );
+          const totalTransferred = transfers.reduce(
+            (sum, t) => sum.plus(t.amount || 0),
+            new Decimal(0),
+          );
+
+          const [posting] = await tx
+            .insert(travelPostings)
+            .values({
+              dealId: deal.id,
+              totalPolicyAmount: totalPremium.toFixed(2),
+              totalPostingAmount: totalTransferred.toFixed(2),
+              postingFrom: parsed.policyStartDate ?? null,
+              postingTo: parsed.policyEndDate ?? null,
+            })
+            .returning();
+
+          await tx.insert(travelPostingRows).values(
+            travelPolicies.map((policy, index) => {
+              const premium = new Decimal(policy.premium || 0);
+              const commPct = new Decimal(policy.commissionPercentage || 0);
+              const commission = premium.times(commPct).div(100);
+              return {
+                postingId: posting.id,
+                srNo: String(index + 1),
+                travelAgent: policy.travelAgentName || null,
+                dateIssued: policy.policyIssueDate || null,
+                policyNumber: policy.policyNumber.trim(),
+                premium: premium.toFixed(2),
+                commissionPercentage: commPct.toFixed(4),
+                payableCompany: premium.minus(commission).toFixed(2),
+                payableOwn: premium.minus(commission).toFixed(2),
+                payableInsurance: commission.toFixed(2),
+                companyId: parsed.insuranceCompanyId ?? null,
+                commissionApproval: commPct.gt(45),
+              };
+            }),
+          );
+
+          if (transfers.length > 0) {
+            await tx.insert(travelTransfers).values(
+              transfers.map((transfer) => ({
+                dealId: deal.id,
+                transferDate: transfer.transferDate,
+                transferMode: transfer.transferMode,
+                transferRef: transfer.transferRef || null,
+                amount: new Decimal(transfer.amount || 0).toFixed(2),
+                remarks: transfer.remarks || null,
+                createdBy: session.profileId,
+              })),
+            );
+          }
+
+          // Re-fire the balance trigger now that both rows and transfers exist.
+          await tx
+            .update(travelPostings)
+            .set({
+              totalPostingAmount: totalTransferred.toFixed(2),
+              updatedAt: new Date(),
+            })
+            .where(eq(travelPostings.id, posting.id));
+
+          const [statusRow] = await tx
+            .select({ status: travelPostings.status })
+            .from(travelPostings)
+            .where(eq(travelPostings.id, posting.id))
+            .limit(1);
+
+          const postingStatus = statusRow?.status ?? "pending";
+          if (targetStage.isWon && postingStatus !== "balanced") {
+            throw new Error(
+              `Validation: Travel deal cannot be created in a Won stage until the posting is Balanced (current: ${postingStatus}).`,
+            );
+          }
+        }
+
+        return deal;
+      },
+      {
+        userId: session.profileId,
+        teamId: session.teamId ?? undefined,
+        role: session.role,
+      },
+    );
 
     revalidatePath("/deals");
     revalidatePath("/dashboard");
     revalidateTag("dashboard", { expire: 0 });
     return { dealId: created.id, dealNumber: created.dealNumber };
   });
+}
+
+/**
+ * Stores the first uploaded receipt as the deal's payment proof. Called after
+ * the post-create upload so Won deals carry proof instead of only a document row.
+ */
+export async function updateDealPaymentProofAction(input: { dealId: string; storagePath: string }) {
+  return safeActionHandler(async () => {
+    const scope = await getServerVisibilityScope();
+    const dealId = z.string().uuid().parse(input.dealId);
+    const storagePath = z.string().trim().min(1).parse(input.storagePath);
+
+    const existing = await db.query.deals.findFirst({
+      where: buildDealScopeWhere(scope, dealId),
+      columns: { id: true },
+    });
+    if (!existing) {
+      throw new Error("Forbidden: Deal not found or access denied.");
+    }
+
+    await db.update(deals).set({ paymentProofUrl: storagePath }).where(eq(deals.id, dealId));
+    revalidatePath(`/deals/${dealId}`);
+    return { updated: true };
+  });
+}
+
+/**
+ * Live duplicate feedback for policy numbers as the user types/blurs a row.
+ */
+export async function checkPolicyNumberAction(input: {
+  policyNumber: string;
+  kind?: "deal" | "travel";
+}) {
+  return safeActionHandler(async () => {
+    await requireSession();
+    const policyNumber = z.string().trim().min(1).parse(input.policyNumber);
+    const conflict =
+      input.kind === "travel"
+        ? await checkTravelPolicyConflict(policyNumber)
+        : await checkDealPolicyConflict(policyNumber);
+    return { conflict };
+  });
+}
+
+function buildClientScopeWhere(scope: ServerVisibilityScope) {
+  const notDeleted = isNull(clients.deletedAt);
+  if (scope.all) return notDeleted;
+  if (scope.role === "team_lead") {
+    return scope.ledTeamIds.length > 0
+      ? and(
+          notDeleted,
+          or(
+            inArray(clients.teamId, scope.ledTeamIds),
+            eq(clients.teamLeadId, scope.profileId),
+            eq(clients.doId, scope.profileId),
+          ),
+        )
+      : and(notDeleted, eq(clients.doId, scope.profileId));
+  }
+  return and(
+    notDeleted,
+    or(eq(clients.doId, scope.profileId), eq(clients.createdBy, scope.profileId)),
+  );
 }
 
 function buildDealScopeWhere(scope: ServerVisibilityScope, dealId: string) {

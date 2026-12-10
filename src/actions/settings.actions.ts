@@ -15,9 +15,7 @@ const UpdateProfileSchema = z.object({
   designation: z.string().trim().max(120).optional().nullable(),
 });
 
-export async function updateMyProfileAction(
-  input: z.infer<typeof UpdateProfileSchema>,
-) {
+export async function updateMyProfileAction(input: z.infer<typeof UpdateProfileSchema>) {
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = UpdateProfileSchema.parse(input);
@@ -35,7 +33,9 @@ export async function updateMyProfileAction(
     if (session.clerkUserId) {
       try {
         const [firstName, ...rest] = parsed.fullName.split(" ");
-        await (await clerkClient()).users.updateUser(session.clerkUserId, {
+        await (
+          await clerkClient()
+        ).users.updateUser(session.clerkUserId, {
           firstName: firstName || undefined,
           lastName: rest.join(" ") || undefined,
         });
@@ -51,10 +51,8 @@ export async function updateMyProfileAction(
 
 const ChangePasswordSchema = z
   .object({
-    newPassword: z
-      .string()
-      .min(8, "Validation: Password must be at least 8 characters")
-      .max(128),
+    currentPassword: z.string().min(1, "Validation: Current password is required"),
+    newPassword: z.string().min(8, "Validation: Password must be at least 8 characters").max(128),
     confirmPassword: z.string().min(1, "Validation: Confirm password is required"),
   })
   .refine((d) => d.newPassword === d.confirmPassword, {
@@ -62,17 +60,38 @@ const ChangePasswordSchema = z
     path: ["confirmPassword"],
   });
 
-export async function changeMyPasswordAction(
-  input: z.infer<typeof ChangePasswordSchema>,
-) {
+export async function changeMyPasswordAction(input: z.infer<typeof ChangePasswordSchema>) {
   return safeActionHandler(async () => {
     const session = await requireSession();
+    const { sessionId } = await auth();
     const parsed = ChangePasswordSchema.parse(input);
 
+    const clerk = await clerkClient();
     try {
-      await (await clerkClient()).users.updateUser(session.clerkUserId, {
+      await clerk.users.verifyPassword({
+        userId: session.clerkUserId,
+        password: parsed.currentPassword,
+      });
+    } catch {
+      throw new Error("Validation: Current password is incorrect.");
+    }
+
+    try {
+      await clerk.users.updateUser(session.clerkUserId, {
         password: parsed.newPassword,
       });
+
+      // Keep the current device signed in, revoke everything else.
+      const activeSessions = await clerk.sessions.getSessionList({
+        userId: session.clerkUserId,
+        status: "active",
+        limit: 100,
+      });
+      for (const active of activeSessions.data) {
+        if (active.id !== sessionId) {
+          await clerk.sessions.revokeSession(active.id);
+        }
+      }
     } catch (err) {
       const clerkErr = err as {
         clerkError?: boolean;
@@ -104,9 +123,7 @@ const NotificationsSchema = z.object({
 
 export type NotificationPrefs = z.infer<typeof NotificationsSchema>;
 
-export async function updateMyNotificationsAction(
-  input: NotificationPrefs,
-) {
+export async function updateMyNotificationsAction(input: NotificationPrefs) {
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = NotificationsSchema.parse(input);

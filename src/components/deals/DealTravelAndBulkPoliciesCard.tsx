@@ -18,7 +18,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { fmtPKR } from "@/lib/format";
+import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
+import type { TravelTransferMode } from "@/components/deals/TravelBulkPolicies";
 
 export interface TravelRowItem {
   id: string;
@@ -85,7 +86,7 @@ export function DealTravelAndBulkPoliciesCard({
   const [bulkNet, setBulkNet] = useState("");
 
   const [trDate, setTrDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [trMode, setTrMode] = useState("IBFT");
+  const [trMode, setTrMode] = useState<TravelTransferMode>("bank_transfer");
   const [trRef, setTrRef] = useState("");
   const [trAmount, setTrAmount] = useState("");
   const [trRemarks, setTrRemarks] = useState("");
@@ -199,13 +200,9 @@ export function DealTravelAndBulkPoliciesCard({
               <CardTitle className="text-base">Travel Posting</CardTitle>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <span>Posted Premium: {fmtPKR(Number(postedNet.toFixed(2)))}</span>
-                <Badge variant={diff.isZero() ? "secondary" : "destructive"}>
-                  {balanceLabel}
-                </Badge>
+                <Badge variant={diff.isZero() ? "secondary" : "destructive"}>{balanceLabel}</Badge>
                 {approvalRequired && (
-                  <Badge variant="destructive">
-                    Commission &gt;45% Approval Required
-                  </Badge>
+                  <Badge variant="destructive">Commission &gt;45% Approval Required</Badge>
                 )}
               </div>
             </div>
@@ -251,12 +248,12 @@ export function DealTravelAndBulkPoliciesCard({
               <Input
                 placeholder="Premium"
                 value={premium}
-                onChange={(e) => setPremium(e.target.value)}
+                onChange={(e) => setPremium(sanitizeMoneyInput(e.target.value))}
               />
               <Input
                 placeholder="Comm %"
                 value={commPct}
-                onChange={(e) => setCommPct(e.target.value)}
+                onChange={(e) => setCommPct(sanitizeMoneyInput(e.target.value))}
               />
               <div className="flex gap-1">
                 <Input
@@ -332,27 +329,25 @@ export function DealTravelAndBulkPoliciesCard({
           <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
             <CardTitle className="text-base">Amount Transfer Details</CardTitle>
             <Badge
-              variant={
-                totalTransferred.minus(postedNet).isZero()
-                  ? "secondary"
-                  : "destructive"
-              }
+              variant={totalTransferred.minus(postedNet).isZero() ? "secondary" : "destructive"}
             >
               Transferred: {fmtPKR(Number(totalTransferred.toFixed(2)))}
             </Badge>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              <Input
-                type="date"
-                value={trDate}
-                onChange={(e) => setTrDate(e.target.value)}
-              />
-              <Input
-                placeholder="Mode / Bank"
+              <Input type="date" value={trDate} onChange={(e) => setTrDate(e.target.value)} />
+              <select
                 value={trMode}
-                onChange={(e) => setTrMode(e.target.value)}
-              />
+                onChange={(e) => setTrMode(e.target.value as TravelTransferMode)}
+                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+              >
+                <option value="bank_transfer">Bank Transfer</option>
+                <option value="cheque">Cheque</option>
+                <option value="cash">Cash</option>
+                <option value="online">Online</option>
+                <option value="other">Other</option>
+              </select>
               <Input
                 placeholder="TID / Ref"
                 value={trRef}
@@ -361,7 +356,7 @@ export function DealTravelAndBulkPoliciesCard({
               <Input
                 placeholder="Amount (PKR)"
                 value={trAmount}
-                onChange={(e) => setTrAmount(e.target.value)}
+                onChange={(e) => setTrAmount(sanitizeMoneyInput(e.target.value))}
               />
               <div className="flex gap-1">
                 <Input
@@ -377,7 +372,7 @@ export function DealTravelAndBulkPoliciesCard({
                       const res = await addTravelTransferAction({
                         dealId,
                         transferDate: trDate,
-                        transferMode: trMode.trim() || "IBFT",
+                        transferMode: trMode,
                         transferRef: trRef.trim() || null,
                         amount: trAmount.trim() || "0",
                         remarks: trRemarks.trim() || null,
@@ -417,9 +412,7 @@ export function DealTravelAndBulkPoliciesCard({
                         <td className="p-2">{t.transferDate}</td>
                         <td className="p-2">{t.transferMode}</td>
                         <td className="p-2">{t.transferRef ?? "—"}</td>
-                        <td className="p-2 text-right tabular-nums">
-                          {fmtPKR(Number(t.amount))}
-                        </td>
+                        <td className="p-2 text-right tabular-nums">{fmtPKR(Number(t.amount))}</td>
                         <td className="p-2">{t.remarks ?? "—"}</td>
                         <td className="p-2 text-right">
                           <Button
@@ -451,92 +444,92 @@ export function DealTravelAndBulkPoliciesCard({
       )}
 
       {showBulkPolicies && (
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">Bulk Cover Note &amp; Policy Details</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-            <Input
-              placeholder="Cover Note #"
-              value={coverNoteNumber}
-              onChange={(e) => setCoverNoteNumber(e.target.value)}
-            />
-            <Input
-              placeholder="Policy #"
-              value={bulkPolicyNumber}
-              onChange={(e) => setBulkPolicyNumber(e.target.value)}
-            />
-            <Input
-              placeholder="Remarks"
-              value={bulkRemarks}
-              onChange={(e) => setBulkRemarks(e.target.value)}
-            />
-            <Input
-              placeholder="Gross Premium"
-              value={bulkGross}
-              onChange={(e) => setBulkGross(e.target.value)}
-            />
-            <div className="flex gap-1">
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Bulk Cover Note &amp; Policy Details</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <Input
-                placeholder="Net Premium"
-                value={bulkNet}
-                onChange={(e) => setBulkNet(e.target.value)}
+                placeholder="Cover Note #"
+                value={coverNoteNumber}
+                onChange={(e) => setCoverNoteNumber(e.target.value)}
               />
-              <Button size="icon" disabled={isPending} onClick={handleAddPolicy}>
-                <Plus className="h-4 w-4" />
-              </Button>
+              <Input
+                placeholder="Policy #"
+                value={bulkPolicyNumber}
+                onChange={(e) => setBulkPolicyNumber(e.target.value)}
+              />
+              <Input
+                placeholder="Remarks"
+                value={bulkRemarks}
+                onChange={(e) => setBulkRemarks(e.target.value)}
+              />
+              <Input
+                placeholder="Gross Premium"
+                value={bulkGross}
+                onChange={(e) => setBulkGross(sanitizeMoneyInput(e.target.value))}
+              />
+              <div className="flex gap-1">
+                <Input
+                  placeholder="Net Premium"
+                  value={bulkNet}
+                  onChange={(e) => setBulkNet(sanitizeMoneyInput(e.target.value))}
+                />
+                <Button size="icon" disabled={isPending} onClick={handleAddPolicy}>
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
             </div>
-          </div>
 
-          {policies.length > 0 && (
-            <div className="border rounded-md overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-muted/50">
-                  <tr>
-                    <th className="text-left p-2">Cover Note #</th>
-                    <th className="text-left p-2">Policy #</th>
-                    <th className="text-left p-2">Remarks</th>
-                    <th className="text-right p-2">Gross</th>
-                    <th className="text-right p-2">Net</th>
-                    <th className="p-2" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {policies.map((p) => (
-                    <tr key={p.id} className="border-t">
-                      <td className="p-2">{p.coverNoteNumber ?? "—"}</td>
-                      <td className="p-2">{p.policyNumber ?? "—"}</td>
-                      <td className="p-2">{p.remarks ?? "—"}</td>
-                      <td className="p-2 text-right">{fmtPKR(Number(p.grossPremium))}</td>
-                      <td className="p-2 text-right">{fmtPKR(Number(p.netPremium))}</td>
-                      <td className="p-2 text-right">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="h-6 w-6"
-                          disabled={isPending}
-                          onClick={() =>
-                            startTransition(async () => {
-                              await deleteDealPolicyAction({
-                                policyId: p.id,
-                                dealId,
-                              });
-                              router.refresh();
-                            })
-                          }
-                        >
-                          <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                        </Button>
-                      </td>
+            {policies.length > 0 && (
+              <div className="border rounded-md overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th className="text-left p-2">Cover Note #</th>
+                      <th className="text-left p-2">Policy #</th>
+                      <th className="text-left p-2">Remarks</th>
+                      <th className="text-right p-2">Gross</th>
+                      <th className="text-right p-2">Net</th>
+                      <th className="p-2" />
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </CardContent>
-      </Card>
+                  </thead>
+                  <tbody>
+                    {policies.map((p) => (
+                      <tr key={p.id} className="border-t">
+                        <td className="p-2">{p.coverNoteNumber ?? "—"}</td>
+                        <td className="p-2">{p.policyNumber ?? "—"}</td>
+                        <td className="p-2">{p.remarks ?? "—"}</td>
+                        <td className="p-2 text-right">{fmtPKR(Number(p.grossPremium))}</td>
+                        <td className="p-2 text-right">{fmtPKR(Number(p.netPremium))}</td>
+                        <td className="p-2 text-right">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-6 w-6"
+                            disabled={isPending}
+                            onClick={() =>
+                              startTransition(async () => {
+                                await deleteDealPolicyAction({
+                                  policyId: p.id,
+                                  dealId,
+                                });
+                                router.refresh();
+                              })
+                            }
+                          >
+                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
       )}
     </div>
   );

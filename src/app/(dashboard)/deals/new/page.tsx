@@ -1,4 +1,4 @@
-import { asc, eq, inArray, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import {
   appSettings,
@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function NewDealPage() {
   const scope = await getServerVisibilityScope();
 
-  const clientWhere = scope.all
+  const clientVisibility = scope.all
     ? undefined
     : scope.role === "team_lead"
       ? scope.ledTeamIds.length > 0
@@ -28,6 +28,11 @@ export default async function NewDealPage() {
           )
         : eq(clients.doId, scope.profileId)
       : or(eq(clients.doId, scope.profileId), eq(clients.createdBy, scope.profileId));
+
+  // Soft-deleted clients must never reappear in the picker.
+  const clientWhere = clientVisibility
+    ? and(isNull(clients.deletedAt), clientVisibility)
+    : isNull(clients.deletedAt);
 
   const [
     clientRows,
@@ -97,6 +102,7 @@ export default async function NewDealPage() {
       typeOptions={typeRows.map((t) => ({ value: t.id, label: t.name }))}
       stageOptions={stageRows.map((s) => ({ value: s.id, label: s.name }))}
       lostStageIds={stageRows.filter((s) => s.isLost).map((s) => s.id)}
+      wonStageIds={stageRows.filter((s) => s.isWon).map((s) => s.id)}
       sourceOptions={sourceRows.map((s) => ({ value: s.id, label: s.name }))}
       doOptions={staffRows.map((p) => ({
         value: p.id,

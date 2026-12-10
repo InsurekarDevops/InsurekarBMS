@@ -88,7 +88,7 @@ export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
   if (!profile) {
     const clerkUser = await currentUser();
     const primaryEmail = clerkUser?.emailAddresses?.[0];
-    const email = primaryEmail?.emailAddress;
+    const email = primaryEmail?.emailAddress?.trim().toLowerCase();
     if (!email) {
       throw new Error("Unauthorized: User email not found in session");
     }

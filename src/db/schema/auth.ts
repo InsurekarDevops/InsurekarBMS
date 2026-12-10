@@ -10,6 +10,7 @@ import {
   index,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { appRoleEnum } from "./enums";
 
 export const teams = pgTable("teams", {
@@ -65,6 +66,9 @@ export const profiles = pgTable(
   },
   (table) => [
     uniqueIndex("idx_profiles_clerk_user_id").on(table.clerkUserId),
+    uniqueIndex("uq_profiles_active_email")
+      .on(sql`lower(btrim(${table.email}))`)
+      .where(sql`employment_status IS DISTINCT FROM 'terminated'`),
     index("idx_profiles_team_id").on(table.teamId),
   ],
 );

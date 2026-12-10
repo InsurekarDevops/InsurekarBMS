@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
@@ -14,19 +14,26 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
-import { createDealAction } from "@/actions/deals.actions";
+import {
+  checkPolicyNumberAction,
+  createDealAction,
+  updateDealPaymentProofAction,
+} from "@/actions/deals.actions";
 import { PaymentScheduleBuilder } from "@/components/deals/PaymentScheduleBuilder";
 import {
   TravelBulkPolicies,
   emptyTravelRow,
   emptyTransferRow,
   type TravelPolicyRow,
+  type TravelTransferMode,
   type TravelTransferRow,
 } from "@/components/deals/TravelBulkPolicies";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
-import { fmtPKR } from "@/lib/format";
+import { calculateDealFinancials } from "@/lib/calc";
+import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
 import { toast } from "sonner";
 import { ArrowLeft, Save } from "lucide-react";
 
@@ -40,6 +47,7 @@ interface NewDealClientProps {
   typeOptions: SearchableOption[];
   stageOptions: SearchableOption[];
   lostStageIds?: string[];
+  wonStageIds?: string[];
   sourceOptions: SearchableOption[];
   doOptions: SearchableOption[];
 }
@@ -54,10 +62,12 @@ export function NewDealClient({
   typeOptions,
   stageOptions,
   lostStageIds = [],
+  wonStageIds = [],
   sourceOptions,
   doOptions,
 }: NewDealClientProps) {
   const router = useRouter();
+  const submittingRef = useRef(false);
   const [submissionKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -123,13 +133,15 @@ export function NewDealClient({
 
   const canSeeFullCalculations = role === "admin" || role === "management";
   const selectedTypeLabel = typeOptions.find((t) => t.value === typeId)?.label ?? "";
-  const isTravel = /travel/i.test(selectedTypeLabel);
 
   const isTravelProduct = useMemo(
-    () =>
-      (typeOptions.find((t) => t.value === typeId)?.label ?? "").toLowerCase().includes("travel"),
-    [typeOptions, typeId],
+    () => selectedTypeLabel.toLowerCase().includes("travel"),
+    [selectedTypeLabel],
   );
+
+  const isWonStage = useMemo(() => wonStageIds.includes(stageId), [wonStageIds, stageId]);
+  const isStandardBulk = policyType === "bulk" && !isTravelProduct;
+  const isTravelBulk = policyType === "bulk" && isTravelProduct;
 
   const lockedCommissionRate = useMemo(() => {
     if (!companyId || !typeId) return null;
@@ -139,92 +151,174 @@ export function NewDealClient({
 
   const effectiveCommissionPct = lockedCommissionRate ?? commissionPct;
 
-  const liveCalc = useMemo(() => {
+  // Percentage B2B is always derived from gross premium (DB trigger parity).
+  const b2bAmount = useMemo(() => {
     try {
       const gross = new Decimal(grossPremium || 0);
-      const net = new Decimal(netPremium || 0);
-      const commPct = new Decimal(effectiveCommissionPct || 0).div(100);
-      const mktgPct = new Decimal(marketingPct || 0).div(100);
-      const basePct = new Decimal(defaultBasePercentage || 13);
-
-      const commBeforeTax = net.times(commPct);
-      const commTax = commBeforeTax.times(0.17);
-      const commAfterTax = commBeforeTax.minus(commTax);
-
-      const mktgBeforeTax = net.times(mktgPct);
-      const mktgTax = mktgBeforeTax.times(0.09);
-      const mktgAfterTax = mktgBeforeTax.minus(mktgTax);
-
-      const loading = new Decimal(loadingAmount || 0);
-      const b2bVal =
-        b2bCommissionType === "percentage"
-          ? net.times(new Decimal(b2bCommission || 0).div(100))
-          : new Decimal(b2bCommission || 0);
-
-      const totalIncome = commAfterTax.plus(mktgAfterTax).plus(loading).minus(b2bVal);
-      const incomePct = net.gt(0) ? totalIncome.div(net).times(100) : new Decimal(0);
-      const tagged = net.times(basePct.div(100));
-
-      return {
-        gross: gross.toNumber(),
-        net: net.toNumber(),
-        commBeforeTax: commBeforeTax.toNumber(),
-        commTax: commTax.toNumber(),
-        commAfterTax: commAfterTax.toNumber(),
-        mktgBeforeTax: mktgBeforeTax.toNumber(),
-        mktgTax: mktgTax.toNumber(),
-        mktgAfterTax: mktgAfterTax.toNumber(),
-        totalIncome: totalIncome.toNumber(),
-        incomePct: incomePct.toFixed(2),
-        basePct: basePct.toFixed(2),
-        tagged: tagged.toNumber(),
-      };
+      return b2bCommissionType === "percentage"
+        ? gross.times(new Decimal(b2bCommission || 0).div(100))
+        : new Decimal(b2bCommission || 0);
     } catch {
-      return {
-        gross: 0,
-        net: 0,
-        commBeforeTax: 0,
-        commTax: 0,
-        commAfterTax: 0,
-        mktgBeforeTax: 0,
-        mktgTax: 0,
-        mktgAfterTax: 0,
-        totalIncome: 0,
-        incomePct: "0.00",
-        basePct: String(defaultBasePercentage || "13"),
-        tagged: 0,
-      };
+      return new Decimal(0);
     }
-  }, [
-    grossPremium,
-    netPremium,
-    effectiveCommissionPct,
-    marketingPct,
-    loadingAmount,
-    b2bCommission,
-    b2bCommissionType,
-    defaultBasePercentage,
-  ]);
+  }, [grossPremium, b2bCommission, b2bCommissionType]);
 
-  const taggedPreview = liveCalc.tagged.toFixed(2);
+  // Single source of truth — mirrors the DB generated columns (gross-based).
+  const liveCalc = useMemo(
+    () =>
+      calculateDealFinancials({
+        gross_premium: grossPremium,
+        net_premium: netPremium,
+        commission_percentage: effectiveCommissionPct,
+        marketing_budget_percentage: marketingPct,
+        loading: loadingAmount,
+        b2b_commission: b2bAmount.toFixed(2),
+        base_percentage: defaultBasePercentage,
+      }),
+    [
+      grossPremium,
+      netPremium,
+      effectiveCommissionPct,
+      marketingPct,
+      loadingAmount,
+      b2bAmount,
+      defaultBasePercentage,
+    ],
+  );
+
+  const [duplicateErrors, setDuplicateErrors] = useState<Record<number, string>>({});
+
+  const handleCheckDuplicate = async (index: number, policyNumber: string) => {
+    const trimmed = policyNumber.trim();
+    if (!trimmed) return;
+
+    const localDup = travelPolicies.findIndex(
+      (p, i) =>
+        i !== index &&
+        p.policyNumber.replace(/[^A-Za-z0-9]/g, "").toUpperCase() ===
+          trimmed.replace(/[^A-Za-z0-9]/g, "").toUpperCase(),
+    );
+    if (localDup >= 0) {
+      setDuplicateErrors((prev) => ({
+        ...prev,
+        [index]: `Duplicate of row ${localDup + 1} in this deal`,
+      }));
+      return;
+    }
+
+    const res = await checkPolicyNumberAction({ policyNumber: trimmed, kind: "travel" });
+    const conflict = res.data?.conflict as { reference?: string } | null | undefined;
+    setDuplicateErrors((prev) => {
+      const next = { ...prev };
+      if (conflict) {
+        next[index] = `Already used (${conflict.reference ?? "another deal"})`;
+      } else {
+        delete next[index];
+      }
+      return next;
+    });
+  };
+
+  const fail = (msg: string) => {
+    setSubmitError(msg);
+    toast.error(msg, { duration: Infinity });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (busy) return;
+    if (busy || submittingRef.current) return;
     setSubmitError(null);
+
     if (!clientId || !stageId) {
-      const msg = "Please select both a Client and a Deal Stage.";
-      setSubmitError(msg);
-      toast.error(msg, { duration: Infinity });
+      fail("Please select both a Client and a Deal Stage.");
       return;
     }
 
     if (isLostStage && !lostReason.trim()) {
-      const msg = "Lost Reason is required when selecting a Lost stage.";
-      setSubmitError(msg);
-      toast.error(msg, { duration: Infinity });
+      fail("Lost Reason is required when selecting a Lost stage.");
       return;
     }
+
+    if (isWonStage) {
+      if (!(Number(grossPremium) > 0)) {
+        fail("A Won deal requires a Gross Premium greater than 0.");
+        return;
+      }
+      if (receiptFiles.length === 0) {
+        fail("A Won deal requires at least one payment receipt upload.");
+        return;
+      }
+    }
+
+    if (isWonStage && isTravelProduct && !isTravelBulk) {
+      fail(
+        "Travel deals can only be created in a Won stage as a Bulk Policy with a Balanced posting.",
+      );
+      return;
+    }
+
+    if (paymentSchedule === "Custom" && customInstallments.length === 0) {
+      fail("A Custom schedule needs at least one instalment row.");
+      return;
+    }
+    if (paymentSchedule !== "Annually" && paymentSchedule !== "Custom" && !policyStartDate) {
+      fail("Policy Start is required to build the instalment plan.");
+      return;
+    }
+
+    const travelRows = travelPolicies.filter((p) => p.policyNumber.trim() !== "");
+    const transferRows = travelTransfers.filter((t) => Number(t.amount) > 0);
+
+    if (isTravelBulk) {
+      if (travelRows.length === 0) {
+        fail("Add at least one travel policy row.");
+        return;
+      }
+      const incompletePolicy = travelRows.findIndex(
+        (p) => !p.travelAgentName.trim() || !p.policyIssueDate,
+      );
+      if (incompletePolicy >= 0) {
+        fail(
+          `Travel row ${incompletePolicy + 1}: travel agent name and date of issue are required.`,
+        );
+        return;
+      }
+      const incompleteTransfer = transferRows.findIndex(
+        (t) => !t.transferDate || !t.transferMode.trim(),
+      );
+      if (incompleteTransfer >= 0) {
+        fail(`Transfer ${incompleteTransfer + 1}: transfer date and mode are required.`);
+        return;
+      }
+    }
+
+    const standardBulkRows = bulkRows
+      .filter(
+        (r) =>
+          r.policyNumber.trim() !== "" || Number(r.grossPremium) > 0 || Number(r.netPremium) > 0,
+      )
+      .map((r) => ({
+        coverNoteNumber: r.coverNote.trim() || null,
+        policyNumber: r.policyNumber.trim() || null,
+        grossPremium: r.grossPremium || "0",
+        netPremium: r.netPremium || "0",
+        remarks: r.remarks.trim() || null,
+      }));
+
+    if (isStandardBulk && standardBulkRows.length === 0) {
+      fail("Add at least one bulk policy row.");
+      return;
+    }
+
+    // Bulk totals come from the rows, never from a stale header value.
+    const submittedGross = isStandardBulk
+      ? String(standardBulkRows.reduce((sum, r) => sum + Number(r.grossPremium || 0), 0))
+      : grossPremium;
+    const submittedNet = isStandardBulk
+      ? String(standardBulkRows.reduce((sum, r) => sum + Number(r.netPremium || 0), 0))
+      : netPremium;
+
+    submittingRef.current = true;
     setBusy(true);
     const res = await createDealAction({
       submissionKey,
@@ -236,8 +330,8 @@ export function NewDealClient({
       sourceId: sourceId || null,
       assignedDoId: assignedDoId || null,
       city: city.trim() || null,
-      grossPremium,
-      netPremium,
+      grossPremium: submittedGross,
+      netPremium: submittedNet,
       commissionPercentage: effectiveCommissionPct,
       marketingBudgetPercentage: marketingPct,
       policyNumber: policyNumber || null,
@@ -252,31 +346,41 @@ export function NewDealClient({
         paymentSchedule === "Custom" && customInstallments.length > 0
           ? customInstallments
           : undefined,
-      travelPolicies:
-        isTravelProduct && policyType === "bulk"
-          ? travelPolicies
-              .filter((p) => p.policyNumber.trim() !== "")
-              .map((p, idx) => ({
-                serialNumber: p.serialNumber || String(idx + 1),
-                travelAgentName: p.travelAgentName || "",
-                policyIssueDate: p.policyIssueDate || "",
-                policyNumber: p.policyNumber.trim(),
-                premium: p.premium || "0",
-                commissionPercentage: p.commissionPercentage || "0",
-              }))
-          : undefined,
+      travelPolicies: isTravelBulk
+        ? travelRows.map((p, idx) => ({
+            serialNumber: p.serialNumber || String(idx + 1),
+            travelAgentName: p.travelAgentName.trim(),
+            policyIssueDate: p.policyIssueDate,
+            policyNumber: p.policyNumber.trim(),
+            premium: p.premium || "0",
+            commissionPercentage: p.commissionPercentage || "0",
+          }))
+        : undefined,
+      travelTransfers: isTravelBulk
+        ? transferRows.map((t) => ({
+            transferDate: t.transferDate,
+            transferMode: t.transferMode as TravelTransferMode,
+            transferRef: t.transferRef.trim(),
+            amount: t.amount,
+            remarks: t.remarks.trim() || undefined,
+          }))
+        : undefined,
+      bulkPolicies: isStandardBulk ? standardBulkRows : undefined,
       loading: loadingAmount || "0",
       paymentDestination,
       paymentMode: paymentMethod || null,
       paymentReceiveDate: paymentReceiveDate || null,
       transactionReference: transactionRef || null,
       paymentRemarks: paymentRemarks || null,
+      b2bTakerName: b2bTakerName.trim() || null,
       b2bCommissionType,
-      b2bCommission: b2bCommission || "0",
+      b2bCommission: b2bAmount.toFixed(2),
+      b2bCommissionPercentage: b2bCommissionType === "percentage" ? b2bCommission || "0" : "0",
       lostReason: isLostStage ? lostReason.trim() : null,
       notes: notes || null,
     });
     if (res.error) {
+      submittingRef.current = false;
       setBusy(false);
       setSubmitError(res.error);
       toast.error(res.error, { duration: Infinity });
@@ -286,6 +390,7 @@ export function NewDealClient({
     const createdDealId = res.data?.dealId;
     if (createdDealId && receiptFiles.length > 0) {
       let failed = 0;
+      let firstKey: string | undefined;
       for (const file of receiptFiles) {
         const up = await uploadDocumentToR2({
           file,
@@ -293,7 +398,15 @@ export function NewDealClient({
           entityId: createdDealId,
           docType: "Payment Receipt",
         });
-        if (up.error) failed++;
+        if (up.error) {
+          failed++;
+        } else if (!firstKey) {
+          firstKey = up.key ?? up.document?.storagePath;
+        }
+      }
+      if (firstKey) {
+        // Persist proof on the deal so Won deals are auditable, not just filed.
+        await updateDealPaymentProofAction({ dealId: createdDealId, storagePath: firstKey });
       }
       if (failed > 0) {
         toast.warning(
@@ -312,8 +425,8 @@ export function NewDealClient({
         companyName: companyOptions.find((c) => c.value === companyId)?.label ?? "—",
         typeName: typeOptions.find((t) => t.value === typeId)?.label ?? "—",
         stageName: stageOptions.find((s) => s.value === stageId)?.label ?? "—",
-        grossPremium,
-        netPremium,
+        grossPremium: submittedGross,
+        netPremium: submittedNet,
       });
     } else {
       router.push("/deals");
@@ -485,7 +598,8 @@ export function NewDealClient({
                   onChange={(e) => {
                     const val = e.target.value;
                     setPolicyStartDate(val);
-                    if (val) {
+                    // Travel covers vary in length; never auto-fill its end date.
+                    if (val && !isTravelProduct) {
                       const d = new Date(val);
                       d.setFullYear(d.getFullYear() + 1);
                       d.setDate(d.getDate() - 1);
@@ -496,7 +610,9 @@ export function NewDealClient({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="policyEndDate">Policy End (auto +1 solar year)</Label>
+                <Label htmlFor="policyEndDate">
+                  Policy End {isTravelProduct ? "" : "(auto +1 solar year)"}
+                </Label>
                 <Input
                   id="policyEndDate"
                   type="date"
@@ -558,8 +674,8 @@ export function NewDealClient({
               }}
               transfers={travelTransfers}
               onTransfersChange={setTravelTransfers}
-              duplicateErrors={{}}
-              onCheckDuplicate={async () => {}}
+              duplicateErrors={duplicateErrors}
+              onCheckDuplicate={handleCheckDuplicate}
               disabled={busy}
             />
           )}
@@ -633,7 +749,7 @@ export function NewDealClient({
                             inputMode="decimal"
                             value={row.grossPremium}
                             onChange={(e) => {
-                              const val = e.target.value.replace(/[^0-9.]/g, "");
+                              const val = sanitizeMoneyInput(e.target.value);
                               const next = [...bulkRows];
                               next[idx] = { ...row, grossPremium: val };
                               setBulkRows(next);
@@ -653,7 +769,7 @@ export function NewDealClient({
                             inputMode="decimal"
                             value={row.netPremium}
                             onChange={(e) => {
-                              const val = e.target.value.replace(/[^0-9.]/g, "");
+                              const val = sanitizeMoneyInput(e.target.value);
                               const next = [...bulkRows];
                               next[idx] = { ...row, netPremium: val };
                               setBulkRows(next);
@@ -724,8 +840,15 @@ export function NewDealClient({
                     inputMode="decimal"
                     required
                     value={grossPremium}
-                    onChange={(e) => setGrossPremium(e.target.value)}
+                    readOnly={isStandardBulk}
+                    className={isStandardBulk ? "bg-muted text-muted-foreground" : undefined}
+                    onChange={(e) => setGrossPremium(sanitizeMoneyInput(e.target.value))}
                   />
+                  {isStandardBulk && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Summed from the bulk policy rows above.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -736,8 +859,15 @@ export function NewDealClient({
                     inputMode="decimal"
                     required
                     value={netPremium}
-                    onChange={(e) => setNetPremium(e.target.value)}
+                    readOnly={isStandardBulk}
+                    className={isStandardBulk ? "bg-muted text-muted-foreground" : undefined}
+                    onChange={(e) => setNetPremium(sanitizeMoneyInput(e.target.value))}
                   />
+                  {isStandardBulk && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Summed from the bulk policy rows above.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -762,7 +892,7 @@ export function NewDealClient({
                     }
                     onChange={(e) => {
                       if (lockedCommissionRate === null) {
-                        setCommissionPct(e.target.value);
+                        setCommissionPct(sanitizeMoneyInput(e.target.value));
                       }
                     }}
                   />
@@ -775,7 +905,7 @@ export function NewDealClient({
                     type="text"
                     inputMode="decimal"
                     value={marketingPct}
-                    onChange={(e) => setMarketingPct(e.target.value)}
+                    onChange={(e) => setMarketingPct(sanitizeMoneyInput(e.target.value))}
                   />
                 </div>
 
@@ -786,7 +916,7 @@ export function NewDealClient({
                     type="text"
                     inputMode="decimal"
                     value={loadingAmount}
-                    onChange={(e) => setLoadingAmount(e.target.value)}
+                    onChange={(e) => setLoadingAmount(sanitizeMoneyInput(e.target.value))}
                   />
                 </div>
 
@@ -814,16 +944,17 @@ export function NewDealClient({
                   <span className="text-muted-foreground">
                     Tagged Premium ({defaultBasePercentage}% snapshot)
                   </span>
-                  <span className="font-semibold">{fmtPKR(Number(taggedPreview))}</span>
+                  <span className="font-semibold">{fmtPKR(liveCalc.tagged_premium)}</span>
                 </div>
 
                 <div className="md:col-span-2 space-y-1.5">
                   <Label htmlFor="notes">Notes</Label>
-                  <Input
+                  <Textarea
                     id="notes"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="Optional deal remarks..."
+                    rows={3}
                   />
                 </div>
               </CardContent>
@@ -839,7 +970,7 @@ export function NewDealClient({
                       "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom"
                   }
                   onScheduleTypeChange={(t) => setPaymentSchedule(t)}
-                  totalAmount={grossPremium}
+                  totalAmount={netPremium}
                   policyStartDate={policyStartDate || new Date().toISOString().slice(0, 10)}
                   customInstallments={customInstallments}
                   onCustomInstallmentsChange={setCustomInstallments}
@@ -848,10 +979,14 @@ export function NewDealClient({
             </Card>
           )}
 
-          {paymentDestination === "company" && (
+          {(paymentDestination === "company" || isWonStage) && (
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">Payment to Company — Collection Details</CardTitle>
+                <CardTitle className="text-base">
+                  {paymentDestination === "company"
+                    ? "Payment to Company — Collection Details"
+                    : "Collection Details"}
+                </CardTitle>
               </CardHeader>
               <CardContent className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div className="space-y-1.5">
@@ -896,7 +1031,10 @@ export function NewDealClient({
                   />
                 </div>
                 <div className="md:col-span-3 space-y-1.5">
-                  <Label htmlFor="paymentReceipts">Payment Receipts (attach one or more)</Label>
+                  <Label htmlFor="paymentReceipts">
+                    Payment Receipts (attach one or more)
+                    {isWonStage && <span className="text-destructive"> *</span>}
+                  </Label>
                   <Input
                     id="paymentReceipts"
                     type="file"
@@ -954,7 +1092,7 @@ export function NewDealClient({
                   type="text"
                   inputMode="decimal"
                   value={b2bCommission}
-                  onChange={(e) => setB2bCommission(e.target.value)}
+                  onChange={(e) => setB2bCommission(sanitizeMoneyInput(e.target.value))}
                 />
               </div>
             </CardContent>
@@ -973,7 +1111,7 @@ export function NewDealClient({
           </div>
         </form>
 
-        {!isTravel && (
+        {!isTravelBulk && (
           <Card className="lg:col-span-4 lg:sticky lg:top-6">
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-semibold">
@@ -985,63 +1123,79 @@ export function NewDealClient({
                 <>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Gross Premium</span>
-                    <span className="font-medium tabular-nums">{fmtPKR(liveCalc.gross)}</span>
+                    <span className="font-medium tabular-nums">
+                      {fmtPKR(liveCalc.gross_premium)}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Net Premium (manual)</span>
-                    <span className="font-medium tabular-nums">{fmtPKR(liveCalc.net)}</span>
+                    <span className="font-medium tabular-nums">{fmtPKR(liveCalc.net_premium)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Commission Before Tax</span>
                     <span className="font-medium tabular-nums">
-                      {fmtPKR(liveCalc.commBeforeTax)}
+                      {fmtPKR(liveCalc.commission_before_tax)}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Commission Tax (17%)</span>
-                    <span className="font-medium tabular-nums">{fmtPKR(liveCalc.commTax)}</span>
+                    <span className="font-medium tabular-nums">
+                      {fmtPKR(liveCalc.commission_tax)}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Commission After Tax</span>
                     <span className="font-medium tabular-nums">
-                      {fmtPKR(liveCalc.commAfterTax)}
+                      {fmtPKR(liveCalc.commission_after_tax)}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Marketing Before Tax</span>
                     <span className="font-medium tabular-nums">
-                      {fmtPKR(liveCalc.mktgBeforeTax)}
+                      {fmtPKR(liveCalc.marketing_before_tax)}
                     </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Marketing Tax (9%)</span>
-                    <span className="font-medium tabular-nums">{fmtPKR(liveCalc.mktgTax)}</span>
+                    <span className="font-medium tabular-nums">
+                      {fmtPKR(liveCalc.marketing_tax)}
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Marketing After Tax</span>
                     <span className="font-medium tabular-nums">
-                      {fmtPKR(liveCalc.mktgAfterTax)}
+                      {fmtPKR(liveCalc.marketing_after_tax)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">B2B Commission</span>
+                    <span className="font-medium tabular-nums">
+                      {fmtPKR(liveCalc.b2b_commission)}
                     </span>
                   </div>
                   <div className="border-t pt-2.5 flex justify-between font-semibold">
                     <span>Total Income</span>
-                    <span className="tabular-nums">{fmtPKR(liveCalc.totalIncome)}</span>
+                    <span className="tabular-nums">{fmtPKR(liveCalc.total_income)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Income %</span>
-                    <span className="font-medium tabular-nums">{liveCalc.incomePct}%</span>
+                    <span className="font-medium tabular-nums">
+                      {liveCalc.income_percentage.toFixed(2)}%
+                    </span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">
-                      Tagged Premium % (base {defaultBasePercentage}%)
+                      Tagged Premium % (against base {defaultBasePercentage}%)
                     </span>
-                    <span className="font-medium tabular-nums">{liveCalc.basePct}%</span>
+                    <span className="font-medium tabular-nums">
+                      {liveCalc.tagged_premium_percentage.toFixed(2)}%
+                    </span>
                   </div>
                 </>
               )}
               <div className="flex justify-between font-semibold">
                 <span>Tagged Premium</span>
-                <span className="tabular-nums">{fmtPKR(liveCalc.tagged)}</span>
+                <span className="tabular-nums">{fmtPKR(liveCalc.tagged_premium)}</span>
               </div>
             </CardContent>
           </Card>

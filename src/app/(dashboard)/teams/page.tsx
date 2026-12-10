@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { asc } from "drizzle-orm";
+import { and, asc, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { profiles, teams } from "@/db/schema";
 import { assertAdmin } from "@/lib/rbac";
@@ -25,6 +25,12 @@ export default async function TeamsPage() {
         teamId: profiles.teamId,
       })
       .from(profiles)
+      .where(
+        and(
+          eq(profiles.isLocked, false),
+          ne(profiles.employmentStatus, "terminated"),
+        ),
+      )
       .orderBy(asc(profiles.fullName)),
   ]);
 

@@ -1,14 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { count, eq } from "drizzle-orm";
+import { and, count, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { clerkClient } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { profiles, teams, userRoles } from "@/db/schema";
 import { assertAdmin, assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
-import { assertUserDeletable } from "@/lib/services/user-lifecycle.service";
+import {
+  assertUserDeletable,
+  assertUserLockChangeAllowed,
+  assertUserRoleChangeAllowed,
+} from "@/lib/services/user-lifecycle.service";
 
 function toClerkValidationError(err: unknown, fallback: string): Error {
   const clerkErr = err as {
@@ -45,13 +49,73 @@ export async function createTeamAction(input: z.infer<typeof CreateTeamSchema>) 
   });
 }
 
+/**
+ * Assigning a lead from `/teams` must complete the setup: the user's role and
+ * `profiles.team_id` are what RBAC/scopes actually read, so writing only
+ * `teams.lead_id` left a "lead" who had no supervisory access.
+ */
 export async function updateTeamLeadAction(input: { teamId: string; leadId: string | null }) {
   return safeActionHandler(async () => {
     await assertAdmin();
     const teamId = z.string().uuid().parse(input.teamId);
     const leadId = input.leadId ? z.string().uuid().parse(input.leadId) : null;
-    await db.update(teams).set({ leadId, updatedAt: new Date() }).where(eq(teams.id, teamId));
+
+    await db.transaction(async (tx) => {
+      const [team] = await tx
+        .select({ id: teams.id, leadId: teams.leadId })
+        .from(teams)
+        .where(eq(teams.id, teamId));
+      if (!team) throw new Error("Not Found: Team does not exist.");
+
+      await tx
+        .update(teams)
+        .set({ leadId, updatedAt: new Date() })
+        .where(eq(teams.id, teamId));
+
+      if (!leadId) return;
+
+      const lead = await tx.query.profiles.findFirst({
+        where: eq(profiles.id, leadId),
+        columns: { id: true, employmentStatus: true, isLocked: true },
+        with: { roles: { columns: { role: true } } },
+      });
+      if (!lead) throw new Error("Not Found: Team lead does not exist.");
+      if (lead.isLocked || lead.employmentStatus === "terminated") {
+        throw new Error("Validation: A locked or terminated user cannot lead a team.");
+      }
+
+      const currentRole = lead.roles[0]?.role ?? "do";
+      await tx.update(profiles).set({ teamId, updatedAt: new Date() }).where(eq(profiles.id, leadId));
+
+      // Never demote an admin/management user who happens to lead a team.
+      if (currentRole === "do") {
+        await tx.delete(userRoles).where(eq(userRoles.userId, leadId));
+        await tx.insert(userRoles).values({ userId: leadId, role: "team_lead" });
+
+        const clerkProfile = await tx.query.profiles.findFirst({
+          where: eq(profiles.id, leadId),
+          columns: { clerkUserId: true },
+        });
+        if (clerkProfile?.clerkUserId) {
+          try {
+            const clerk = await clerkClient();
+            const clerkUser = await clerk.users.getUser(clerkProfile.clerkUserId);
+            await clerk.users.updateUser(clerkProfile.clerkUserId, {
+              publicMetadata: {
+                ...clerkUser.publicMetadata,
+                invited: true,
+                role: "team_lead",
+              },
+            });
+          } catch (err) {
+            console.error("[updateTeamLeadAction] Clerk metadata sync failed:", err);
+          }
+        }
+      }
+    });
+
     revalidatePath("/teams");
+    revalidatePath("/users");
     return { updated: true };
   });
 }
@@ -132,18 +196,53 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
   return safeActionHandler(async () => {
     await assertAdmin();
     const parsed = CreateUserSchema.parse(input);
+    const email = parsed.email.trim().toLowerCase();
+
+    // Reuse an existing profile for the same address (rehire or an old row
+    // that was never linked to Clerk) instead of creating a duplicate email.
+    const localMatches = await db.query.profiles.findMany({
+      where: sql`lower(btrim(${profiles.email})) = ${email}`,
+      with: { roles: { columns: { role: true } } },
+    });
+    const activeMatches = localMatches.filter((p) => p.employmentStatus !== "terminated");
+    if (activeMatches.length > 1) {
+      throw new Error(
+        "Validation: More than one active profile uses this email. Fix the duplicates first.",
+      );
+    }
+    const existingProfile = activeMatches[0] ?? localMatches[0] ?? null;
 
     const clerk = await clerkClient();
-    const existing = await clerk.users.getUserList({
-      emailAddress: [parsed.email],
-    });
-    let clerkUserId = existing.data[0]?.id ?? null;
+    const clerkMatches = await clerk.users.getUserList({ emailAddress: [email] });
+    const clerkMatch = clerkMatches.data[0] ?? null;
+
+    if (
+      existingProfile?.clerkUserId &&
+      clerkMatch &&
+      existingProfile.clerkUserId !== clerkMatch.id
+    ) {
+      throw new Error(
+        "Validation: This email already belongs to another Clerk identity. Resolve the duplicate first.",
+      );
+    }
+    if (clerkMatch) {
+      const linked = await db.query.profiles.findFirst({
+        where: eq(profiles.clerkUserId, clerkMatch.id),
+        columns: { id: true },
+      });
+      if (linked && linked.id !== existingProfile?.id) {
+        throw new Error("Validation: This email is already linked to another user profile.");
+      }
+    }
+
+    let clerkUserId = existingProfile?.clerkUserId ?? clerkMatch?.id ?? null;
+    let createdClerkUserId: string | null = null;
 
     // `invited` is only writable with the Clerk secret key, so it is our proof
     // that an Admin created this account. requireSession() and the webhook both
     // refuse to provision anyone without it.
     const inviteMetadata = {
-      ...(existing.data[0]?.publicMetadata ?? {}),
+      ...(clerkMatch?.publicMetadata ?? {}),
       invited: true,
       role: parsed.role,
     };
@@ -152,13 +251,14 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
       if (!clerkUserId) {
         const [firstName, ...rest] = parsed.fullName.split(" ");
         const createdClerk = await clerk.users.createUser({
-          emailAddress: [parsed.email],
+          emailAddress: [email],
           firstName: firstName || undefined,
           lastName: rest.join(" ") || undefined,
           password: parsed.password,
           publicMetadata: inviteMetadata,
         });
         clerkUserId = createdClerk.id;
+        createdClerkUserId = createdClerk.id;
       } else {
         await clerk.users.updateUser(clerkUserId, {
           password: parsed.password,
@@ -176,41 +276,109 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
       columns: { id: true },
     });
 
-    const newId = linked?.id ?? crypto.randomUUID();
-    if (linked) {
-      await db
-        .update(profiles)
-        .set({
-          email: parsed.email,
-          fullName: parsed.fullName,
-          phone: parsed.phone ?? null,
-          designation: parsed.designation ?? null,
-          teamId: parsed.teamId ?? null,
-          updatedAt: new Date(),
-        })
-        .where(eq(profiles.id, newId));
-    } else {
-      await db.insert(profiles).values({
-        id: newId,
-        clerkUserId,
-        email: parsed.email,
-        fullName: parsed.fullName,
-        phone: parsed.phone ?? null,
-        designation: parsed.designation ?? null,
-        teamId: parsed.teamId ?? null,
+    const newId = existingProfile?.id ?? linked?.id ?? crypto.randomUUID();
+
+    try {
+      // Profile + role must land together: a silent role-insert failure used to
+      // leave an "admin" with no role row (provisioned as `do` by default).
+      await db.transaction(async (tx) => {
+        if (existingProfile || linked) {
+          const reactivating = existingProfile?.employmentStatus === "terminated";
+          await tx
+            .update(profiles)
+            .set({
+              clerkUserId,
+              email,
+              fullName: parsed.fullName,
+              phone: parsed.phone ?? null,
+              designation: parsed.designation ?? null,
+              teamId: parsed.teamId ?? null,
+              ...(reactivating ? { employmentStatus: "active", isLocked: false } : {}),
+              updatedAt: new Date(),
+            })
+            .where(eq(profiles.id, newId));
+        } else {
+          await tx.insert(profiles).values({
+            id: newId,
+            clerkUserId,
+            email,
+            fullName: parsed.fullName,
+            phone: parsed.phone ?? null,
+            designation: parsed.designation ?? null,
+            teamId: parsed.teamId ?? null,
+            employmentStatus: "active",
+          });
+        }
+
+        // One role per user: replace rather than accumulate.
+        await tx.delete(userRoles).where(eq(userRoles.userId, newId));
+        await tx.insert(userRoles).values({
+          userId: newId,
+          role: parsed.role,
+        });
       });
+    } catch (err) {
+      // Do not leave an invited Clerk identity behind for a user we failed to
+      // create — it could provision itself on first sign-in.
+      if (createdClerkUserId) {
+        await clerk.users.deleteUser(createdClerkUserId).catch((cleanupErr) => {
+          console.error("[createUserAction] Clerk rollback failed:", cleanupErr);
+        });
+      }
+      throw err;
     }
 
-    // One role per user: replace rather than accumulate.
-    await db.delete(userRoles).where(eq(userRoles.userId, newId));
-    await db.insert(userRoles).values({
-      userId: newId,
-      role: parsed.role,
-    });
+    // keep the team lead pointer in step with the role/team assignment
+    await syncTeamLeadForProfile(newId, parsed.role, parsed.teamId ?? null);
+
     revalidatePath("/users");
     revalidatePath("/teams");
     return { id: newId };
   });
+}
+
+/**
+ * `teams.lead_id` is the source of truth for supervisory scopes (targets,
+ * review queue, deal `team_lead_id`). Assigning the `team_lead` role used to
+ * only touch `profiles.team_id`, so the lead was never recognised.
+ */
+async function syncTeamLeadForProfile(
+  profileId: string,
+  role: "admin" | "management" | "team_lead" | "do",
+  teamId: string | null,
+): Promise<void> {
+  if (role === "team_lead" && teamId) {
+    await db.update(teams).set({ leadId: profileId }).where(eq(teams.id, teamId));
+    return;
+  }
+  // Demoted or moved: they can no longer be the lead of any team.
+  await db
+    .update(teams)
+    .set({ leadId: null })
+    .where(eq(teams.leadId, profileId));
+}
+
+const UpdateUserSchema = z.object({
+  userId: z.string().uuid("Validation: Invalid user ID"),
+  role: z.enum(["admin", "management", "team_lead", "do"]).optional(),
+  teamId: z.string().uuid("Validation: Invalid team ID").optional().nullable(),
+  isLocked: z.boolean().optional(),
+});
+
+/** Admins that can actually sign in: locked/terminated rows never count. */
+async function getActiveAdminCount(): Promise<number> {
+  const [row] = await db
+    .select({ total: count() })
+    .from(userRoles)
+    .innerJoin(profiles, eq(profiles.id, userRoles.userId))
+    .where(
+      and(
+        eq(userRoles.role, "admin"),
+        eq(profiles.isLocked, false),
+        or(isNull(profiles.employmentStatus), ne(profiles.employmentStatus, "terminated")),
+      ),
+    );
+  return Number(row?.total ?? 0);
 }
 
 export async function updateUserAction(input: {
@@ -220,25 +388,86 @@ export async function updateUserAction(input: {
   isLocked?: boolean;
 }) {
   return safeActionHandler(async () => {
-    await assertAdmin();
-    const userId = z.string().uuid().parse(input.userId);
-    if (input.teamId !== undefined || input.isLocked !== undefined) {
+    const session = await assertAdmin();
+    const parsed = UpdateUserSchema.parse(input);
+
+    const target = await db.query.profiles.findFirst({
+      where: eq(profiles.id, parsed.userId),
+      columns: { id: true, isLocked: true, clerkUserId: true, teamId: true },
+      with: { roles: { columns: { role: true } } },
+    });
+    if (!target) {
+      throw new Error("Not Found: User does not exist.");
+    }
+
+    const targetIsAdmin = target.roles.some((r) => r.role === "admin");
+    const needsAdminCount =
+      (parsed.role !== undefined && targetIsAdmin) || (parsed.isLocked === true && targetIsAdmin);
+    const activeAdminCount = needsAdminCount ? await getActiveAdminCount() : 0;
+
+    if (parsed.role !== undefined) {
+      assertUserRoleChangeAllowed({
+        actorProfileId: session.profileId,
+        targetProfileId: parsed.userId,
+        targetIsAdmin,
+        nextRole: parsed.role,
+        activeAdminCount,
+      });
+    }
+    if (parsed.isLocked !== undefined) {
+      assertUserLockChangeAllowed({
+        actorProfileId: session.profileId,
+        targetProfileId: parsed.userId,
+        targetIsAdmin,
+        nextLocked: parsed.isLocked,
+        activeAdminCount,
+      });
+    }
+
+    if (parsed.teamId !== undefined || parsed.isLocked !== undefined) {
       await db
         .update(profiles)
         .set({
-          ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
-          ...(input.isLocked !== undefined ? { isLocked: input.isLocked } : {}),
+          ...(parsed.teamId !== undefined ? { teamId: parsed.teamId } : {}),
+          ...(parsed.isLocked !== undefined ? { isLocked: parsed.isLocked } : {}),
           updatedAt: new Date(),
         })
-        .where(eq(profiles.id, userId));
+        .where(eq(profiles.id, parsed.userId));
     }
-    if (input.role !== undefined) {
+    if (parsed.role !== undefined) {
       // Replace instead of upsert: `user_roles` is unique per user (migration
       // 0033), and an `onConflictDoUpdate` on `user_id` alone used to throw on
       // every role change because no such constraint existed.
-      await db.delete(userRoles).where(eq(userRoles.userId, userId));
-      await db.insert(userRoles).values({ userId, role: input.role });
+      await db.delete(userRoles).where(eq(userRoles.userId, parsed.userId));
+      await db.insert(userRoles).values({ userId: parsed.userId, role: parsed.role });
+
+      // Keep Clerk metadata in step so a re-provision (JIT) cannot restore an
+      // old, more privileged role.
+      if (target.clerkUserId) {
+        try {
+          const clerk = await clerkClient();
+          const clerkUser = await clerk.users.getUser(target.clerkUserId);
+          await clerk.users.updateUser(target.clerkUserId, {
+            publicMetadata: {
+              ...clerkUser.publicMetadata,
+              invited: true,
+              role: parsed.role,
+            },
+          });
+        } catch (err) {
+          console.error("[updateUserAction] Clerk metadata sync failed:", err);
+        }
+      }
     }
+
+    // Keep `teams.lead_id` in step: role demotions must release the lead slot,
+    // and promoting/moving a team lead must claim it.
+    if (parsed.role !== undefined || parsed.teamId !== undefined) {
+      const targetRole = parsed.role ?? target.roles[0]?.role ?? "do";
+      const targetTeamId = parsed.teamId !== undefined ? parsed.teamId : target.teamId;
+      await syncTeamLeadForProfile(parsed.userId, targetRole, targetTeamId);
+    }
+
     revalidatePath("/users");
     revalidatePath("/teams");
     return { updated: true };
@@ -257,10 +486,12 @@ export async function resetUserPasswordAction(input: z.infer<typeof ResetUserPas
 
     const target = await db.query.profiles.findFirst({
       where: eq(profiles.id, parsed.userId),
+      with: { roles: { columns: { role: true } } },
     });
     if (!target) {
       throw new Error("Validation: User not found.");
     }
+    const targetRole = target.roles[0]?.role ?? "do";
 
     const clerk = await clerkClient();
     let clerkUserId = target.clerkUserId;
@@ -270,24 +501,44 @@ export async function resetUserPasswordAction(input: z.infer<typeof ResetUserPas
         const existing = await clerk.users.getUserList({
           emailAddress: [target.email],
         });
-        clerkUserId = existing.data[0]?.id ?? null;
-        if (!clerkUserId) {
+        const found = existing.data[0];
+        if (found) {
+          // Duplicate local emails must never let a reset change someone
+          // else's Clerk password.
+          const linkedProfile = await db.query.profiles.findFirst({
+            where: eq(profiles.clerkUserId, found.id),
+            columns: { id: true },
+          });
+          if (linkedProfile && linkedProfile.id !== target.id) {
+            throw new Error(
+              "Validation: This email is already linked to another user. Fix the duplicate profile first.",
+            );
+          }
+          clerkUserId = found.id;
+          await clerk.users.updateUser(found.id, {
+            password: parsed.newPassword,
+            signOutOfOtherSessions: true,
+            publicMetadata: {
+              ...(found.publicMetadata ?? {}),
+              invited: true,
+              role: targetRole,
+            },
+          });
+        } else {
           const [firstName, ...rest] = (target.fullName || target.email).split(" ");
           const createdClerk = await clerk.users.createUser({
             emailAddress: [target.email],
             firstName: firstName || undefined,
             lastName: rest.join(" ") || undefined,
             password: parsed.newPassword,
+            publicMetadata: { invited: true, role: targetRole },
           });
           clerkUserId = createdClerk.id;
-        } else {
-          await clerk.users.updateUser(clerkUserId, {
-            password: parsed.newPassword,
-          });
         }
       } else {
         await clerk.users.updateUser(clerkUserId, {
           password: parsed.newPassword,
+          signOutOfOtherSessions: true,
         });
       }
     } catch (err) {
@@ -322,10 +573,6 @@ export async function deleteUserAction(userId: string) {
       throw new Error("Validation: User not found.");
     }
 
-    const [adminRow] = await db
-      .select({ total: count() })
-      .from(userRoles)
-      .where(eq(userRoles.role, "admin"));
     const [targetAdminRow] = await db
       .select({ total: count() })
       .from(userRoles)
@@ -335,15 +582,19 @@ export async function deleteUserAction(userId: string) {
       actorProfileId: session.profileId,
       targetProfileId: targetId,
       targetIsAdmin: Number(targetAdminRow?.total ?? 0) > 0,
-      adminCount: Number(adminRow?.total ?? 0),
+      adminCount: await getActiveAdminCount(),
     });
 
     if (target.clerkUserId) {
       try {
         await (await clerkClient()).users.deleteUser(target.clerkUserId);
       } catch (err) {
-        // Local lock below still revokes access if Clerk is unreachable.
+        // Never delete the local profile while the Clerk identity survives:
+        // JIT would recreate it from the `invited` metadata on the next sign-in.
         console.error("[deleteUserAction] Clerk deletion failed:", err);
+        throw new Error(
+          "Validation: Could not revoke the authentication identity. The user was not deleted; retry when Clerk is reachable.",
+        );
       }
     }
 

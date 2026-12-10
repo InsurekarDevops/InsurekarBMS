@@ -27,4 +27,5 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 new design should always as margin p-6 max-w-[1440px] mx-auto
 dont eat too much tokens work efficiently and no incomplete work or sections please
+always fix problems in chunks so tokens should be used less 
 <!-- END:nextjs-agent-rules -->

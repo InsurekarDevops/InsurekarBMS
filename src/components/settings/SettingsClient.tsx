@@ -3,15 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import {
-  Bell,
-  Eye,
-  EyeOff,
-  Lock,
-  Monitor,
-  Shield,
-  User,
-} from "lucide-react";
+import { Bell, Eye, EyeOff, Lock, Monitor, Shield, User } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -107,6 +99,7 @@ export function SettingsClient({
   const [savingProfile, setSavingProfile] = useState(false);
 
   // Password state
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [savingPassword, setSavingPassword] = useState(false);
@@ -148,6 +141,7 @@ export function SettingsClient({
     }
     setSavingPassword(true);
     const res = await changeMyPasswordAction({
+      currentPassword,
       newPassword,
       confirmPassword,
     });
@@ -156,7 +150,8 @@ export function SettingsClient({
       toast.error(res.error);
       return;
     }
-    toast.success("Password updated.");
+    toast.success("Password updated. Other devices were signed out.");
+    setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
   };
@@ -181,9 +176,7 @@ export function SettingsClient({
       toast.error(res.error);
       return;
     }
-    toast.success(
-      `Signed out of ${res.data?.revokedCount ?? 0} other session(s).`,
-    );
+    toast.success(`Signed out of ${res.data?.revokedCount ?? 0} other session(s).`);
     router.refresh();
   };
 
@@ -241,9 +234,7 @@ export function SettingsClient({
             <CardContent className="p-6 space-y-5">
               <div>
                 <h2 className="text-base font-semibold">Profile</h2>
-                <p className="text-xs text-muted-foreground">
-                  Your personal information.
-                </p>
+                <p className="text-xs text-muted-foreground">Your personal information.</p>
               </div>
               <form onSubmit={handleSaveProfile} className="space-y-4">
                 <div className="space-y-1.5">
@@ -261,11 +252,7 @@ export function SettingsClient({
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="s-phone">Phone</Label>
-                  <Input
-                    id="s-phone"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                  />
+                  <Input id="s-phone" value={phone} onChange={(e) => setPhone(e.target.value)} />
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="s-desig">Designation</Label>
@@ -293,6 +280,15 @@ export function SettingsClient({
                 </p>
               </div>
               <form onSubmit={handleUpdatePassword} className="space-y-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="s-current-pass">Current password</Label>
+                  <PasswordInputField
+                    id="s-current-pass"
+                    value={currentPassword}
+                    onChange={setCurrentPassword}
+                    placeholder="Enter your current password"
+                  />
+                </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="s-new-pass">New password</Label>
                   <PasswordInputField
@@ -359,9 +355,7 @@ export function SettingsClient({
                   >
                     <div>
                       <div className="text-sm font-medium">{title}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {desc}
-                      </div>
+                      <div className="text-xs text-muted-foreground">{desc}</div>
                     </div>
                     <Switch
                       checked={prefs[key]}
@@ -404,16 +398,12 @@ export function SettingsClient({
                 <div className="flex items-center justify-between py-2.5">
                   <span className="text-muted-foreground">Last Sign In</span>
                   <span className="font-medium">
-                    {profile.lastSignInAt
-                      ? fmtDate(profile.lastSignInAt)
-                      : "—"}
+                    {profile.lastSignInAt ? fmtDate(profile.lastSignInAt) : "—"}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-2.5">
                   <span className="text-muted-foreground">Authentication</span>
-                  <span className="font-medium">
-                    Invite-only · Clerk Headless Auth
-                  </span>
+                  <span className="font-medium">Invite-only · Clerk Headless Auth</span>
                 </div>
               </div>
             </CardContent>
@@ -426,8 +416,7 @@ export function SettingsClient({
               <div>
                 <h2 className="text-base font-semibold">Your other sessions</h2>
                 <p className="text-xs text-muted-foreground">
-                  Sign out any other browsers or devices where your account is
-                  signed in.
+                  Sign out any other browsers or devices where your account is signed in.
                 </p>
               </div>
               <Button
@@ -436,9 +425,7 @@ export function SettingsClient({
                 disabled={revokingOthers}
                 onClick={handleSignOutOthers}
               >
-                {revokingOthers
-                  ? "Signing out..."
-                  : "Sign out of my other sessions"}
+                {revokingOthers ? "Signing out..." : "Sign out of my other sessions"}
               </Button>
             </CardContent>
           </Card>
@@ -447,9 +434,7 @@ export function SettingsClient({
             <Card>
               <CardContent className="p-6 space-y-4">
                 <div>
-                  <h2 className="text-base font-semibold">
-                    All active sessions (Admin)
-                  </h2>
+                  <h2 className="text-base font-semibold">All active sessions (Admin)</h2>
                   <p className="text-xs text-muted-foreground">
                     Revoke sessions for any user across the organization.
                   </p>
@@ -458,22 +443,12 @@ export function SettingsClient({
                   <table className="w-full text-sm">
                     <thead className="border-b border-border text-xs text-muted-foreground">
                       <tr>
-                        <th className="text-left pb-2 pr-3 font-medium">
-                          User
-                        </th>
-                        <th className="text-left pb-2 px-3 font-medium">
-                          Device / User-Agent
-                        </th>
+                        <th className="text-left pb-2 pr-3 font-medium">User</th>
+                        <th className="text-left pb-2 px-3 font-medium">Device / User-Agent</th>
                         <th className="text-left pb-2 px-3 font-medium">IP</th>
-                        <th className="text-left pb-2 px-3 font-medium">
-                          Signed in
-                        </th>
-                        <th className="text-left pb-2 px-3 font-medium">
-                          Expires
-                        </th>
-                        <th className="text-right pb-2 pl-3 font-medium">
-                          Action
-                        </th>
+                        <th className="text-left pb-2 px-3 font-medium">Signed in</th>
+                        <th className="text-left pb-2 px-3 font-medium">Expires</th>
+                        <th className="text-right pb-2 pl-3 font-medium">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
@@ -481,13 +456,9 @@ export function SettingsClient({
                         <tr key={s.id}>
                           <td className="py-2.5 pr-3">
                             <div className="font-medium">{s.userName}</div>
-                            <div className="text-xs text-muted-foreground">
-                              {s.userEmail}
-                            </div>
+                            <div className="text-xs text-muted-foreground">{s.userEmail}</div>
                           </td>
-                          <td className="py-2.5 px-3 text-muted-foreground">
-                            {s.device}
-                          </td>
+                          <td className="py-2.5 px-3 text-muted-foreground">{s.device}</td>
                           <td className="py-2.5 px-3 text-muted-foreground tabular-nums">
                             {s.ipAddress}
                           </td>
@@ -528,8 +499,7 @@ export function SettingsClient({
                   </table>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Revoking signs the user out of every device they are logged
-                  into.
+                  Revoking signs the user out of every device they are logged into.
                 </p>
               </CardContent>
             </Card>
