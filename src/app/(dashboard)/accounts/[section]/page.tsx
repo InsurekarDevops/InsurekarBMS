@@ -23,8 +23,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { TablePagination } from "@/components/shared/TablePagination";
 import { InvoiceApprovalsClient } from "@/components/accounts/InvoiceApprovalsClient";
 import { fmtDate, fmtPKR } from "@/lib/format";
+import { parsePagination } from "@/lib/pagination";
 
 export const dynamic = "force-dynamic";
 
@@ -61,10 +63,14 @@ const SECTION_PERMS: Record<string, string> = {
 
 export default async function AccountsSectionPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ section: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { section } = await params;
+  const { page, pageSize } = parsePagination(await searchParams);
+  const pageQuery = { page, pageSize };
 
   if (!SECTION_PERMS[section] || !SECTION_TITLES[section]) {
     notFound();
@@ -85,9 +91,9 @@ export default async function AccountsSectionPage({
   const title = SECTION_TITLES[section];
 
   if (section === "receivables") {
-    const rows = await getReceivablesList(scope);
+    const { items: rows, total } = await getReceivablesList(scope, pageQuery);
     return (
-      <AccountsShell title={title} subtitle={`${rows.length} receivables tracked.`}>
+      <AccountsShell title={title} subtitle={`${total} receivables tracked.`}>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -129,14 +135,15 @@ export default async function AccountsSectionPage({
             {rows.length === 0 && <EmptyRow colSpan={8} />}
           </TableBody>
         </Table>
+        <TablePagination total={total} page={page} pageSize={pageSize} />
       </AccountsShell>
     );
   }
 
   if (section === "invoices") {
-    const rows = await getInvoicesList(scope);
+    const { items: rows, total } = await getInvoicesList(scope, pageQuery);
     return (
-      <AccountsShell title={title} subtitle={`${rows.length} invoices issued.`}>
+      <AccountsShell title={title} subtitle={`${total} invoices issued.`}>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -172,6 +179,7 @@ export default async function AccountsSectionPage({
             {rows.length === 0 && <EmptyRow colSpan={7} />}
           </TableBody>
         </Table>
+        <TablePagination total={total} page={page} pageSize={pageSize} />
       </AccountsShell>
     );
   }
@@ -198,9 +206,9 @@ export default async function AccountsSectionPage({
   }
 
   if (section === "payments") {
-    const rows = await getPaymentsList(scope);
+    const { items: rows, total } = await getPaymentsList(scope, pageQuery);
     return (
-      <AccountsShell title={title} subtitle={`${rows.length} payment receipts recorded.`}>
+      <AccountsShell title={title} subtitle={`${total} payment receipts recorded.`}>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -236,14 +244,18 @@ export default async function AccountsSectionPage({
             {rows.length === 0 && <EmptyRow colSpan={7} />}
           </TableBody>
         </Table>
+        <TablePagination total={total} page={page} pageSize={pageSize} />
       </AccountsShell>
     );
   }
 
   if (section === "payables" || section === "b2b") {
-    const rows = await getPayablesList(section === "b2b" ? "b2b_commission" : undefined);
+    const { items: rows, total } = await getPayablesList(
+      section === "b2b" ? "b2b_commission" : undefined,
+      pageQuery,
+    );
     return (
-      <AccountsShell title={title} subtitle={`${rows.length} ledger entries.`}>
+      <AccountsShell title={title} subtitle={`${total} ledger entries.`}>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -283,14 +295,15 @@ export default async function AccountsSectionPage({
             {rows.length === 0 && <EmptyRow colSpan={7} />}
           </TableBody>
         </Table>
+        <TablePagination total={total} page={page} pageSize={pageSize} />
       </AccountsShell>
     );
   }
 
   if (section === "tax") {
-    const rows = await getTaxRecordsList();
+    const { items: rows, total } = await getTaxRecordsList(pageQuery);
     return (
-      <AccountsShell title={title} subtitle={`${rows.length} tax records.`}>
+      <AccountsShell title={title} subtitle={`${total} tax records.`}>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -328,14 +341,15 @@ export default async function AccountsSectionPage({
             {rows.length === 0 && <EmptyRow colSpan={8} />}
           </TableBody>
         </Table>
+        <TablePagination total={total} page={page} pageSize={pageSize} />
       </AccountsShell>
     );
   }
 
   if (section === "sales") {
-    const rows = await getSalesLedgerList(scope);
+    const { items: rows, total } = await getSalesLedgerList(scope, pageQuery);
     return (
-      <AccountsShell title={title} subtitle={`${rows.length} deals in sales ledger.`}>
+      <AccountsShell title={title} subtitle={`${total} deals in sales ledger.`}>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -371,14 +385,15 @@ export default async function AccountsSectionPage({
             {rows.length === 0 && <EmptyRow colSpan={6} />}
           </TableBody>
         </Table>
+        <TablePagination total={total} page={page} pageSize={pageSize} />
       </AccountsShell>
     );
   }
 
   if (section === "expenses") {
-    const rows = await getExpenseLedger();
+    const { items: rows, total } = await getExpenseLedger(pageQuery);
     return (
-      <AccountsShell title={title} subtitle={`${rows.length} expense entries posted.`}>
+      <AccountsShell title={title} subtitle={`${total} expense entries posted.`}>
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -421,6 +436,7 @@ export default async function AccountsSectionPage({
             {rows.length === 0 && <EmptyRow colSpan={7} />}
           </TableBody>
         </Table>
+        <TablePagination total={total} page={page} pageSize={pageSize} />
       </AccountsShell>
     );
   }
@@ -497,9 +513,9 @@ export default async function AccountsSectionPage({
     );
   }
 
-  const rows = await getInstallmentsList(scope);
+  const { items: rows, total } = await getInstallmentsList(scope, pageQuery);
   return (
-    <AccountsShell title={title} subtitle={`${rows.length} installment schedules tracked.`}>
+    <AccountsShell title={title} subtitle={`${total} installment schedules tracked.`}>
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
@@ -539,6 +555,7 @@ export default async function AccountsSectionPage({
           {rows.length === 0 && <EmptyRow colSpan={8} />}
         </TableBody>
       </Table>
+      <TablePagination total={total} page={page} pageSize={pageSize} />
     </AccountsShell>
   );
 }

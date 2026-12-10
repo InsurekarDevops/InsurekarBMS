@@ -10,9 +10,7 @@ export type ActionResult<T> = {
  * log full diagnostics server-side with a correlation ref, and return
  * sanitized, user-friendly domain error messages.
  */
-export async function safeActionHandler<T>(
-  action: () => Promise<T>,
-): Promise<ActionResult<T>> {
+export async function safeActionHandler<T>(action: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     const data = await action();
     return { data };
@@ -34,17 +32,23 @@ export async function safeActionHandler<T>(
       };
     }
 
-    if (
-      err instanceof Error &&
-      (err.message.startsWith("Unauthorized:") ||
-        err.message.startsWith("Forbidden:") ||
-        err.message.startsWith("Validation:") ||
-        err.message.startsWith("Duplicate ") ||
-        err.message.startsWith("Transfer Mismatch:") ||
-        err.message.startsWith("Custom Installment") ||
-        err.message.startsWith("Not found:"))
-    ) {
-      return { error: err.message };
+    // Domain errors are safe to show verbatim. Match case-insensitively so
+    // `"Not Found: ..."` and `"Not found: ..."` both reach the user instead of
+    // becoming an opaque "unexpected error, quote Ref ..." message.
+    const DOMAIN_PREFIXES = [
+      "unauthorized:",
+      "forbidden:",
+      "validation:",
+      "not found:",
+      "duplicate ",
+      "transfer mismatch:",
+      "custom installment",
+    ];
+    const message = err instanceof Error ? err.message : "";
+    const lower = message.toLowerCase();
+    const isDomainError = DOMAIN_PREFIXES.some((prefix) => lower.startsWith(prefix.toLowerCase()));
+    if (isDomainError) {
+      return { error: message };
     }
 
     return {

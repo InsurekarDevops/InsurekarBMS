@@ -231,11 +231,25 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
     const basePct = new Decimal(baseSetting?.value ?? "13");
     const netDec = new Decimal(parsed.netPremium);
 
-    const latestDeal = await db.execute<{ max_num: string | null }>(
-      sql`SELECT MAX(CAST(SUBSTRING(deal_number FROM 6) AS INTEGER))::text AS max_num FROM deals WHERE deal_number ~ '^DEAL-[0-9]+$'`,
-    );
-    const nextNum = (Number(latestDeal[0]?.max_num || "1000") || 1000) + 1;
-    const dealNumber = `DEAL-${String(nextNum).padStart(6, "0")}`;
+    // Atomic deal numbering. Two concurrent saves used to read the same MAX()
+    // and emit the same `DEAL-xxxxxx`; the sequence (migration 0034) removes
+    // that race. The legacy MAX()+1 path stays as a fallback so the app keeps
+    // working before that migration is applied.
+    let dealNumber: string;
+    try {
+      const seq = await db.execute<{ next_num: string }>(
+        sql`SELECT nextval('deal_number_seq')::text AS next_num`,
+      );
+      const nextNum = seq[0]?.next_num;
+      if (!nextNum) throw new Error("Deal number sequence returned no value");
+      dealNumber = `DEAL-${nextNum.padStart(6, "0")}`;
+    } catch {
+      const latestDeal = await db.execute<{ max_num: string | null }>(
+        sql`SELECT MAX(CAST(SUBSTRING(deal_number FROM 6) AS INTEGER))::text AS max_num FROM deals WHERE deal_number ~ '^DEAL-[0-9]+$'`,
+      );
+      const nextNum = (Number(latestDeal[0]?.max_num || "1000") || 1000) + 1;
+      dealNumber = `DEAL-${String(nextNum).padStart(6, "0")}`;
+    }
 
     // 7. Create deal with all extended fields
     const [created] = await db

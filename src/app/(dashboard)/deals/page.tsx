@@ -3,39 +3,43 @@ import { db } from "@/db";
 import { clients, dealStages, insuranceCompanies, profiles } from "@/db/schema";
 import { getPaginatedDeals } from "@/db/queries/deals.queries";
 import { getServerVisibilityScope } from "@/lib/rbac";
+import { parsePagination } from "@/lib/pagination";
+import { TablePagination } from "@/components/shared/TablePagination";
 import { DealsClient } from "@/components/deals/DealsClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function DealsPage() {
+export default async function DealsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const scope = await getServerVisibilityScope();
+  const { page, pageSize, offset } = parsePagination(await searchParams);
 
-  const [dealsPage, clientRows, companyRows, stageRows, profileRows] =
-    await Promise.all([
-      getPaginatedDeals(scope, { limit: 100 }),
-      db
-        .select({
-          id: clients.id,
-          companyName: clients.companyName,
-          fullName: clients.fullName,
-          phone: clients.phone,
-        })
-        .from(clients)
-        .where(isNull(clients.deletedAt)),
-      db
-        .select({ id: insuranceCompanies.id, name: insuranceCompanies.name })
-        .from(insuranceCompanies),
-      db
-        .select({ id: dealStages.id, name: dealStages.name })
-        .from(dealStages),
-      db
-        .select({
-          id: profiles.id,
-          fullName: profiles.fullName,
-          email: profiles.email,
-        })
-        .from(profiles),
-    ]);
+  const [dealsPage, clientRows, companyRows, stageRows, profileRows] = await Promise.all([
+    getPaginatedDeals(scope, { limit: pageSize, offset }),
+    db
+      .select({
+        id: clients.id,
+        companyName: clients.companyName,
+        fullName: clients.fullName,
+        phone: clients.phone,
+      })
+      .from(clients)
+      .where(isNull(clients.deletedAt)),
+    db
+      .select({ id: insuranceCompanies.id, name: insuranceCompanies.name })
+      .from(insuranceCompanies),
+    db.select({ id: dealStages.id, name: dealStages.name }).from(dealStages),
+    db
+      .select({
+        id: profiles.id,
+        fullName: profiles.fullName,
+        email: profiles.email,
+      })
+      .from(profiles),
+  ]);
 
   return (
     <DealsClient
@@ -52,6 +56,14 @@ export default async function DealsPage() {
         label: p.fullName || p.email,
         sublabel: p.email,
       }))}
+      pagination={
+        <TablePagination
+          total={dealsPage.totalCount}
+          page={page}
+          pageSize={pageSize}
+          unit="deals"
+        />
+      }
     />
   );
 }

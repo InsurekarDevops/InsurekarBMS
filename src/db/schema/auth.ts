@@ -79,7 +79,7 @@ export const userRoles = pgTable(
     role: appRoleEnum("role").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("idx_user_roles_user_id").on(table.userId)],
+  (table) => [uniqueIndex("uq_user_roles_user_id").on(table.userId)],
 );
 
 export const userTargets = pgTable(

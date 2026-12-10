@@ -5,12 +5,18 @@ import { db } from "@/db";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
 import { dealDocuments, deals } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
+import { clientKey, hit } from "@/lib/rate-limit";
 import { fetchWithTimeout } from "@/lib/safe-action";
 import {
   getObjectBufferFromR2,
   isValidR2Key,
   sanitizeFileName,
 } from "@/lib/services/r2-storage.service";
+import {
+  assertFolderAccess,
+  isLegacyStorageUrl,
+  parseAttachmentKey,
+} from "@/lib/services/attachment-access";
 
 const UuidSchema = z.string().uuid();
 
@@ -25,16 +31,19 @@ const MIME_BY_EXT: Record<string, string> = {
   ".txt": "text/plain; charset=utf-8",
   ".csv": "text/csv; charset=utf-8",
   ".doc": "application/msword",
-  ".docx":
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xls": "application/vnd.ms-excel",
-  ".xlsx":
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
 
-function resolveMimeType(fileName: string, fallback?: string): string {
-  const match = fileName.trim().toLowerCase().match(/\.[a-z0-9]+$/);
-  return (match ? MIME_BY_EXT[match[0]] : undefined) || fallback || "application/octet-stream";
+function resolveMimeType(fileName: string): string {
+  const match = fileName
+    .trim()
+    .toLowerCase()
+    .match(/\.[a-z0-9]+$/);
+  // Never trust a content type supplied by an upstream (legacy) host: the file
+  // extension decides, and anything unknown is served as a generic download.
+  return (match ? MIME_BY_EXT[match[0]] : undefined) ?? "application/octet-stream";
 }
 
 function isSafeClientError(message: string): boolean {
@@ -46,33 +55,25 @@ function isSafeClientError(message: string): boolean {
   );
 }
 
-async function fetchStoredFile(key: string): Promise<{
-  buffer: Buffer;
-  contentType: string | undefined;
-}> {
-  if (key.startsWith("http://") || key.startsWith("https://")) {
+async function fetchStoredFile(key: string): Promise<{ buffer: Buffer }> {
+  if (isLegacyStorageUrl(key)) {
     const res = await fetchWithTimeout(key, {}, 10_000);
     if (!res.ok) {
       throw new Error(`Not found: Upstream document returned ${res.status}.`);
     }
     const arrayBuffer = await res.arrayBuffer();
-    return {
-      buffer: Buffer.from(arrayBuffer),
-      contentType: res.headers.get("content-type") ?? undefined,
-    };
+    return { buffer: Buffer.from(arrayBuffer) };
+  }
+  if (!isValidR2Key(key)) {
+    throw new Error("Validation: Invalid storage key.");
   }
   const buffer = await getObjectBufferFromR2(key);
-  return { buffer, contentType: undefined };
+  return { buffer };
 }
 
-function buildFileResponse(params: {
-  buffer: Buffer;
-  fileName: string;
-  upstreamContentType?: string;
-  download: boolean;
-}) {
+function buildFileResponse(params: { buffer: Buffer; fileName: string; download: boolean }) {
   const safeName = sanitizeFileName(params.fileName);
-  const contentType = resolveMimeType(safeName, params.upstreamContentType);
+  const contentType = resolveMimeType(safeName);
 
   return new NextResponse(new Uint8Array(params.buffer), {
     status: 200,
@@ -87,6 +88,14 @@ function buildFileResponse(params: {
 
 export async function GET(req: Request) {
   try {
+    const limit = hit(`download:${clientKey(req)}`, 150, 60_000);
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: `Too many download requests. Try again in ${limit.retryAfter}s.` },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+      );
+    }
+
     const scope = await getServerVisibilityScope();
     const { searchParams } = new URL(req.url);
 
@@ -97,24 +106,15 @@ export async function GET(req: Request) {
 
     if (dealDocumentId) {
       if (!UuidSchema.safeParse(dealDocumentId).success) {
-        return NextResponse.json(
-          { error: "Validation: Invalid document ID." },
-          { status: 400 },
-        );
+        return NextResponse.json({ error: "Validation: Invalid document ID." }, { status: 400 });
       }
 
       const doc = await db.query.dealDocuments.findFirst({
-        where: and(
-          eq(dealDocuments.id, dealDocumentId),
-          isNull(dealDocuments.deletedAt),
-        ),
+        where: and(eq(dealDocuments.id, dealDocumentId), isNull(dealDocuments.deletedAt)),
       });
 
       if (!doc) {
-        return NextResponse.json(
-          { error: "Not found: Document not found." },
-          { status: 404 },
-        );
+        return NextResponse.json({ error: "Not found: Document not found." }, { status: 404 });
       }
 
       const deal = await db.query.deals.findFirst({
@@ -123,10 +123,7 @@ export async function GET(req: Request) {
       });
 
       if (!deal) {
-        return NextResponse.json(
-          { error: "Forbidden: Access denied." },
-          { status: 403 },
-        );
+        return NextResponse.json({ error: "Forbidden: Access denied." }, { status: 403 });
       }
 
       const key = doc.r2Key || doc.storagePath;
@@ -137,57 +134,33 @@ export async function GET(req: Request) {
         );
       }
 
-      const { buffer, contentType } = await fetchStoredFile(key);
+      const { buffer } = await fetchStoredFile(key);
       return buildFileResponse({
         buffer,
         fileName: doc.fileName,
-        upstreamContentType: contentType,
         download,
       });
     }
 
     if (rawKey) {
-      const isHttp =
-        rawKey.startsWith("http://") || rawKey.startsWith("https://");
-
-      if (!isHttp && !isValidR2Key(rawKey)) {
-        return NextResponse.json(
-          { error: "Validation: Invalid storage key." },
-          { status: 400 },
-        );
-      }
-
-      if (!isHttp) {
-        const [folder, entityId] = rawKey.split("/");
-        if (folder === "deals") {
-          if (!UuidSchema.safeParse(entityId).success) {
-            return NextResponse.json(
-              { error: "Forbidden: Invalid deal storage key." },
-              { status: 403 },
-            );
-          }
-          const deal = await db.query.deals.findFirst({
-            where: and(eq(deals.id, entityId), buildDealScopeWhere(scope)),
-            columns: { id: true },
-          });
-          if (!deal) {
-            return NextResponse.json(
-              { error: "Forbidden: Access denied." },
-              { status: 403 },
-            );
-          }
+      // Only the configured legacy Supabase origin may be fetched by URL; every
+      // other key must be a real R2 key whose owning record is in scope.
+      if (!isLegacyStorageUrl(rawKey)) {
+        const parsed = parseAttachmentKey(rawKey);
+        if (!parsed) {
+          return NextResponse.json({ error: "Validation: Invalid storage key." }, { status: 400 });
         }
+        await assertFolderAccess(scope, parsed.folder, parsed.entityId);
       }
 
       const fileName = nameParam
         ? sanitizeFileName(nameParam)
         : sanitizeFileName(rawKey.split("/").pop() ?? "document");
 
-      const { buffer, contentType } = await fetchStoredFile(rawKey);
+      const { buffer } = await fetchStoredFile(rawKey);
       return buildFileResponse({
         buffer,
         fileName,
-        upstreamContentType: contentType,
         download,
       });
     }

@@ -33,9 +33,10 @@ export function buildDealScopeWhere(scope: ServerVisibilityScope): SQL | undefin
  */
 export async function getPaginatedDeals(
   scope: ServerVisibilityScope,
-  options: { limit?: number; cursor?: KeysetCursor } = {},
+  options: { limit?: number; cursor?: KeysetCursor; offset?: number } = {},
 ) {
-  const limit = Math.min(Math.max(options.limit ?? 50, 1), 250);
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 1000);
+  const offset = Math.max(options.offset ?? 0, 0);
   const baseWhere = buildDealScopeWhere(scope);
 
   const cursorWhere = options.cursor
@@ -75,7 +76,8 @@ export async function getPaginatedDeals(
       .leftJoin(profiles, eq(deals.assignedDoId, profiles.id))
       .where(combinedWhere)
       .orderBy(desc(deals.createdAt), desc(deals.id))
-      .limit(limit + 1),
+      .limit(limit + 1)
+      .offset(offset),
     db.select({ total: count() }).from(deals).where(baseWhere),
   ]);
 

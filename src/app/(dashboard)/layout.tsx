@@ -24,7 +24,20 @@ export default async function DashboardLayout({ children }: { children: React.Re
     session = await requireSession();
   } catch (err) {
     console.error("[DashboardLayout] requireSession failed:", err);
-    redirect("/sign-in");
+    const message = err instanceof Error ? err.message : "";
+    // Send the user somewhere that explains the problem instead of bouncing
+    // them back to /sign-in (which looped forever for locked / unprovisioned
+    // accounts).
+    const reason = message.includes("not been provisioned")
+      ? "not-provisioned"
+      : message.toLowerCase().includes("locked")
+        ? "locked"
+        : message.includes("more than one employee record")
+          ? "ambiguous"
+          : message.includes("Verify your email")
+            ? "unverified"
+            : "session";
+    redirect(`/no-access?reason=${reason}`);
   }
 
   // One query for the whole shell instead of ten single-key lookups.

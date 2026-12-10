@@ -39,7 +39,14 @@ export interface ClientListItem {
 
 type SortKey = "name" | "createdAt";
 
-export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
+export function ClientsClient({
+  clients,
+  pagination,
+}: {
+  clients: ClientListItem[];
+  /** Server-rendered pagination footer (page links + rows-per-page). */
+  pagination?: React.ReactNode;
+}) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState<"all" | "corporate" | "individual">("all");
@@ -413,6 +420,7 @@ export function ClientsClient({ clients }: { clients: ClientListItem[] }) {
               )}
             </TableBody>
           </Table>
+          {pagination}
         </CardContent>
       </Card>
     </div>

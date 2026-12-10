@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/db";
 import { assertCanManageEmployee, requireSession } from "@/lib/rbac";
+import { clientKey, hit } from "@/lib/rate-limit";
 import { getObjectBufferFromR2, sanitizeFileName } from "@/lib/services/r2-storage.service";
 
 const UuidSchema = z.string().uuid();
@@ -26,6 +27,14 @@ function resolveMimeType(fileName: string): string {
 
 export async function GET(req: Request) {
   try {
+    const limit = hit(`receipt:${clientKey(req)}`, 120, 60_000);
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: `Too many requests. Try again in ${limit.retryAfter}s.` },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const expenseId = searchParams.get("id")?.trim();
     const download = searchParams.get("download") === "1";

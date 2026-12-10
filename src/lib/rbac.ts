@@ -42,6 +42,24 @@ const SESSION_PROFILE_QUERY = {
   },
 } as const;
 
+const USER_ROLES = ["admin", "management", "team_lead", "do"] as const;
+
+/**
+ * Highest-privilege wins. A user should only ever have one role row (the DB
+ * enforces that since migration 0033), but if legacy rows slip through we must
+ * never pick "whichever Postgres returned first" for an authorization decision.
+ */
+const ROLE_PRECEDENCE: readonly UserRole[] = ["admin", "management", "team_lead", "do"];
+
+function resolvePrimaryRole(roles: { role: string }[] | undefined): UserRole {
+  const present = new Set(roles?.map((r) => r.role));
+  return ROLE_PRECEDENCE.find((role) => present.has(role)) ?? "do";
+}
+
+function isUserRole(value: unknown): value is UserRole {
+  return typeof value === "string" && (USER_ROLES as readonly string[]).includes(value);
+}
+
 /**
  * Resolves the authenticated Clerk session against PostgreSQL directly
  * (never trusting stale JWT claims alone for high-risk actions) with a
@@ -66,22 +84,42 @@ export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
     { label: "session.profile" },
   );
 
-  // JIT fallback if Svix webhook hasn't created/linked the profile yet
+  // JIT fallback if the Svix webhook hasn't created/linked the profile yet.
   if (!profile) {
     const clerkUser = await currentUser();
-    const email = clerkUser?.emailAddresses?.[0]?.emailAddress;
+    const primaryEmail = clerkUser?.emailAddresses?.[0];
+    const email = primaryEmail?.emailAddress;
     if (!email) {
       throw new Error("Unauthorized: User email not found in session");
     }
 
-    const existingByEmail = await withDbRetry(() =>
-      db.query.profiles.findFirst({
+    // Linking an existing employee record by email is only safe once Clerk has
+    // verified the address. Otherwise anyone could sign up with a colleague's
+    // email and inherit that profile's role, team and deal history.
+    const emailVerified = primaryEmail?.verification?.status === "verified";
+
+    const byEmail = await withDbRetry(() =>
+      db.query.profiles.findMany({
         where: eq(profiles.email, email),
+        limit: 2,
         ...SESSION_PROFILE_QUERY,
       }),
     );
 
-    if (existingByEmail) {
+    if (byEmail.length > 0) {
+      if (!emailVerified) {
+        throw new Error("Forbidden: Verify your email address in Clerk before signing in.");
+      }
+      if (byEmail.length > 1) {
+        console.error(
+          `[requireSession] ${byEmail.length} profiles share the email ${email}; refusing to guess.`,
+        );
+        throw new Error(
+          "Forbidden: Your email matches more than one employee record. Ask an administrator to fix your profile.",
+        );
+      }
+
+      const existingByEmail = byEmail[0];
       await withDbRetry(() =>
         db
           .update(profiles)
@@ -90,6 +128,20 @@ export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
       );
       profile = { ...existingByEmail, clerkUserId: userId };
     } else {
+      // Invite-only provisioning. A profile is created by an Admin through
+      // createUserAction (which tags the Clerk user `invited: true`) or by the
+      // Clerk backend API. A stranger who self-signs-up gets no account at all
+      // instead of an automatic "DO" profile with data access.
+      const metadata = (clerkUser?.publicMetadata ?? {}) as {
+        invited?: boolean;
+        role?: string;
+      };
+      if (metadata.invited !== true) {
+        throw new Error(
+          "Forbidden: Your account has not been provisioned. Ask an administrator to create your user.",
+        );
+      }
+
       const newProfileId = crypto.randomUUID();
       const fullName =
         [clerkUser?.firstName, clerkUser?.lastName].filter(Boolean).join(" ") || email;
@@ -104,7 +156,7 @@ export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
       await withDbRetry(() =>
         db.insert(userRoles).values({
           userId: newProfileId,
-          role: "do",
+          role: isUserRole(metadata.role) ? metadata.role : "do",
         }),
       );
       profile = await withDbRetry(() =>
@@ -124,7 +176,7 @@ export const requireSession = cache(async (): Promise<AuthenticatedSession> => {
     throw new Error("Forbidden: Your account has been locked by an administrator.");
   }
 
-  const primaryRole = (profile.roles?.[0]?.role as UserRole) ?? "do";
+  const primaryRole = resolvePrimaryRole(profile.roles);
 
   return {
     clerkUserId: userId,

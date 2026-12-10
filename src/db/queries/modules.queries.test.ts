@@ -18,7 +18,8 @@ vi.mock("@/db", () => {
     };
     chain.groupBy = () => chain;
     chain.orderBy = () => chain;
-    chain.limit = async () => [];
+    chain.limit = () => chain;
+    chain.offset = async () => [];
     return chain;
   };
   return {

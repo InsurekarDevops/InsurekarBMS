@@ -1,17 +1,12 @@
 import { NextResponse } from "next/server";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
-import {
-  dealDocuments,
-  deals,
-  employeeExpenses,
-  profiles,
-  tickets,
-  underwritingRequests,
-} from "@/db/schema";
+import { dealDocuments, deals } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
+import { clientKey, hit } from "@/lib/rate-limit";
+import { assertFolderAccess } from "@/lib/services/attachment-access";
 import {
   MAX_UPLOAD_BYTES,
   buildR2ObjectKey,
@@ -25,11 +20,20 @@ const UuidSchema = z.string().uuid();
 
 export async function POST(req: Request) {
   try {
+    // Cheap check before the (expensive) multipart parse.
+    const limit = hit(`upload:${clientKey(req)}`, 40, 60_000);
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: `Too many uploads. Try again in ${limit.retryAfter}s.` },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+      );
+    }
+
     const scope = await getServerVisibilityScope();
     const formData = await req.formData();
 
     const file = formData.get("file");
-    const folderRaw = String(formData.get("folder") ?? "general").trim();
+    const folderRaw = String(formData.get("folder") ?? "").trim();
     const entityIdRaw = String(formData.get("entityId") ?? "").trim();
     const docTypeRaw = String(formData.get("docType") ?? "Document").trim();
 
@@ -74,69 +78,17 @@ export async function POST(req: Request) {
         );
       }
       dealClientId = deal.clientId;
-    } else if (folderRaw === "underwriting") {
+    } else {
       if (!UuidSchema.safeParse(entityIdRaw).success) {
         return NextResponse.json(
-          { error: "Validation: Valid underwriting request ID is required." },
+          { error: "Validation: Valid entity ID is required." },
           { status: 400 },
         );
       }
-      const uw = await db.query.underwritingRequests.findFirst({
-        where: and(
-          eq(underwritingRequests.id, entityIdRaw),
-          isNull(underwritingRequests.deletedAt),
-        ),
-        columns: { id: true },
-      });
-      if (!uw) {
-        return NextResponse.json(
-          { error: "Not found: Underwriting request not found." },
-          { status: 404 },
-        );
-      }
-    } else if (folderRaw === "tickets") {
-      if (!UuidSchema.safeParse(entityIdRaw).success) {
-        return NextResponse.json(
-          { error: "Validation: Valid ticket ID is required." },
-          { status: 400 },
-        );
-      }
-      const ticket = await db.query.tickets.findFirst({
-        where: and(eq(tickets.id, entityIdRaw), isNull(tickets.deletedAt)),
-        columns: { id: true },
-      });
-      if (!ticket) {
-        return NextResponse.json({ error: "Not found: Ticket not found." }, { status: 404 });
-      }
-    } else if (folderRaw === "expenses") {
-      if (!UuidSchema.safeParse(entityIdRaw).success) {
-        return NextResponse.json(
-          { error: "Validation: Valid expense ID is required." },
-          { status: 400 },
-        );
-      }
-      const expense = await db.query.employeeExpenses.findFirst({
-        where: eq(employeeExpenses.id, entityIdRaw),
-        columns: { id: true, profileId: true },
-      });
-      if (!expense) {
-        return NextResponse.json({ error: "Not found: Expense not found." }, { status: 404 });
-      }
-      if (!scope.all && expense.profileId !== scope.profileId) {
-        let allowed = false;
-        if (scope.role === "team_lead") {
-          const owner = await db.query.profiles.findFirst({
-            where: eq(profiles.id, expense.profileId),
-            columns: { teamId: true },
-          });
-          allowed = !!owner?.teamId && scope.ledTeamIds.includes(owner.teamId);
-        }
-        if (!allowed) {
-          return NextResponse.json({ error: "Forbidden: Access denied." }, { status: 403 });
-        }
-      }
-    } else if (!UuidSchema.safeParse(entityIdRaw).success && !entityIdRaw) {
-      return NextResponse.json({ error: "Validation: Entity ID is required." }, { status: 400 });
+      // Single shared rule for tickets, underwriting, employees, expenses,
+      // refunds and general files. Reads use the same helper, so a folder can
+      // never be readable but write-protected (or the other way round).
+      await assertFolderAccess(scope, folderRaw, entityIdRaw);
     }
 
     const key = buildR2ObjectKey(folderRaw, entityIdRaw, safeFileName);

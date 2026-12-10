@@ -51,6 +51,8 @@ type SortKey = "clientName" | "grossPremium" | "taggedPremium" | "createdAt";
 
 interface DealsClientProps {
   deals: DealListItem[];
+  /** Server-rendered pagination footer (page links + rows-per-page). */
+  pagination?: React.ReactNode;
   clientOptions: SearchableOption[];
   companyOptions: SearchableOption[];
   stageOptions: SearchableOption[];
@@ -63,6 +65,7 @@ export function DealsClient({
   companyOptions,
   stageOptions,
   doOptions,
+  pagination,
 }: DealsClientProps) {
   const router = useRouter();
   const [isDeleting, startDeleteTransition] = useTransition();
@@ -400,6 +403,7 @@ export function DealsClient({
                 )}
               </TableBody>
             </Table>
+            {pagination}
           </CardContent>
         </Card>
 
@@ -431,7 +435,9 @@ export function DealsClient({
                   if (res.error) failed++;
                 }
                 if (failed > 0) {
-                  toast.error(`${failed} deal(s) could not be deleted (Admin/Management required).`);
+                  toast.error(
+                    `${failed} deal(s) could not be deleted (Admin/Management required).`,
+                  );
                 } else {
                   toast.success(`${ids.length} deal(s) deleted.`);
                 }

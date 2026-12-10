@@ -139,6 +139,15 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
     });
     let clerkUserId = existing.data[0]?.id ?? null;
 
+    // `invited` is only writable with the Clerk secret key, so it is our proof
+    // that an Admin created this account. requireSession() and the webhook both
+    // refuse to provision anyone without it.
+    const inviteMetadata = {
+      ...(existing.data[0]?.publicMetadata ?? {}),
+      invited: true,
+      role: parsed.role,
+    };
+
     try {
       if (!clerkUserId) {
         const [firstName, ...rest] = parsed.fullName.split(" ");
@@ -147,27 +156,53 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
           firstName: firstName || undefined,
           lastName: rest.join(" ") || undefined,
           password: parsed.password,
+          publicMetadata: inviteMetadata,
         });
         clerkUserId = createdClerk.id;
       } else {
         await clerk.users.updateUser(clerkUserId, {
           password: parsed.password,
+          publicMetadata: inviteMetadata,
         });
       }
     } catch (err) {
       throw toClerkValidationError(err, "Validation: Unable to set user password.");
     }
 
-    const newId = crypto.randomUUID();
-    await db.insert(profiles).values({
-      id: newId,
-      clerkUserId,
-      email: parsed.email,
-      fullName: parsed.fullName,
-      phone: parsed.phone ?? null,
-      designation: parsed.designation ?? null,
-      teamId: parsed.teamId ?? null,
+    // The Clerk webhook may have created the row already (createUser fires
+    // user.created asynchronously), so upsert instead of blind insert.
+    const linked = await db.query.profiles.findFirst({
+      where: eq(profiles.clerkUserId, clerkUserId),
+      columns: { id: true },
     });
+
+    const newId = linked?.id ?? crypto.randomUUID();
+    if (linked) {
+      await db
+        .update(profiles)
+        .set({
+          email: parsed.email,
+          fullName: parsed.fullName,
+          phone: parsed.phone ?? null,
+          designation: parsed.designation ?? null,
+          teamId: parsed.teamId ?? null,
+          updatedAt: new Date(),
+        })
+        .where(eq(profiles.id, newId));
+    } else {
+      await db.insert(profiles).values({
+        id: newId,
+        clerkUserId,
+        email: parsed.email,
+        fullName: parsed.fullName,
+        phone: parsed.phone ?? null,
+        designation: parsed.designation ?? null,
+        teamId: parsed.teamId ?? null,
+      });
+    }
+
+    // One role per user: replace rather than accumulate.
+    await db.delete(userRoles).where(eq(userRoles.userId, newId));
     await db.insert(userRoles).values({
       userId: newId,
       role: parsed.role,
@@ -198,13 +233,11 @@ export async function updateUserAction(input: {
         .where(eq(profiles.id, userId));
     }
     if (input.role !== undefined) {
-      await db
-        .insert(userRoles)
-        .values({ userId, role: input.role })
-        .onConflictDoUpdate({
-          target: userRoles.userId,
-          set: { role: input.role },
-        });
+      // Replace instead of upsert: `user_roles` is unique per user (migration
+      // 0033), and an `onConflictDoUpdate` on `user_id` alone used to throw on
+      // every role change because no such constraint existed.
+      await db.delete(userRoles).where(eq(userRoles.userId, userId));
+      await db.insert(userRoles).values({ userId, role: input.role });
     }
     revalidatePath("/users");
     revalidatePath("/teams");

@@ -1,4 +1,19 @@
-import type { AppModule } from "@/lib/auth";
+/**
+ * Legacy top-level modules kept for the permission catalog. The previous
+ * Supabase-era `src/lib/auth.tsx` owned this type; that client is gone, so the
+ * union lives here instead of being imported from a deleted file.
+ */
+export type AppModule =
+  | "dashboard"
+  | "leads"
+  | "clients"
+  | "deals"
+  | "renewals"
+  | "accounts"
+  | "operations"
+  | "reports"
+  | "admin"
+  | "settings";
 
 /** Granular access levels assignable per screen. */
 export type AccessLevel = "none" | "view" | "add" | "edit" | "full";

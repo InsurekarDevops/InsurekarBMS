@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import Decimal from "decimal.js";
-import { desc } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   dealInstallments,
@@ -24,52 +24,51 @@ export default async function AccountsDashboardPage() {
     redirect("/dashboard");
   }
 
-  const [installments, rcvRows, payRows, paymentRows, taxRows, expenseRows] = await Promise.all([
-    db.select().from(dealInstallments).orderBy(desc(dealInstallments.createdAt)).limit(500),
-    db.select().from(receivables),
-    db.select().from(payables),
-    db.select().from(payments),
-    db.select().from(taxRecords),
-    db.select().from(expenses),
+  // Aggregate in Postgres instead of pulling every accounting row into Node.
+  // The old version also capped installments at 500, which silently understated
+  // the collected/pending cards once a book grew past 500 instalments.
+  const [
+    installmentTotals,
+    receivableTotals,
+    payableTotals,
+    paymentTotals,
+    taxTotals,
+    expenseTotals,
+  ] = await Promise.all([
+    db
+      .select({
+        paid: sql<string>`coalesce(sum(case when ${dealInstallments.paymentStatus} = 'paid' then coalesce(${dealInstallments.paidAmount}, ${dealInstallments.amount}, 0) else 0 end), 0)::text`,
+        pending: sql<string>`coalesce(sum(case when ${dealInstallments.paymentStatus} is distinct from 'paid' then coalesce(${dealInstallments.amount}, ${dealInstallments.grossPremium}, 0) else 0 end), 0)::text`,
+      })
+      .from(dealInstallments),
+    db
+      .select({
+        total: sql<string>`coalesce(sum(${receivables.totalAmount}), 0)::text`,
+        outstanding: sql<string>`coalesce(sum(${receivables.outstandingAmount}), 0)::text`,
+      })
+      .from(receivables),
+    db
+      .select({
+        total: sql<string>`coalesce(sum(${payables.originalAmount}), 0)::text`,
+        outstanding: sql<string>`coalesce(sum(${payables.outstandingAmount}), 0)::text`,
+      })
+      .from(payables),
+    db.select({ total: sql<string>`coalesce(sum(${payments.amount}), 0)::text` }).from(payments),
+    db
+      .select({ total: sql<string>`coalesce(sum(${taxRecords.amount}), 0)::text` })
+      .from(taxRecords),
+    db.select({ total: sql<string>`coalesce(sum(${expenses.amount}), 0)::text` }).from(expenses),
   ]);
 
-  let paidInstallments = new Decimal(0);
-  let pendingInstallments = new Decimal(0);
-  for (const inst of installments) {
-    if (inst.paymentStatus === "paid") {
-      paidInstallments = paidInstallments.plus(new Decimal(inst.paidAmount || inst.amount || 0));
-    } else {
-      pendingInstallments = pendingInstallments.plus(
-        new Decimal(inst.amount || inst.grossPremium || 0),
-      );
-    }
-  }
-
-  const totalReceivable = rcvRows.reduce(
-    (a, r) => a.plus(new Decimal(r.totalAmount || 0)),
-    new Decimal(0),
-  );
-  const outstandingReceivable = rcvRows.reduce(
-    (a, r) => a.plus(new Decimal(r.outstandingAmount || 0)),
-    new Decimal(0),
-  );
-  const totalCollections = paymentRows.reduce(
-    (a, p) => a.plus(new Decimal(p.amount || 0)),
-    new Decimal(0),
-  );
-  const totalPayables = payRows.reduce(
-    (a, p) => a.plus(new Decimal(p.originalAmount || 0)),
-    new Decimal(0),
-  );
-  const outstandingPayables = payRows.reduce(
-    (a, p) => a.plus(new Decimal(p.outstandingAmount || 0)),
-    new Decimal(0),
-  );
-  const totalTax = taxRows.reduce((a, t) => a.plus(new Decimal(t.amount || 0)), new Decimal(0));
-  const totalExpenses = expenseRows.reduce(
-    (a, e) => a.plus(new Decimal(e.amount || 0)),
-    new Decimal(0),
-  );
+  const paidInstallments = new Decimal(installmentTotals[0]?.paid ?? "0");
+  const pendingInstallments = new Decimal(installmentTotals[0]?.pending ?? "0");
+  const totalReceivable = new Decimal(receivableTotals[0]?.total ?? "0");
+  const outstandingReceivable = new Decimal(receivableTotals[0]?.outstanding ?? "0");
+  const totalCollections = new Decimal(paymentTotals[0]?.total ?? "0");
+  const totalPayables = new Decimal(payableTotals[0]?.total ?? "0");
+  const outstandingPayables = new Decimal(payableTotals[0]?.outstanding ?? "0");
+  const totalTax = new Decimal(taxTotals[0]?.total ?? "0");
+  const totalExpenses = new Decimal(expenseTotals[0]?.total ?? "0");
 
   const cards = [
     { label: "Total Premium Receivable", value: fmtPKR(Number(totalReceivable.toFixed(2))) },

@@ -8,10 +8,14 @@ interface ClerkWebhookEvent {
   type: string;
   data: {
     id: string;
-    email_addresses?: Array<{ email_address: string }>;
+    email_addresses?: Array<{
+      email_address: string;
+      verification?: { status?: string };
+    }>;
     first_name?: string | null;
     last_name?: string | null;
     public_metadata?: {
+      invited?: boolean;
       role?: "admin" | "management" | "team_lead" | "do";
       team_id?: string;
     };
@@ -49,7 +53,9 @@ export async function POST(req: Request) {
   }
 
   const { type, data } = evt;
-  const email = data.email_addresses?.[0]?.email_address;
+  const primaryEmail = data.email_addresses?.[0];
+  const email = primaryEmail?.email_address;
+  const emailVerified = primaryEmail?.verification?.status === "verified";
   const fullName = [data.first_name, data.last_name].filter(Boolean).join(" ");
 
   if (type === "user.created" || type === "user.updated") {
@@ -61,11 +67,16 @@ export async function POST(req: Request) {
       where: eq(profiles.clerkUserId, data.id),
     });
 
+    // Only link an unclaimed profile when Clerk has verified the address;
+    // otherwise a self-signup with a colleague's email would take over their
+    // role, team and data.
     const existingByEmail = existing
       ? existing
-      : await db.query.profiles.findFirst({
-          where: eq(profiles.email, email),
-        });
+      : emailVerified
+        ? await db.query.profiles.findFirst({
+            where: eq(profiles.email, email),
+          })
+        : null;
 
     if (existingByEmail) {
       await db
@@ -78,7 +89,10 @@ export async function POST(req: Request) {
           updatedAt: new Date(),
         })
         .where(eq(profiles.id, existingByEmail.id));
-    } else {
+    } else if (data.public_metadata?.invited === true && emailVerified) {
+      // Invite-only provisioning: Admin-created users (and only them) get a
+      // profile from the webhook. Anyone else who signs up is ignored here and
+      // blocked by requireSession().
       const profileId = crypto.randomUUID();
       await db.insert(profiles).values({
         id: profileId,

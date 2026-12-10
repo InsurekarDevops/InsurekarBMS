@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
 import { dealDocuments, deals } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
+import { clientKey, hit } from "@/lib/rate-limit";
 import { fetchWithTimeout } from "@/lib/safe-action";
 import { convertBufferToPreview } from "@/lib/services/document-preview.service";
 import {
@@ -12,11 +13,16 @@ import {
   isValidR2Key,
   sanitizeFileName,
 } from "@/lib/services/r2-storage.service";
+import {
+  assertFolderAccess,
+  isLegacyStorageUrl,
+  parseAttachmentKey,
+} from "@/lib/services/attachment-access";
 
 const UuidSchema = z.string().uuid();
 
 async function loadBuffer(key: string): Promise<Buffer> {
-  if (key.startsWith("http://") || key.startsWith("https://")) {
+  if (isLegacyStorageUrl(key)) {
     const res = await fetchWithTimeout(key, {}, 10_000);
     if (!res.ok) {
       throw new Error(`Not found: Upstream document returned ${res.status}.`);
@@ -24,11 +30,22 @@ async function loadBuffer(key: string): Promise<Buffer> {
     const arrayBuffer = await res.arrayBuffer();
     return Buffer.from(arrayBuffer);
   }
+  if (!isValidR2Key(key)) {
+    throw new Error("Validation: Invalid storage key.");
+  }
   return getObjectBufferFromR2(key);
 }
 
 export async function GET(req: Request) {
   try {
+    const limit = hit(`preview:${clientKey(req)}`, 90, 60_000);
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: `Too many preview requests. Try again in ${limit.retryAfter}s.` },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+      );
+    }
+
     const scope = await getServerVisibilityScope();
     const { searchParams } = new URL(req.url);
 
@@ -38,24 +55,15 @@ export async function GET(req: Request) {
 
     if (dealDocumentId) {
       if (!UuidSchema.safeParse(dealDocumentId).success) {
-        return NextResponse.json(
-          { error: "Validation: Invalid document ID." },
-          { status: 400 },
-        );
+        return NextResponse.json({ error: "Validation: Invalid document ID." }, { status: 400 });
       }
 
       const doc = await db.query.dealDocuments.findFirst({
-        where: and(
-          eq(dealDocuments.id, dealDocumentId),
-          isNull(dealDocuments.deletedAt),
-        ),
+        where: and(eq(dealDocuments.id, dealDocumentId), isNull(dealDocuments.deletedAt)),
       });
 
       if (!doc) {
-        return NextResponse.json(
-          { error: "Not found: Document not found." },
-          { status: 404 },
-        );
+        return NextResponse.json({ error: "Not found: Document not found." }, { status: 404 });
       }
 
       const deal = await db.query.deals.findFirst({
@@ -64,10 +72,7 @@ export async function GET(req: Request) {
       });
 
       if (!deal) {
-        return NextResponse.json(
-          { error: "Forbidden: Access denied." },
-          { status: 403 },
-        );
+        return NextResponse.json({ error: "Forbidden: Access denied." }, { status: 403 });
       }
 
       const key = doc.r2Key || doc.storagePath;
@@ -84,37 +89,14 @@ export async function GET(req: Request) {
     }
 
     if (rawKey) {
-      if (
-        !rawKey.startsWith("http://") &&
-        !rawKey.startsWith("https://") &&
-        !isValidR2Key(rawKey)
-      ) {
-        return NextResponse.json(
-          { error: "Validation: Invalid storage key." },
-          { status: 400 },
-        );
-      }
-
-      if (!rawKey.startsWith("http://") && !rawKey.startsWith("https://")) {
-        const [folder, entityId] = rawKey.split("/");
-        if (folder === "deals") {
-          if (!UuidSchema.safeParse(entityId).success) {
-            return NextResponse.json(
-              { error: "Forbidden: Invalid deal storage key." },
-              { status: 403 },
-            );
-          }
-          const deal = await db.query.deals.findFirst({
-            where: and(eq(deals.id, entityId), buildDealScopeWhere(scope)),
-            columns: { id: true },
-          });
-          if (!deal) {
-            return NextResponse.json(
-              { error: "Forbidden: Access denied." },
-              { status: 403 },
-            );
-          }
+      // Only the configured legacy Supabase origin may be fetched by URL; every
+      // other key must be a real R2 key whose owning record is in scope.
+      if (!isLegacyStorageUrl(rawKey)) {
+        const parsed = parseAttachmentKey(rawKey);
+        if (!parsed) {
+          return NextResponse.json({ error: "Validation: Invalid storage key." }, { status: 400 });
         }
+        await assertFolderAccess(scope, parsed.folder, parsed.entityId);
       }
 
       const fileName = nameParam
