@@ -22,10 +22,14 @@ export default async function HrmsEmployeeDetailPage({
   });
   if (!profileRow) notFound();
 
-  // HRMS employee records are an Admin/Management area. Attendance (the only
-  // self-service HRMS section) is handled by its own route and rules.
+  // HRMS employee records are Admin/Management; Team Leads may open only the
+  // profiles of employees in teams they lead, read-only.
   const scope = await getServerVisibilityScope();
-  if (!scope.all) {
+  const isLedTeamMember =
+    session.role === "team_lead" &&
+    profileRow.teamId !== null &&
+    scope.ledTeamIds.includes(profileRow.teamId);
+  if (!scope.all && !isLedTeamMember) {
     redirect("/dashboard");
   }
 

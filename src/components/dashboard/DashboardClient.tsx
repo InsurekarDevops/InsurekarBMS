@@ -36,6 +36,8 @@ import {
   RotateCcw,
   RefreshCw,
   SlidersHorizontal,
+  AlertTriangle,
+  X,
 } from "lucide-react";
 
 export interface DashboardDealRow extends FinancialDealInput {
@@ -77,6 +79,8 @@ interface DashboardClientProps {
   staffOptions: SearchableOption[];
   defaultBasePercentage: string;
   renewalReminders?: RenewalReminderRow[];
+  /** Open tickets past their SLA due time; Management-only alert. */
+  slaDelayedCount?: number;
 }
 
 type FilterMode = "all" | "my_personal" | "team_do_rollup" | "specific_do";
@@ -123,8 +127,10 @@ export function DashboardClient({
   staffOptions,
   defaultBasePercentage,
   renewalReminders = [],
+  slaDelayedCount = 0,
 }: DashboardClientProps) {
   const router = useRouter();
+  const [slaAlertDismissed, setSlaAlertDismissed] = useState(false);
   const [filterMode, setFilterMode] = useState<FilterMode>(role === "do" ? "my_personal" : "all");
   const [selectedDoId, setSelectedDoId] = useState<string>("");
   const [periodMode, setPeriodMode] = useState<"month" | "quarter" | "year">("year");
@@ -549,6 +555,29 @@ export function DashboardClient({
           )}
         </div>
       </div>
+
+      {/* SLA delay alert (Management) */}
+      {role === "management" && slaDelayedCount > 0 && !slaAlertDismissed && (
+        <div className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-900">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+          <span className="flex-1">
+            <strong>SLA delay alert:</strong>{" "}
+            <Link href="/tickets/sla" className="underline hover:text-rose-700">
+              {slaDelayedCount} open {slaDelayedCount === 1 ? "ticket is" : "tickets are"} past
+              their response/resolution SLA
+            </Link>
+            . Review the queue before it escalates further.
+          </span>
+          <button
+            type="button"
+            aria-label="Dismiss SLA alert"
+            className="rounded p-0.5 hover:bg-rose-100"
+            onClick={() => setSlaAlertDismissed(true)}
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Renewal reminders (next 45 days) */}
       <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900">

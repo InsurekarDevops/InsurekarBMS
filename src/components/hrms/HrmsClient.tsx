@@ -701,7 +701,7 @@ export function HrmsClient({
     section === "asset-requests" ||
     section === "queries" ||
     (section === "attendance" && canMarkAttendance) ||
-    (section === "performance" && isTlOrAbove) ||
+    (section === "performance" && isManagerOrAdmin) ||
     (section === "payroll" && isManagerOrAdmin);
 
   return (
@@ -847,7 +847,7 @@ export function HrmsClient({
                       ) : (
                         rows.map((e) => {
                           const empDeps = dependents.filter((d) => d.profileId === e.id);
-                          const canOpenDocs = isManagerOrAdmin || e.id === currentUserId;
+                          const canOpenDocs = isTlOrAbove || e.id === currentUserId;
                           return (
                             <tr key={e.id} className="hover:bg-muted/30 transition-colors">
                               <td className="py-3.5 px-4">
@@ -1142,7 +1142,7 @@ export function HrmsClient({
                             </td>
                             {isTlOrAbove && (
                               <td className="py-3.5 px-4 text-right space-x-1.5">
-                                {ex.status === "submitted" && (
+                                {ex.status === "submitted" && ex.profileId !== currentUserId && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -1201,19 +1201,20 @@ export function HrmsClient({
                                   </Button>
                                 )}
                                 {(ex.status === "submitted" ||
-                                  ex.status === "line_manager_approved") && (
-                                  <Button
-                                    size="sm"
-                                    variant="ghost"
-                                    className="h-7 text-xs text-rose-600"
-                                    onClick={() => {
-                                      setRejectTarget({ id: ex.id, name: ex.employeeName });
-                                      setRejectReason("");
-                                    }}
-                                  >
-                                    Reject
-                                  </Button>
-                                )}
+                                  ex.status === "line_manager_approved") &&
+                                  ex.profileId !== currentUserId && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 text-xs text-rose-600"
+                                      onClick={() => {
+                                        setRejectTarget({ id: ex.id, name: ex.employeeName });
+                                        setRejectReason("");
+                                      }}
+                                    >
+                                      Reject
+                                    </Button>
+                                  )}
                               </td>
                             )}
                           </tr>
@@ -1696,6 +1697,81 @@ export function HrmsClient({
                 </Card>
               )}
             </div>
+          );
+        })()}
+
+      {/* SECTION 4a: MY PAYSLIPS (Team Lead / DO self-service) */}
+      {section === "payroll" &&
+        !isManagerOrAdmin &&
+        (() => {
+          const runLabel = (runId: string) => {
+            const run = payrollRuns.find((r) => r.id === runId);
+            if (!run) return "—";
+            return `${new Date(run.year, run.month - 1, 1).toLocaleString("en-US", {
+              month: "long",
+            })} ${run.year}`;
+          };
+          const mySlips = payslips.filter((slip) => slip.profileId === currentUserId);
+          return (
+            <Card>
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">My Payslips</CardTitle>
+              </CardHeader>
+              <CardContent className="p-0 overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-muted/50 text-muted-foreground border-b">
+                    <tr>
+                      <th className="text-left py-3 px-4 font-medium">Period</th>
+                      <th className="text-right py-3 px-4 font-medium">Base Salary</th>
+                      <th className="text-right py-3 px-4 font-medium">Allowances</th>
+                      <th className="text-right py-3 px-4 font-medium">Deductions</th>
+                      <th className="text-right py-3 px-4 font-medium">Net Pay</th>
+                      <th className="text-left py-3 px-4 font-medium">Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/70">
+                    {mySlips.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="p-4">
+                          <EmptyState
+                            icon={HandCoins}
+                            title="No payslips issued yet"
+                            description="Payslips appear here once payroll for the month is processed and released."
+                          />
+                        </td>
+                      </tr>
+                    ) : (
+                      mySlips.map((slip) => {
+                        const deductions =
+                          Number(slip.absentDeduction || 0) +
+                          Number(slip.loanDeduction || 0) +
+                          Number(slip.otherDeductions || 0);
+                        return (
+                          <tr key={slip.id} className="hover:bg-muted/30">
+                            <td className="py-3.5 px-4 font-semibold">{runLabel(slip.runId)}</td>
+                            <td className="py-3.5 px-4 text-right tabular-nums">
+                              {fmtPKR(Number(slip.baseSalary || 0))}
+                            </td>
+                            <td className="py-3.5 px-4 text-right tabular-nums">
+                              {fmtPKR(Number(slip.allowances || 0))}
+                            </td>
+                            <td className="py-3.5 px-4 text-right tabular-nums text-rose-600 dark:text-rose-400">
+                              {fmtPKR(deductions)}
+                            </td>
+                            <td className="py-3.5 px-4 text-right tabular-nums font-semibold">
+                              {fmtPKR(Number(slip.netPay || 0))}
+                            </td>
+                            <td className="py-3.5 px-4 text-muted-foreground">
+                              {slip.notes || "—"}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </CardContent>
+            </Card>
           );
         })()}
 
@@ -2276,6 +2352,50 @@ export function HrmsClient({
                                           () =>
                                             updateAssetRequestStatusAction({
                                               requestId: r.id,
+                                              status: isManagerOrAdmin
+                                                ? "approved"
+                                                : "line_manager_approved",
+                                            }),
+                                          isManagerOrAdmin
+                                            ? "Asset request approved."
+                                            : "Asset request approved by Line Manager.",
+                                          false,
+                                        )
+                                      }
+                                    >
+                                      {isManagerOrAdmin ? "Approve" : "LM Approve"}
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 text-xs text-rose-600"
+                                      onClick={() =>
+                                        runAction(
+                                          () =>
+                                            updateAssetRequestStatusAction({
+                                              requestId: r.id,
+                                              status: "rejected",
+                                            }),
+                                          "Asset request rejected.",
+                                          false,
+                                        )
+                                      }
+                                    >
+                                      Reject
+                                    </Button>
+                                  </>
+                                )}
+                                {r.status === "line_manager_approved" && isManagerOrAdmin && (
+                                  <>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      className="h-7 text-xs"
+                                      onClick={() =>
+                                        runAction(
+                                          () =>
+                                            updateAssetRequestStatusAction({
+                                              requestId: r.id,
                                               status: "approved",
                                             }),
                                           "Asset request approved.",
@@ -2408,8 +2528,8 @@ export function HrmsClient({
                               icon={Award}
                               title="No quarterly evaluations logged"
                               description="Record weighted KPI targets, self scores, and manager scores for each team member."
-                              actionLabel={isTlOrAbove ? "Log Evaluation" : undefined}
-                              onAction={() => setModalOpen(true)}
+                              actionLabel={isManagerOrAdmin ? "Log Evaluation" : undefined}
+                              onAction={isManagerOrAdmin ? () => setModalOpen(true) : undefined}
                             />
                           </td>
                         </tr>
@@ -3137,9 +3257,7 @@ export function HrmsClient({
                     </div>
                   )}
                   {!canCorrectAttendance && (
-                    <div className="font-medium">
-                      Locked — only Admin can change a marked day.
-                    </div>
+                    <div className="font-medium">Locked — only Admin can change a marked day.</div>
                   )}
                 </div>
               )}
@@ -3852,15 +3970,17 @@ export function HrmsClient({
                   onValueChange={setQDepartment}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label>Assign To (optional)</Label>
-                <SearchableSelect
-                  options={employees.map((e) => ({ value: e.id, label: e.fullName }))}
-                  value={qAssignedTo}
-                  onValueChange={setQAssignedTo}
-                  placeholder="Unassigned"
-                />
-              </div>
+              {isManagerOrAdmin && (
+                <div className="space-y-1.5">
+                  <Label>Assign To (optional)</Label>
+                  <SearchableSelect
+                    options={employees.map((e) => ({ value: e.id, label: e.fullName }))}
+                    value={qAssignedTo}
+                    onValueChange={setQAssignedTo}
+                    placeholder="Unassigned"
+                  />
+                </div>
+              )}
               <div className="flex justify-end gap-2 pt-2 border-t">
                 <Button variant="outline" onClick={() => setModalOpen(false)}>
                   Cancel

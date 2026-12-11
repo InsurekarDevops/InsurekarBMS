@@ -12,8 +12,9 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function AssetsPage() {
+  let session: Awaited<ReturnType<typeof assertManagementOrAdmin>>;
   try {
-    await assertManagementOrAdmin();
+    session = await assertManagementOrAdmin();
   } catch {
     redirect("/dashboard");
   }
@@ -103,6 +104,7 @@ export default async function AssetsPage() {
     <AssetsClient
       initialAssets={initialAssets}
       initialAssignments={initialAssignments}
+      canDelete={session.role === "admin"}
       staffOptions={staffRows.map((p) => ({
         value: p.id,
         label: p.fullName || p.email,

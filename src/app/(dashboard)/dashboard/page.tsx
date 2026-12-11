@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, notInArray, count } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
 import { db, withDbRetry } from "@/db";
 import {
@@ -9,6 +9,7 @@ import {
   deals,
   insuranceCompanies,
   profiles,
+  tickets,
 } from "@/db/schema";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
 import { buildClientScopeWhere } from "@/db/queries/clients.queries";
@@ -135,6 +136,24 @@ export default async function DashboardPage() {
   const [dealRows, instRows, stages, insurers, settingRow, staffRows, renewalClientRows] =
     await loadDashboardData(scope);
 
+  // Management gets an SLA-delay alert: open tickets whose SLA due time has
+  // passed, computed server-side so the count never depends on client clocks.
+  const slaDelayed =
+    scope.role === "management"
+      ? await db
+          .select({ total: count() })
+          .from(tickets)
+          .where(
+            and(
+              isNull(tickets.deletedAt),
+              isNotNull(tickets.slaDueAt),
+              lt(tickets.slaDueAt, new Date()),
+              notInArray(tickets.status, ["resolved", "closed"]),
+            ),
+          )
+      : [];
+  const slaDelayedCount = Number(slaDelayed[0]?.total ?? 0);
+
   const wonSet = new Set(stages.filter((s) => s.isWon).map((s) => s.id));
   const lostSet = new Set(stages.filter((s) => s.isLost).map((s) => s.id));
 
@@ -225,6 +244,7 @@ export default async function DashboardPage() {
       staffOptions={staffOptions}
       defaultBasePercentage={settingRow?.value ?? "13"}
       renewalReminders={renewalReminders}
+      slaDelayedCount={slaDelayedCount}
     />
   );
 }

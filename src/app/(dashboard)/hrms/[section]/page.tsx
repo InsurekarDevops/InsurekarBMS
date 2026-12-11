@@ -40,19 +40,21 @@ const VALID_SECTIONS: HrmsSection[] = [
 ];
 
 /**
- * HRMS is an Admin/Management area. Attendance is the single exception:
- * DOs may view their own record and Team Leads may view their teams, but only
- * Admin can mark/correct/delete (enforced again inside the action).
+ * HRMS is Admin/Management, with two scoped exceptions:
+ * - Employees: Team Leads get a read-only view of profiles in teams they lead.
+ * - Attendance: DOs self-mark only (Team Leads do not see attendance).
+ * - Performance: Team Leads see KPIs/OKRs for teams they lead.
+ * Writes remain gated inside each action.
  */
 const SECTION_ROLES: Record<HrmsSection, readonly ("admin" | "management" | "team_lead" | "do")[]> =
   {
-    employees: ["admin", "management"],
-    expenses: ["admin", "management"],
-    attendance: ["admin", "management", "team_lead", "do"],
-    payroll: ["admin", "management"],
-    "asset-requests": ["admin", "management"],
-    performance: ["admin", "management"],
-    queries: ["admin", "management"],
+    employees: ["admin", "management", "team_lead"],
+    expenses: ["admin", "management", "team_lead", "do"],
+    attendance: ["admin", "management", "do"],
+    payroll: ["admin", "management", "team_lead", "do"],
+    "asset-requests": ["admin", "management", "team_lead", "do"],
+    performance: ["admin", "management", "team_lead", "do"],
+    queries: ["admin", "management", "team_lead", "do"],
   };
 
 export default async function HrmsSectionPage({
@@ -445,7 +447,11 @@ export default async function HrmsSectionPage({
           createdAt: run.createdAt.toISOString(),
         }))}
         payslips={allPayslips
-          .filter((slip) => allowedIds.has(slip.profileId))
+          // Without salary visibility (Team Lead / DO) only the requester's own
+          // payslips may leave the server, never a peer's compensation.
+          .filter((slip) =>
+            canSeeSalary ? allowedIds.has(slip.profileId) : slip.profileId === session.profileId,
+          )
           .map((slip) => ({
             id: slip.id,
             runId: slip.runId,
@@ -476,7 +482,9 @@ export default async function HrmsSectionPage({
             createdAt: a.createdAt.toISOString(),
           }))}
         loansPerks={allLoansPerks
-          .filter((l) => allowedIds.has(l.profileId))
+          .filter((l) =>
+            canSeeSalary ? allowedIds.has(l.profileId) : l.profileId === session.profileId,
+          )
           .map((l) => ({
             id: l.id,
             profileId: l.profileId,
@@ -506,15 +514,17 @@ export default async function HrmsSectionPage({
             assetId: r.assetId,
             createdAt: r.createdAt.toISOString(),
           }))}
-        assetRegister={allAssets.map((a) => ({
-          id: a.id,
-          name: a.name,
-          category: a.category,
-          assetCode: a.assetCode,
-          serialNumber: a.serialNumber,
-          status: a.status,
-          assignedTo: a.assignedTo,
-        }))}
+        assetRegister={allAssets
+          .filter((a) => scope.all || !a.assignedTo || allowedIds.has(a.assignedTo))
+          .map((a) => ({
+            id: a.id,
+            name: a.name,
+            category: a.category,
+            assetCode: a.assetCode,
+            serialNumber: a.serialNumber,
+            status: a.status,
+            assignedTo: a.assignedTo,
+          }))}
         reviews={allReviews
           .filter((r) => allowedIds.has(r.profileId))
           .map((r) => ({

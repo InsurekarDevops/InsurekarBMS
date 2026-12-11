@@ -5,7 +5,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { assetAssignments, assets } from "@/db/schema";
-import { assertManagementOrAdmin, requireSession } from "@/lib/rbac";
+import { assertAdmin, assertManagementOrAdmin, requireSession } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
 const MoneySchema = z
@@ -193,7 +193,8 @@ export async function updateAssetStatusAction(input: {
 export async function deleteAssetAction(input: { assetId: string }) {
   return safeActionHandler(async () => {
     await requireSession();
-    await assertManagementOrAdmin();
+    // Destructive asset actions stay with Admin; Management can create/assign/return.
+    await assertAdmin();
     const parsed = z.object({ assetId: z.string().uuid() }).parse(input);
 
     await db.delete(assets).where(eq(assets.id, parsed.assetId));

@@ -199,7 +199,7 @@ export default async function AccountsSectionPage({
             ...r,
             status: r.status ?? "draft",
           }))}
-          isAdmin={role === "admin"}
+          isAdmin={role === "admin" || role === "management"}
         />
       </div>
     );

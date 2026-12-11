@@ -7,6 +7,7 @@ import { BarChart3, LayoutGrid, MessageSquarePlus, RotateCcw } from "lucide-reac
 import { toast } from "sonner";
 import { addDealStageRemarkAction, updateDealStageAction } from "@/actions/deals.actions";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
+import { TableExportButton } from "@/components/shared/TableExportButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -280,6 +281,24 @@ export function PipelineClient({
 
   const getAmt = (d: PipelineDeal) => (canSeeFinancials ? d.grossPremium : d.taggedPremium);
 
+  // Exports exactly the rows the filters (and the server-side scope) allow the
+  // viewer to see, with the stage included so it reads stage-wise.
+  const stageNameMap = useMemo(() => new Map(stages.map((s) => [s.id, s.name])), [stages]);
+  const exportRows = useMemo(
+    () =>
+      filteredDeals.map((d) => ({
+        dealNumber: d.dealNumber,
+        stage: (d.stageId ? stageNameMap.get(d.stageId) : null) ?? "—",
+        client: d.clientId
+          ? clientMap.get(d.clientId)?.companyName || clientMap.get(d.clientId)?.fullName || "—"
+          : "—",
+        assignedDo: d.assignedDoName || "—",
+        city: d.city || (d.clientId ? clientMap.get(d.clientId)?.city : null) || "—",
+        premium: canSeeFinancials ? Number(d.grossPremium || 0) : Number(d.taggedPremium || 0),
+      })),
+    [filteredDeals, stageNameMap, clientMap, canSeeFinancials],
+  );
+
   const renderDealCard = (d: PipelineDeal) => {
     const client = d.clientId ? clientMap.get(d.clientId) : undefined;
     const dealRemarks = remarksByDeal.get(d.id) ?? [];
@@ -363,27 +382,45 @@ export function PipelineClient({
             Fresh, Renewal and Pipeline funnels · {filteredDeals.length} visible deals
           </p>
         </div>
-        <div className="inline-flex rounded-lg border bg-white p-1 self-start sm:self-auto">
-          <Button
-            type="button"
-            size="sm"
-            variant={view === "kanban" ? "default" : "ghost"}
-            className="h-8 px-3 text-xs"
-            onClick={() => setView("kanban")}
-          >
-            <LayoutGrid className="h-3.5 w-3.5 mr-1.5" />
-            Kanban
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            variant={view === "funnel" ? "default" : "ghost"}
-            className="h-8 px-3 text-xs"
-            onClick={() => setView("funnel")}
-          >
-            <BarChart3 className="h-3.5 w-3.5 mr-1.5" />
-            Funnel
-          </Button>
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          <TableExportButton
+            title="Pipeline Report"
+            filename="pipeline"
+            columns={[
+              { key: "dealNumber", header: "Deal #" },
+              { key: "stage", header: "Stage" },
+              { key: "client", header: "Client" },
+              { key: "assignedDo", header: "Assigned DO" },
+              { key: "city", header: "City" },
+              {
+                key: "premium",
+                header: canSeeFinancials ? "Gross Premium (PKR)" : "Tagged Premium (PKR)",
+              },
+            ]}
+            rows={exportRows}
+          />
+          <div className="inline-flex rounded-lg border bg-white p-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={view === "kanban" ? "default" : "ghost"}
+              className="h-8 px-3 text-xs"
+              onClick={() => setView("kanban")}
+            >
+              <LayoutGrid className="h-3.5 w-3.5 mr-1.5" />
+              Kanban
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={view === "funnel" ? "default" : "ghost"}
+              className="h-8 px-3 text-xs"
+              onClick={() => setView("funnel")}
+            >
+              <BarChart3 className="h-3.5 w-3.5 mr-1.5" />
+              Funnel
+            </Button>
+          </div>
         </div>
       </div>
 

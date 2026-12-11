@@ -132,10 +132,12 @@ interface AuditRow {
 }
 
 export function PermissionsClient({
+  actorRole,
   users,
   perms,
   auditRows,
 }: {
+  actorRole: "admin" | "management" | "team_lead" | "do";
   users: UserRow[];
   perms: PermRow[];
   auditRows: AuditRow[];
@@ -151,6 +153,15 @@ export function PermissionsClient({
 
   const userMap = useMemo(() => new Map(users.map((u) => [u.id, u.fullName || u.email])), [users]);
 
+  // Management may only edit Team Lead / DO rows and never Admin-level keys.
+  const canEditSelected =
+    Boolean(selectedUser) &&
+    (actorRole === "admin" ||
+      (actorRole === "management" &&
+        (selectedUser?.role === "team_lead" || selectedUser?.role === "do")));
+  const canEditKey = (key: string) =>
+    actorRole === "admin" || !(key.startsWith("admin.") || key.startsWith("module.admin"));
+
   const permMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const p of perms) {
@@ -163,6 +174,10 @@ export function PermissionsClient({
 
   const setLevel = (permKey: string, level: PermLevel) => {
     if (!selectedUserId) return;
+    if (!canEditSelected || !canEditKey(permKey)) {
+      toast.error("You cannot change this permission.");
+      return;
+    }
     startTransition(async () => {
       const res = await upsertUserPermissionAction({
         userId: selectedUserId,
@@ -180,6 +195,10 @@ export function PermissionsClient({
 
   const applyTemplate = (templateName: string, entries: { key: string; level: PermLevel }[]) => {
     if (!selectedUserId) return;
+    if (!canEditSelected) {
+      toast.error("You cannot change this user's permissions.");
+      return;
+    }
     startTransition(async () => {
       for (const e of entries) {
         await upsertUserPermissionAction({
@@ -229,6 +248,11 @@ export function PermissionsClient({
             {selectedUser && (
               <div className="text-xs text-muted-foreground">
                 Role: <strong className="text-foreground">{selectedUser.role}</strong>
+                {!canEditSelected && (
+                  <p className="mt-1 text-amber-600">
+                    Read-only: Management can only change Team Lead and DO permissions.
+                  </p>
+                )}
               </div>
             )}
           </CardContent>
@@ -268,7 +292,7 @@ export function PermissionsClient({
                                   type="radio"
                                   name={`perm-${selectedUserId}-${item.key}`}
                                   checked={current === lvl.value}
-                                  disabled={pending}
+                                  disabled={pending || !canEditSelected || !canEditKey(item.key)}
                                   onChange={() => setLevel(item.key, lvl.value)}
                                   className="h-4 w-4 accent-blue-600 cursor-pointer"
                                 />
@@ -316,7 +340,7 @@ export function PermissionsClient({
                               type="radio"
                               name={`mod-${selectedUserId}-${m.key}`}
                               checked={current === lvl.value}
-                              disabled={pending}
+                              disabled={pending || !canEditSelected || !canEditKey(m.key)}
                               onChange={() => setLevel(m.key, lvl.value)}
                               className="h-4 w-4 accent-blue-600 cursor-pointer"
                             />
@@ -339,7 +363,7 @@ export function PermissionsClient({
             <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <Button
                 variant="outline"
-                disabled={pending}
+                disabled={pending || !canEditSelected}
                 onClick={() =>
                   applyTemplate("Sales DO", [
                     { key: "dashboard", level: "view" },
@@ -353,7 +377,7 @@ export function PermissionsClient({
               </Button>
               <Button
                 variant="outline"
-                disabled={pending}
+                disabled={pending || !canEditSelected}
                 onClick={() =>
                   applyTemplate("Team Lead", [
                     { key: "dashboard", level: "full" },
@@ -368,7 +392,7 @@ export function PermissionsClient({
               </Button>
               <Button
                 variant="outline"
-                disabled={pending}
+                disabled={pending || !canEditSelected}
                 onClick={() =>
                   applyTemplate("Accounts", [
                     { key: "dashboard", level: "view" },

@@ -110,10 +110,12 @@ export function AssetsClient({
   initialAssets,
   initialAssignments,
   staffOptions,
+  canDelete,
 }: {
   initialAssets: AssetItem[];
   initialAssignments: AssetAssignmentRow[];
   staffOptions: SearchableOption[];
+  canDelete: boolean;
 }) {
   const router = useRouter();
   const [assets, setAssets] = useState<AssetItem[]>(initialAssets);
@@ -405,16 +407,18 @@ export function AssetsClient({
                             <RotateCcw className="h-4 w-4" />
                           </Button>
                         )}
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="text-rose-600"
-                          title="Delete asset"
-                          disabled={busy}
-                          onClick={() => handleDelete(a.id)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
+                        {canDelete && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="text-rose-600"
+                            title="Delete asset"
+                            disabled={busy}
+                            onClick={() => handleDelete(a.id)}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        )}
                       </td>
                     </tr>
                   ))}

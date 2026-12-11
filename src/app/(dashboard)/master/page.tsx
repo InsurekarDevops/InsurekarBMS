@@ -8,7 +8,7 @@ import {
   insuranceTypes,
   leadSources,
 } from "@/db/schema";
-import { assertAdmin } from "@/lib/rbac";
+import { assertManagementOrAdmin } from "@/lib/rbac";
 import { MasterDataClient } from "@/components/admin/MasterDataClient";
 
 export const dynamic = "force-dynamic";
@@ -18,8 +18,9 @@ export default async function MasterDataPage({
 }: {
   searchParams: Promise<{ tab?: string | string[] }>;
 }) {
+  let session: Awaited<ReturnType<typeof assertManagementOrAdmin>>;
   try {
-    await assertAdmin();
+    session = await assertManagementOrAdmin();
   } catch {
     redirect("/dashboard");
   }
@@ -61,6 +62,7 @@ export default async function MasterDataPage({
       taggedBasePercentage={baseSetting?.value ?? "13"}
       commissionMatrix={commissionMatrix}
       initialTab={initialTab}
+      readOnly={session.role === "management"}
     />
   );
 }

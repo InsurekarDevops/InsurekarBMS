@@ -47,6 +47,8 @@ interface MasterDataClientProps {
   taggedBasePercentage: string;
   commissionMatrix: Record<string, Record<string, string>>;
   initialTab?: string;
+  /** Management gets a preview; every write control is hidden and re-blocked server-side. */
+  readOnly?: boolean;
 }
 
 export function MasterDataClient({
@@ -57,6 +59,7 @@ export function MasterDataClient({
   taggedBasePercentage,
   commissionMatrix,
   initialTab = "companies",
+  readOnly = false,
 }: MasterDataClientProps) {
   const router = useRouter();
   const [newName, setNewName] = useState("");
@@ -128,17 +131,23 @@ export function MasterDataClient({
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-4">
         <CardTitle className="text-base">{title}</CardTitle>
-        <div className="flex items-center gap-2">
-          <Input
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder={`Add ${title.toLowerCase()}...`}
-            className="h-9 w-64"
-          />
-          <Button size="sm" disabled={busy || !newName.trim()} onClick={() => handleCreate(entity)}>
-            <Plus className="w-4 h-4 mr-1" /> Add
-          </Button>
-        </div>
+        {!readOnly && (
+          <div className="flex items-center gap-2">
+            <Input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder={`Add ${title.toLowerCase()}...`}
+              className="h-9 w-64"
+            />
+            <Button
+              size="sm"
+              disabled={busy || !newName.trim()}
+              onClick={() => handleCreate(entity)}
+            >
+              <Plus className="w-4 h-4 mr-1" /> Add
+            </Button>
+          </div>
+        )}
       </CardHeader>
       <CardContent className="p-0">
         <table className="w-full text-sm">
@@ -146,17 +155,19 @@ export function MasterDataClient({
             {items.map((item) => (
               <tr key={item.id} className="hover:bg-muted/30">
                 <td className="px-4 py-2.5 font-medium">{item.name}</td>
-                <td className="px-4 py-2.5 text-right">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="text-destructive hover:text-destructive"
-                    disabled={busy}
-                    onClick={() => handleDelete(entity, item.id)}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
-                </td>
+                {!readOnly && (
+                  <td className="px-4 py-2.5 text-right">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive hover:text-destructive"
+                      disabled={busy}
+                      onClick={() => handleDelete(entity, item.id)}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -175,21 +186,23 @@ export function MasterDataClient({
             reporting and the Won receipt.
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Input
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Add pipeline stage..."
-            className="h-9 w-64"
-          />
-          <Button
-            size="sm"
-            disabled={busy || !newName.trim()}
-            onClick={() => handleCreate("deal_stages")}
-          >
-            <Plus className="w-4 h-4 mr-1" /> Add
-          </Button>
-        </div>
+        {!readOnly && (
+          <div className="flex items-center gap-2">
+            <Input
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="Add pipeline stage..."
+              className="h-9 w-64"
+            />
+            <Button
+              size="sm"
+              disabled={busy || !newName.trim()}
+              onClick={() => handleCreate("deal_stages")}
+            >
+              <Plus className="w-4 h-4 mr-1" /> Add
+            </Button>
+          </div>
+        )}
       </CardHeader>
       <CardContent className="p-0 overflow-x-auto">
         <table className="w-full text-sm">
@@ -198,7 +211,7 @@ export function MasterDataClient({
               <th className="px-4 py-2 text-left font-medium">Stage</th>
               <th className="px-4 py-2 text-left font-medium">Order</th>
               <th className="px-4 py-2 text-left font-medium">Reporting</th>
-              <th className="px-4 py-2 text-right font-medium">Actions</th>
+              {!readOnly && <th className="px-4 py-2 text-right font-medium">Actions</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -225,30 +238,32 @@ export function MasterDataClient({
                     <span className="text-xs text-muted-foreground">Active</span>
                   )}
                 </td>
-                <td className="px-4 py-2.5 text-right">
-                  <div className="flex items-center justify-end gap-1">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="h-8 px-2"
-                      disabled={busy}
-                      onClick={() => openStageEditor(item)}
-                    >
-                      <Pencil className="w-4 h-4" />
-                      <span className="sr-only">Edit {item.name}</span>
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-destructive hover:text-destructive"
-                      disabled={busy}
-                      onClick={() => handleDelete("deal_stages", item.id)}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                      <span className="sr-only">Delete {item.name}</span>
-                    </Button>
-                  </div>
-                </td>
+                {!readOnly && (
+                  <td className="px-4 py-2.5 text-right">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 px-2"
+                        disabled={busy}
+                        onClick={() => openStageEditor(item)}
+                      >
+                        <Pencil className="w-4 h-4" />
+                        <span className="sr-only">Edit {item.name}</span>
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="text-destructive hover:text-destructive"
+                        disabled={busy}
+                        onClick={() => handleDelete("deal_stages", item.id)}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span className="sr-only">Delete {item.name}</span>
+                      </Button>
+                    </div>
+                  </td>
+                )}
               </tr>
             ))}
             {stages.length === 0 && (
@@ -296,22 +311,24 @@ export function MasterDataClient({
                   locked across deals.
                 </p>
               </div>
-              <Button
-                size="sm"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  const res = await updateCommissionMatrixAction({ matrix });
-                  setBusy(false);
-                  if (res.error) toast.error(res.error);
-                  else {
-                    toast.success("Commission settings saved.");
-                    router.refresh();
-                  }
-                }}
-              >
-                Save Matrix
-              </Button>
+              {!readOnly && (
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    const res = await updateCommissionMatrixAction({ matrix });
+                    setBusy(false);
+                    if (res.error) toast.error(res.error);
+                    else {
+                      toast.success("Commission settings saved.");
+                      router.refresh();
+                    }
+                  }}
+                >
+                  Save Matrix
+                </Button>
+              )}
             </CardHeader>
             <CardContent className="overflow-x-auto">
               {companies.length === 0 || types.length === 0 ? (
@@ -348,6 +365,7 @@ export function MasterDataClient({
                               max="100"
                               className="h-8 w-20 mx-auto text-center tabular-nums"
                               value={matrix[c.id]?.[t.id] ?? ""}
+                              disabled={readOnly}
                               onChange={(e) => {
                                 const val = e.target.value;
                                 setMatrix((prev) => ({
@@ -395,26 +413,29 @@ export function MasterDataClient({
                     type="number"
                     step="0.01"
                     value={basePct}
+                    disabled={readOnly}
                     onChange={(e) => setBasePct(e.target.value)}
                   />
                 </div>
-                <Button
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    const res = await updateTaggedBaseAction({
-                      basePercentage: basePct,
-                    });
-                    setBusy(false);
-                    if (res.error) toast.error(res.error);
-                    else {
-                      toast.success("Tagged premium base percentage updated.");
-                      router.refresh();
-                    }
-                  }}
-                >
-                  Save
-                </Button>
+                {!readOnly && (
+                  <Button
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      const res = await updateTaggedBaseAction({
+                        basePercentage: basePct,
+                      });
+                      setBusy(false);
+                      if (res.error) toast.error(res.error);
+                      else {
+                        toast.success("Tagged premium base percentage updated.");
+                        router.refresh();
+                      }
+                    }}
+                  >
+                    Save
+                  </Button>
+                )}
               </div>
               <p className="text-xs text-muted-foreground">
                 Tagged Premium = Net Premium × (Base % / 100). Default: 13%.

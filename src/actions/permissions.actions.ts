@@ -4,9 +4,15 @@ import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { permissionAuditLog, userPermissions } from "@/db/schema";
-import { assertAdmin } from "@/lib/rbac";
+import { permissionAuditLog, userPermissions, userRoles } from "@/db/schema";
+import { assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
+
+const ADMIN_ONLY_PERM_PREFIXES = ["admin.", "module.admin"];
+
+function isAdminOnlyPermission(key: string): boolean {
+  return ADMIN_ONLY_PERM_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
 
 const UpsertPermissionSchema = z.object({
   userId: z.string().uuid("Valid user ID required"),
@@ -16,8 +22,26 @@ const UpsertPermissionSchema = z.object({
 
 export async function upsertUserPermissionAction(input: z.infer<typeof UpsertPermissionSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertAdmin();
+    const session = await assertManagementOrAdmin();
     const parsed = UpsertPermissionSchema.parse(input);
+
+    // Nobody may widen their own access, and Management may only manage the
+    // Team Lead / DO rows. Admin/Management rows and Admin-only keys stay Admin.
+    if (parsed.userId === session.profileId) {
+      throw new Error("Forbidden: You cannot change your own permissions.");
+    }
+    if (session.role === "management") {
+      if (isAdminOnlyPermission(parsed.permKey)) {
+        throw new Error("Forbidden: Only Admin can change admin-level permissions.");
+      }
+      const targetRole = await db.query.userRoles.findFirst({
+        where: eq(userRoles.userId, parsed.userId),
+        columns: { role: true },
+      });
+      if (!targetRole || (targetRole.role !== "team_lead" && targetRole.role !== "do")) {
+        throw new Error("Forbidden: Management can only manage Team Lead and DO permissions.");
+      }
+    }
 
     await db.transaction(async (tx) => {
       const existing = await tx

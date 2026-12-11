@@ -327,7 +327,7 @@ export async function submitExpenseAction(input: {
   description?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
     const parsed = z
       .object({
         targetProfileId: z.string().uuid().optional(),
@@ -367,7 +367,7 @@ export async function advanceExpenseStatusAction(input: {
   rejectionReason?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
     const parsed = z
       .object({
         expenseId: z.string().uuid(),
@@ -398,6 +398,9 @@ export async function advanceExpenseStatusAction(input: {
       throw new Error("Not Found: Expense does not exist.");
     }
     await assertCanManageEmployee(expense.profileId);
+    if (expense.profileId === session.profileId && session.role !== "admin") {
+      throw new Error("Forbidden: You cannot approve your own expense claim.");
+    }
 
     // Approval order is fixed: line manager -> admin/ops -> accounts. A claim
     // can be rejected at any stage but can never skip or regress.
@@ -1026,10 +1029,7 @@ export async function markAttendanceAction(input: {
   });
 }
 
-export async function deleteAttendanceAction(input: {
-  profileId: string;
-  attendanceDate: string;
-}) {
+export async function deleteAttendanceAction(input: { profileId: string; attendanceDate: string }) {
   return safeActionHandler(async () => {
     await assertAdmin();
     const parsed = z
@@ -1111,7 +1111,7 @@ export async function submitAssetRequestAction(input: {
   registrationNumber?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
     const parsed = z
       .object({
         assetCategory: z.enum(["phone", "laptop", "car", "bike", "other"]),
@@ -1154,7 +1154,7 @@ export async function updateAssetRequestStatusAction(input: {
   adminNotes?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
     const parsed = z
       .object({
         requestId: z.string().uuid(),
@@ -1180,6 +1180,18 @@ export async function updateAssetRequestStatusAction(input: {
       throw new Error("Not Found: Asset request does not exist.");
     }
     await assertCanManageEmployee(request.profileId);
+    if (request.profileId === session.profileId && session.role !== "admin") {
+      throw new Error("Forbidden: You cannot approve your own asset request.");
+    }
+    if (
+      session.role === "team_lead" &&
+      parsed.status !== "line_manager_approved" &&
+      parsed.status !== "rejected"
+    ) {
+      throw new Error(
+        "Forbidden: Team Leads can only line-manager approve or reject asset requests.",
+      );
+    }
 
     await db.transaction(async (tx) => {
       await tx
@@ -1243,7 +1255,7 @@ export async function allotAssetRequestAction(input: {
   notes?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
     const parsed = z
       .object({
         requestId: z.string().uuid(),
@@ -1274,6 +1286,9 @@ export async function allotAssetRequestAction(input: {
       throw new Error("Not Found: Asset request does not exist.");
     }
     await assertCanManageEmployee(request.profileId);
+    if (request.profileId === session.profileId && session.role !== "admin") {
+      throw new Error("Forbidden: You cannot allot an asset to yourself from your own request.");
+    }
 
     if (request.assetId) {
       throw new Error("Validation: An asset is already allotted for this request.");
@@ -1542,7 +1557,7 @@ export async function createQueryLogAction(input: {
   assignedTo?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
     const parsed = z
       .object({
         subject: z.string().trim().min(3, "Validation: Query subject is required").max(300),
@@ -1556,6 +1571,8 @@ export async function createQueryLogAction(input: {
       .parse(input);
 
     const dueAt = new Date(Date.now() + querySlaHours(parsed.priority) * 60 * 60 * 1000);
+    const canAssign = session.role === "admin" || session.role === "management";
+    const assignee = canAssign ? (parsed.assignedTo ?? null) : null;
 
     await db.insert(queryLogs).values({
       profileId: session.profileId,
@@ -1563,8 +1580,8 @@ export async function createQueryLogAction(input: {
       category: parsed.category,
       department: parsed.department,
       priority: parsed.priority,
-      status: parsed.assignedTo ? "assigned" : "open",
-      assignedTo: parsed.assignedTo ?? null,
+      status: assignee ? "assigned" : "open",
+      assignedTo: assignee,
       dueAt,
     });
 
@@ -1595,7 +1612,7 @@ export async function resolveQueryLogAction(input: {
   resolutionCategory?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
     const parsed = z
       .object({
         queryId: z.string().uuid(),
@@ -1654,7 +1671,7 @@ export async function resolveQueryLogAction(input: {
  */
 export async function respondToQueryAction(input: { queryId: string; message: string }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
     const parsed = z
       .object({
         queryId: z.string().uuid(),
@@ -1725,7 +1742,7 @@ export async function respondToQueryAction(input: { queryId: string; message: st
 
 export async function reopenQueryLogAction(input: { queryId: string }) {
   return safeActionHandler(async () => {
-    await assertManagementOrAdmin();
+    await requireSession();
     const parsed = z.object({ queryId: z.string().uuid() }).parse(input);
 
     const log = await db.query.queryLogs.findFirst({

@@ -5,7 +5,7 @@ import { eq, and, or, ilike, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { invoices, receivables, clients, deals } from "@/db/schema";
-import { assertAdmin, getServerVisibilityScope } from "@/lib/rbac";
+import { assertManagementOrAdmin, getServerVisibilityScope } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
 const ApproveInvoiceSchema = z.object({
@@ -25,13 +25,11 @@ const MarkInvoiceSentSchema = z.object({
 });
 
 /**
- * Approve a pending invoice (Admin only)
+ * Approve a pending invoice (Admin or Management)
  */
-export async function approveInvoiceAction(
-  input: z.infer<typeof ApproveInvoiceSchema>,
-) {
+export async function approveInvoiceAction(input: z.infer<typeof ApproveInvoiceSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertAdmin();
+    const session = await assertManagementOrAdmin();
     const parsed = ApproveInvoiceSchema.parse(input);
 
     const invoice = await db.query.invoices.findFirst({
@@ -60,13 +58,11 @@ export async function approveInvoiceAction(
 }
 
 /**
- * Reject a pending invoice (Admin only)
+ * Reject a pending invoice (Admin or Management)
  */
-export async function rejectInvoiceAction(
-  input: z.infer<typeof RejectInvoiceSchema>,
-) {
+export async function rejectInvoiceAction(input: z.infer<typeof RejectInvoiceSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertAdmin();
+    const session = await assertManagementOrAdmin();
     const parsed = RejectInvoiceSchema.parse(input);
 
     const invoice = await db.query.invoices.findFirst({
@@ -95,13 +91,11 @@ export async function rejectInvoiceAction(
 }
 
 /**
- * Mark invoice as sent (Admin only)
+ * Mark invoice as sent (Admin or Management)
  */
-export async function markInvoiceSentAction(
-  input: z.infer<typeof MarkInvoiceSentSchema>,
-) {
+export async function markInvoiceSentAction(input: z.infer<typeof MarkInvoiceSentSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertAdmin();
+    const session = await assertManagementOrAdmin();
     const parsed = MarkInvoiceSentSchema.parse(input);
 
     const invoice = await db.query.invoices.findFirst({

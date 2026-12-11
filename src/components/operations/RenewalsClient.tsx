@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { TableExportButton } from "@/components/shared/TableExportButton";
 import { fmtDate, fmtPKR } from "@/lib/format";
 
 export interface RenewalRow {
@@ -59,9 +60,7 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
 
   const getDaysLabel = (endDate: string | null) => {
     if (!endDate) return "—";
-    const diffDays = Math.round(
-      (new Date(endDate).setHours(0, 0, 0, 0) - todayMs) / 86400_000,
-    );
+    const diffDays = Math.round((new Date(endDate).setHours(0, 0, 0, 0) - todayMs) / 86400_000);
     if (diffDays === 0) return "Due Today";
     if (diffDays > 0) return `${diffDays}d`;
     return `${Math.abs(diffDays)}d ago`;
@@ -69,25 +68,42 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Renewals</h1>
-        <p className="text-sm text-muted-foreground">
-          Track upcoming, due, expired and completed policy renewals.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Renewals</h1>
+          <p className="text-sm text-muted-foreground">
+            Track upcoming, due, expired and completed policy renewals.
+          </p>
+        </div>
+        <TableExportButton
+          title={`Renewals — ${tab.charAt(0).toUpperCase()}${tab.slice(1)}`}
+          filename={`renewals-${tab}`}
+          columns={[
+            { key: "policy", header: "Policy / Deal #" },
+            { key: "client", header: "Client" },
+            { key: "company", header: "Company" },
+            { key: "premium", header: "Premium (PKR)" },
+            { key: "endDate", header: "Policy End" },
+            { key: "status", header: "Status" },
+          ]}
+          rows={activeRows.map((r) => ({
+            policy: r.policyNumber || r.dealNumber,
+            client: r.clientName,
+            company: r.companyName,
+            premium: Number(r.grossPremium || 0),
+            endDate: r.policyEndDate ?? "—",
+            status: tab === "completed" ? "Won" : getDaysLabel(r.policyEndDate),
+          }))}
+          dateKey="endDate"
+        />
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as RenewalTab)}>
         <TabsList>
-          <TabsTrigger value="upcoming">
-            Upcoming ({categorized.upcoming.length})
-          </TabsTrigger>
+          <TabsTrigger value="upcoming">Upcoming ({categorized.upcoming.length})</TabsTrigger>
           <TabsTrigger value="due">Due ({categorized.due.length})</TabsTrigger>
-          <TabsTrigger value="completed">
-            Completed ({categorized.completed.length})
-          </TabsTrigger>
-          <TabsTrigger value="expired">
-            Expired ({categorized.expired.length})
-          </TabsTrigger>
+          <TabsTrigger value="completed">Completed ({categorized.completed.length})</TabsTrigger>
+          <TabsTrigger value="expired">Expired ({categorized.expired.length})</TabsTrigger>
         </TabsList>
       </Tabs>
 
@@ -111,9 +127,7 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
                     {d.policyNumber || d.dealNumber}
                   </td>
                   <td className="px-4 py-3">{d.clientName}</td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {d.companyName}
-                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">{d.companyName}</td>
                   <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
                     {fmtPKR(Number(d.grossPremium))}
                   </td>
@@ -133,10 +147,7 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
               ))}
               {activeRows.length === 0 && (
                 <tr>
-                  <td
-                    colSpan={6}
-                    className="px-4 py-10 text-center text-muted-foreground"
-                  >
+                  <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
                     No policies in this category.
                   </td>
                 </tr>

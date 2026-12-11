@@ -116,23 +116,54 @@ const groups: NavGroup[] = [
     label: "HRMS",
     icon: UsersRound,
     items: [
-      { to: "/hrms/employees", label: "Employees", icon: Users, roles: ["admin", "management"] },
-      { to: "/hrms/expenses", label: "Expenses", icon: Receipt, roles: ["admin", "management"] },
-      { to: "/hrms/attendance", label: "Attendance", icon: CalendarClock },
-      { to: "/hrms/payroll", label: "Payroll & Perks", icon: HandCoins, roles: ["admin", "management"] },
+      {
+        to: "/hrms/employees",
+        label: "Employees",
+        icon: Users,
+        roles: ["admin", "management", "team_lead"],
+      },
+      {
+        to: "/hrms/expenses",
+        label: "Expenses",
+        icon: Receipt,
+        roles: ["admin", "management", "team_lead", "do"],
+      },
+      {
+        to: "/hrms/attendance",
+        label: "Attendance",
+        icon: CalendarClock,
+        roles: ["admin", "management", "do"],
+      },
+      {
+        to: "/hrms/payroll",
+        label: "Payroll & Perks",
+        icon: HandCoins,
+        roles: ["admin", "management", "team_lead", "do"],
+      },
       {
         to: "/hrms/asset-requests",
         label: "Asset Requests",
         icon: Boxes,
-        roles: ["admin", "management"],
+        roles: ["admin", "management", "team_lead", "do"],
       },
       {
         to: "/hrms/performance",
         label: "KPIs & OKRs",
         icon: Award,
-        roles: ["admin", "management"],
+        roles: ["admin", "management", "team_lead", "do"],
       },
-      { to: "/hrms/queries", label: "Query Tracking", icon: LifeBuoy, roles: ["admin", "management"] },
+      {
+        to: "/hrms/queries",
+        label: "Query Tracking",
+        icon: LifeBuoy,
+        roles: ["admin", "management", "team_lead", "do"],
+      },
+      {
+        to: "/review",
+        label: "Review User",
+        icon: UserSearch,
+        roles: ["admin", "management", "team_lead"],
+      },
     ],
   },
   {
@@ -140,7 +171,7 @@ const groups: NavGroup[] = [
     icon: UserCog,
     roles: ["admin", "management"],
     items: [
-      { to: "/teams", label: "Teams", icon: UsersRound },
+      { to: "/teams", label: "Teams", icon: UsersRound, roles: ["admin"] },
       {
         to: "/users",
         label: "User Management",
@@ -148,8 +179,12 @@ const groups: NavGroup[] = [
         roles: ["admin"],
       },
       { to: "/assets", label: "Assets", icon: Boxes },
-      { to: "/permissions", label: "Access & Permissions", icon: Shield, roles: ["admin"] },
-      { to: "/review", label: "Review User", icon: UserSearch },
+      {
+        to: "/permissions",
+        label: "Access & Permissions",
+        icon: Shield,
+        roles: ["admin", "management"],
+      },
       { to: "/targets", label: "Monthly Targets", icon: Target },
       { to: "/activity", label: "Activity Log", icon: History },
     ],
@@ -329,7 +364,7 @@ const groups: NavGroup[] = [
   {
     label: "Master Data",
     icon: Database,
-    roles: ["admin"],
+    roles: ["admin", "management"],
     expandable: true,
     items: [
       { to: "/master?tab=companies", label: "Insurance Companies", icon: Building2 },
