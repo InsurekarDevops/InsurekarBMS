@@ -172,7 +172,7 @@ export function TicketDetailClient({
         label: "Resolved",
         className: "bg-teal-100 text-teal-700",
       },
-      closed: { label: "Closed", className: "bg-slate-100 text-slate-700" },
+      closed: { label: "Closed", className: "bg-muted text-foreground" },
     };
 
     const config = variants[value] || variants.new;
@@ -185,7 +185,7 @@ export function TicketDetailClient({
 
   const getPriorityBadge = (priority: string) => {
     const variants: Record<string, { label: string; className: string }> = {
-      low: { label: "Low", className: "bg-slate-100 text-slate-700" },
+      low: { label: "Low", className: "bg-muted text-foreground" },
       medium: { label: "Medium", className: "bg-blue-100 text-blue-700" },
       high: { label: "High", className: "bg-orange-100 text-orange-700" },
       urgent: { label: "Urgent", className: "bg-red-100 text-red-700" },

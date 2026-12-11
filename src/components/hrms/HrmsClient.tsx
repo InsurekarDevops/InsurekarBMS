@@ -373,7 +373,7 @@ function StatusChip({ value }: { value: string }) {
       ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-400"
       : isWarning
         ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-400"
-        : "border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300";
+        : "border-border bg-muted text-foreground dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300";
 
   return (
     <Badge variant="outline" className={`text-[11px] font-medium capitalize ${tone}`}>
@@ -1289,7 +1289,7 @@ export function HrmsClient({
               return "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100";
             if (status === "half_day")
               return "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100";
-            return "bg-white text-muted-foreground border-slate-200 hover:border-primary/40 hover:bg-muted/40";
+            return "bg-card text-muted-foreground border-border hover:border-primary/40 hover:bg-muted/40";
           };
           const statusLetter = (status: string | undefined) =>
             status === "present"
@@ -1465,7 +1465,7 @@ export function HrmsClient({
                       />
                     </div>
                     <div className="ml-auto flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-lg border bg-white p-1">
+                      <div className="inline-flex rounded-lg border bg-card p-1">
                         <Button
                           type="button"
                           size="sm"

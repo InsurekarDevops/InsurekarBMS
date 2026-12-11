@@ -484,7 +484,7 @@ export function EmployeeProfileClient({
           </p>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
             <div
               className={`h-full ${pctUsed > 85 ? "bg-rose-500" : "bg-primary"}`}
               style={{ width: `${pctUsed}%` }}
@@ -497,7 +497,7 @@ export function EmployeeProfileClient({
               return (
                 <div
                   key={slot}
-                  className="rounded-lg border p-3.5 flex flex-col justify-between gap-3 bg-white"
+                  className="rounded-lg border p-3.5 flex flex-col justify-between gap-3 bg-card"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div>
@@ -514,7 +514,7 @@ export function EmployeeProfileClient({
                   </div>
 
                   {/* View Placeholder */}
-                  <div className="rounded-md border border-dashed bg-slate-50/70 p-2.5 text-xs flex items-center justify-between gap-2 min-h-[44px]">
+                  <div className="rounded-md border border-dashed bg-muted/70 p-2.5 text-xs flex items-center justify-between gap-2 min-h-[44px]">
                     {slotDoc ? (
                       <>
                         <div className="flex items-center gap-2 min-w-0">
@@ -569,7 +569,7 @@ export function EmployeeProfileClient({
                         <span>Uploading...</span>
                         <span>{uploadPercent}%</span>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                      <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
                         <div
                           className="h-full bg-primary transition-all"
                           style={{ width: `${uploadPercent}%` }}

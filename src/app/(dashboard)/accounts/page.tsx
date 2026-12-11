@@ -110,7 +110,7 @@ export default async function AccountsDashboardPage() {
           <Link
             key={n.href}
             href={n.href}
-            className="rounded-md border bg-white px-3 py-1.5 text-xs font-medium hover:bg-slate-50 transition-colors"
+            className="rounded-md border bg-card px-3 py-1.5 text-xs font-medium hover:bg-muted transition-colors"
           >
             {n.label}
           </Link>

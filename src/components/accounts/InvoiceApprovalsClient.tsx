@@ -145,7 +145,7 @@ export function InvoiceApprovalsClient({ initialInvoices, isAdmin }: InvoiceAppr
 
   const getStatusBadge = (status: string) => {
     const variants: Record<string, { label: string; className: string }> = {
-      draft: { label: "Draft", className: "bg-slate-100 text-slate-700" },
+      draft: { label: "Draft", className: "bg-muted text-foreground" },
       pending_approval: {
         label: "Pending",
         className: "bg-amber-100 text-amber-700",

@@ -348,7 +348,7 @@ export function PipelineClient({
           </div>
         </Link>
 
-        <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between">
+        <div className="pt-1.5 border-t border-border flex items-center justify-between">
           <Button
             type="button"
             variant="ghost"
@@ -399,7 +399,7 @@ export function PipelineClient({
             ]}
             rows={exportRows}
           />
-          <div className="inline-flex rounded-lg border bg-white p-1">
+          <div className="inline-flex rounded-lg border bg-card p-1">
             <Button
               type="button"
               size="sm"
@@ -512,7 +512,7 @@ export function PipelineClient({
                     className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-medium border transition-colors ${
                       active
                         ? "bg-primary text-primary-foreground border-primary"
-                        : "bg-white text-foreground border-slate-200"
+                        : "bg-card text-foreground border-border"
                     }`}
                   >
                     {s.name} · {cnt}
@@ -594,7 +594,7 @@ export function PipelineClient({
         <Card>
           <CardContent className="p-4 space-y-4">
             {/* Mobile Funnel Segmented Toggle */}
-            <div className="flex md:hidden items-center gap-1 rounded-lg border p-1 bg-slate-50">
+            <div className="flex md:hidden items-center gap-1 rounded-lg border p-1 bg-muted">
               {(["total", "fresh", "renewal"] as const).map((m) => (
                 <button
                   key={m}
@@ -602,7 +602,7 @@ export function PipelineClient({
                   onClick={() => setMobileFunnelMode(m)}
                   className={`flex-1 rounded-md py-1.5 text-xs font-medium capitalize ${
                     mobileFunnelMode === m
-                      ? "bg-white shadow-xs text-foreground"
+                      ? "bg-card shadow-xs text-foreground"
                       : "text-muted-foreground"
                   }`}
                 >
@@ -631,7 +631,7 @@ export function PipelineClient({
                     const renAmt = renewal.reduce((a, d) => a + getAmt(d), 0);
                     const totAmt = freshAmt + renAmt;
                     return (
-                      <tr key={s.id} className="border-b last:border-0 hover:bg-slate-50/70">
+                      <tr key={s.id} className="border-b last:border-0 hover:bg-muted/70">
                         <td className="py-2.5 px-3 font-medium">{s.name}</td>
                         <td className="py-2.5 px-3 text-right tabular-nums">
                           <div className="font-semibold">{fmtPKR(freshAmt)}</div>
@@ -671,7 +671,7 @@ export function PipelineClient({
                 return (
                   <div
                     key={s.id}
-                    className="flex items-center justify-between rounded-lg border p-3 bg-white"
+                    className="flex items-center justify-between rounded-lg border p-3 bg-card"
                   >
                     <span className="text-sm font-medium">{s.name}</span>
                     <div className="text-right tabular-nums">

@@ -491,7 +491,7 @@ export function DashboardClient({
       label: "Total Deals",
       value: String(filteredDeals.length),
       icon: Briefcase,
-      color: "text-slate-600 bg-slate-100",
+      color: "text-muted-foreground bg-muted",
     },
     {
       label: "Won",
@@ -738,7 +738,7 @@ export function DashboardClient({
                       ? "bg-emerald-50/80 border-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-800/60"
                       : st.isLost
                         ? "bg-rose-50/80 border-rose-100 dark:bg-rose-950/40 dark:border-rose-800/60"
-                        : "bg-slate-50/70 border-slate-100 dark:bg-slate-800/60 dark:border-slate-700/70";
+                        : "bg-muted/70 border-border dark:bg-slate-800/60 dark:border-slate-700/70";
                     const textClass = st.isWon
                       ? "text-emerald-700 dark:text-emerald-400"
                       : st.isLost

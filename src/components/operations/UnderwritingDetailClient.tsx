@@ -132,7 +132,7 @@ export function UnderwritingDetailClient({
 
     const config = variants[status] || {
       label: status,
-      className: "bg-slate-100 text-slate-700",
+      className: "bg-muted text-foreground",
     };
     return (
       <Badge variant="secondary" className={config.className}>
