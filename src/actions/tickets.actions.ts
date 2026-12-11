@@ -206,14 +206,7 @@ export async function getTickets(view: "mine" | "team" | "all" = "mine") {
         throw new Error("Forbidden: Team view requires Team Lead or above.");
       }
 
-      const teamIds =
-        scope.role === "team_lead"
-          ? scope.ledTeamIds.length > 0
-            ? scope.ledTeamIds
-            : scope.teamId
-              ? [scope.teamId]
-              : []
-          : [];
+      const teamIds = scope.role === "team_lead" ? scope.ledTeamIds : [];
 
       if (scope.all) {
         // Supervisory roles do not belong to a single team, so show every

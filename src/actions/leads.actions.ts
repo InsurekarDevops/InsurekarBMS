@@ -5,7 +5,12 @@ import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { clients, leadBatches, profiles, referralLeads, referralPartners } from "@/db/schema";
-import { assertManagementOrAdmin, assertTeamLeadOrAbove, requireSession } from "@/lib/rbac";
+import {
+  assertManagementOrAdmin,
+  assertTeamLeadOrAbove,
+  getServerVisibilityScope,
+  requireSession,
+} from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import { validateAndDeduplicateLeadRows } from "@/lib/services/referral-lead.service";
 
@@ -161,9 +166,12 @@ export async function assignLeadsToDoAction(input: z.infer<typeof AssignToDoSche
       throw new Error("Validation: Target DO profile not found.");
     }
 
-    // Team Leads may only assign to DOs inside their own team
-    if (session.role === "team_lead" && session.teamId && doProfile.teamId !== session.teamId) {
-      throw new Error("Forbidden: Team Leads can only assign leads to DOs in their own team.");
+    // Team Leads may only assign to DOs inside a team they actually lead.
+    if (session.role === "team_lead") {
+      const scope = await getServerVisibilityScope();
+      if (!doProfile.teamId || !scope.ledTeamIds.includes(doProfile.teamId)) {
+        throw new Error("Forbidden: Team Leads can only assign leads to DOs in their own team.");
+      }
     }
 
     const whereClause =

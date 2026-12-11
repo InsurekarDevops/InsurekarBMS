@@ -5,7 +5,7 @@ import { and, count, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { clerkClient } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { db } from "@/db";
-import { profiles, teams, userRoles } from "@/db/schema";
+import { permissionAuditLog, profiles, teams, userPermissions, userRoles } from "@/db/schema";
 import { assertAdmin, assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import {
@@ -41,78 +41,103 @@ export async function createTeamAction(input: z.infer<typeof CreateTeamSchema>) 
       .values({
         name: parsed.name,
         location: parsed.location ?? undefined,
-        leadId: parsed.leadId ?? null,
+        leadId: null,
       })
       .returning({ id: teams.id });
+
+    // Creating a team "with a lead" must run the same setup as assigning one
+    // later (role + profiles.team_id + lead pointer), otherwise the lead has
+    // no supervisory access. Roll the team back if that setup fails.
+    if (parsed.leadId) {
+      try {
+        await assignTeamLead(created.id, parsed.leadId);
+      } catch (err) {
+        await db.delete(teams).where(eq(teams.id, created.id));
+        throw err;
+      }
+    }
+
     revalidatePath("/teams");
+    revalidatePath("/users");
     return created;
   });
 }
 
 /**
- * Assigning a lead from `/teams` must complete the setup: the user's role and
+ * Assigning a lead must complete the setup: the user's role and
  * `profiles.team_id` are what RBAC/scopes actually read, so writing only
- * `teams.lead_id` left a "lead" who had no supervisory access.
+ * `teams.lead_id` left a "lead" who had no supervisory access. A person can
+ * lead only one team, so any previous team pointer is released first.
  */
+async function assignTeamLead(teamId: string, leadId: string): Promise<void> {
+  let clerkUserId: string | null = null;
+
+  await db.transaction(async (tx) => {
+    const [team] = await tx.select({ id: teams.id }).from(teams).where(eq(teams.id, teamId));
+    if (!team) throw new Error("Not Found: Team does not exist.");
+
+    const lead = await tx.query.profiles.findFirst({
+      where: eq(profiles.id, leadId),
+      columns: { id: true, employmentStatus: true, isLocked: true, clerkUserId: true },
+      with: { roles: { columns: { role: true } } },
+    });
+    if (!lead) throw new Error("Not Found: Team lead does not exist.");
+    if (lead.isLocked || lead.employmentStatus === "terminated") {
+      throw new Error("Validation: A locked or terminated user cannot lead a team.");
+    }
+
+    // One lead, one team: release any other pointer instead of leaving the
+    // old team's `lead_id` aimed at a person who now leads elsewhere.
+    await tx
+      .update(teams)
+      .set({ leadId: null, updatedAt: new Date() })
+      .where(and(eq(teams.leadId, leadId), ne(teams.id, teamId)));
+    await tx.update(teams).set({ leadId, updatedAt: new Date() }).where(eq(teams.id, teamId));
+    await tx.update(profiles).set({ teamId, updatedAt: new Date() }).where(eq(profiles.id, leadId));
+
+    // Never demote an admin/management user who happens to lead a team.
+    const currentRole = lead.roles[0]?.role ?? "do";
+    if (currentRole === "do") {
+      // A freshly promoted lead starts from the role baseline; overrides
+      // granted while they were a DO must not survive the promotion.
+      await tx.delete(userPermissions).where(eq(userPermissions.userId, leadId));
+      await tx.delete(userRoles).where(eq(userRoles.userId, leadId));
+      await tx.insert(userRoles).values({ userId: leadId, role: "team_lead" });
+      clerkUserId = lead.clerkUserId;
+    }
+  });
+
+  // Clerk is outside the transaction: a metadata outage must not undo the
+  // local assignment, and `user_roles` is the source of truth for RBAC.
+  if (clerkUserId) {
+    try {
+      const clerk = await clerkClient();
+      const clerkUser = await clerk.users.getUser(clerkUserId);
+      await clerk.users.updateUser(clerkUserId, {
+        publicMetadata: { ...clerkUser.publicMetadata, invited: true, role: "team_lead" },
+      });
+    } catch (err) {
+      console.error("[assignTeamLead] Clerk metadata sync failed:", err);
+    }
+  }
+}
+
 export async function updateTeamLeadAction(input: { teamId: string; leadId: string | null }) {
   return safeActionHandler(async () => {
     await assertAdmin();
     const teamId = z.string().uuid().parse(input.teamId);
     const leadId = input.leadId ? z.string().uuid().parse(input.leadId) : null;
 
-    await db.transaction(async (tx) => {
-      const [team] = await tx
-        .select({ id: teams.id, leadId: teams.leadId })
-        .from(teams)
-        .where(eq(teams.id, teamId));
-      if (!team) throw new Error("Not Found: Team does not exist.");
-
-      await tx
+    if (leadId) {
+      await assignTeamLead(teamId, leadId);
+    } else {
+      const cleared = await db
         .update(teams)
-        .set({ leadId, updatedAt: new Date() })
-        .where(eq(teams.id, teamId));
-
-      if (!leadId) return;
-
-      const lead = await tx.query.profiles.findFirst({
-        where: eq(profiles.id, leadId),
-        columns: { id: true, employmentStatus: true, isLocked: true },
-        with: { roles: { columns: { role: true } } },
-      });
-      if (!lead) throw new Error("Not Found: Team lead does not exist.");
-      if (lead.isLocked || lead.employmentStatus === "terminated") {
-        throw new Error("Validation: A locked or terminated user cannot lead a team.");
-      }
-
-      const currentRole = lead.roles[0]?.role ?? "do";
-      await tx.update(profiles).set({ teamId, updatedAt: new Date() }).where(eq(profiles.id, leadId));
-
-      // Never demote an admin/management user who happens to lead a team.
-      if (currentRole === "do") {
-        await tx.delete(userRoles).where(eq(userRoles.userId, leadId));
-        await tx.insert(userRoles).values({ userId: leadId, role: "team_lead" });
-
-        const clerkProfile = await tx.query.profiles.findFirst({
-          where: eq(profiles.id, leadId),
-          columns: { clerkUserId: true },
-        });
-        if (clerkProfile?.clerkUserId) {
-          try {
-            const clerk = await clerkClient();
-            const clerkUser = await clerk.users.getUser(clerkProfile.clerkUserId);
-            await clerk.users.updateUser(clerkProfile.clerkUserId, {
-              publicMetadata: {
-                ...clerkUser.publicMetadata,
-                invited: true,
-                role: "team_lead",
-              },
-            });
-          } catch (err) {
-            console.error("[updateTeamLeadAction] Clerk metadata sync failed:", err);
-          }
-        }
-      }
-    });
+        .set({ leadId: null, updatedAt: new Date() })
+        .where(eq(teams.id, teamId))
+        .returning({ id: teams.id });
+      if (cleared.length === 0) throw new Error("Not Found: Team does not exist.");
+    }
 
     revalidatePath("/teams");
     revalidatePath("/users");
@@ -190,6 +215,8 @@ const CreateUserSchema = z.object({
   designation: z.string().trim().optional().nullable(),
   role: z.enum(["admin", "management", "team_lead", "do"]).default("do"),
   teamId: z.string().uuid().optional().nullable(),
+  /** Rehire an existing terminated profile under a new email address. */
+  reuseProfileId: z.string().uuid().optional().nullable(),
 });
 
 export async function createUserAction(input: z.infer<typeof CreateUserSchema>) {
@@ -210,17 +237,66 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
         "Validation: More than one active profile uses this email. Fix the duplicates first.",
       );
     }
-    const existingProfile = activeMatches[0] ?? localMatches[0] ?? null;
+
+    // Rehire: a terminated employee may return under a new address. Without an
+    // explicit profile id their history would be orphaned and a second profile
+    // created, so require the link to be chosen by the admin.
+    let rehireProfile: {
+      id: string;
+      email: string;
+      clerkUserId: string | null;
+      employmentStatus: string | null;
+    } | null = null;
+    if (parsed.reuseProfileId) {
+      rehireProfile =
+        (await db.query.profiles.findFirst({
+          where: eq(profiles.id, parsed.reuseProfileId),
+          columns: { id: true, email: true, clerkUserId: true, employmentStatus: true },
+        })) ?? null;
+      if (!rehireProfile) {
+        throw new Error("Not Found: The profile selected for rehire does not exist.");
+      }
+      if (rehireProfile.employmentStatus !== "terminated") {
+        throw new Error(
+          "Validation: That profile is still active. Edit the existing user instead of rehiring.",
+        );
+      }
+      const conflict = activeMatches.find((p) => p.id !== rehireProfile?.id);
+      if (conflict) {
+        throw new Error("Validation: Another active profile already uses this email.");
+      }
+    }
+
+    const existingProfile = rehireProfile ?? activeMatches[0] ?? localMatches[0] ?? null;
 
     const clerk = await clerkClient();
     const clerkMatches = await clerk.users.getUserList({ emailAddress: [email] });
     const clerkMatch = clerkMatches.data[0] ?? null;
 
-    if (
-      existingProfile?.clerkUserId &&
-      clerkMatch &&
-      existingProfile.clerkUserId !== clerkMatch.id
-    ) {
+    // A terminated profile may still point at an old Clerk identity. Reuse it
+    // only when it is the same identity; otherwise retire it so it cannot
+    // re-provision itself through the invite branch of requireSession().
+    let priorClerkUserId = existingProfile?.clerkUserId ?? null;
+    if (rehireProfile?.clerkUserId) {
+      if (clerkMatch && clerkMatch.id === rehireProfile.clerkUserId) {
+        priorClerkUserId = rehireProfile.clerkUserId;
+      } else {
+        const staleClerkId = rehireProfile.clerkUserId;
+        priorClerkUserId = null;
+        try {
+          await clerk.users.deleteUser(staleClerkId);
+        } catch (cleanupErr) {
+          console.error("[createUserAction] Could not retire the old Clerk identity:", cleanupErr);
+          await clerk.users
+            .updateUser(staleClerkId, {
+              publicMetadata: { invited: false },
+            })
+            .catch(() => undefined);
+        }
+      }
+    }
+
+    if (priorClerkUserId && clerkMatch && priorClerkUserId !== clerkMatch.id) {
       throw new Error(
         "Validation: This email already belongs to another Clerk identity. Resolve the duplicate first.",
       );
@@ -235,7 +311,7 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
       }
     }
 
-    let clerkUserId = existingProfile?.clerkUserId ?? clerkMatch?.id ?? null;
+    let clerkUserId = priorClerkUserId ?? clerkMatch?.id ?? null;
     let createdClerkUserId: string | null = null;
 
     // `invited` is only writable with the Clerk secret key, so it is our proof
@@ -276,6 +352,17 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
       columns: { id: true },
     });
 
+    // The webhook can provision a fresh row for this brand-new identity before
+    // the rehire write lands. Keep the historical profile and drop the
+    // duplicate, otherwise the unique clerk_user_id index rejects the update.
+    if (linked && existingProfile && linked.id !== existingProfile.id) {
+      try {
+        await db.delete(profiles).where(eq(profiles.id, linked.id));
+      } catch (dupErr) {
+        console.error("[createUserAction] Could not remove duplicate webhook row:", dupErr);
+      }
+    }
+
     const newId = existingProfile?.id ?? linked?.id ?? crypto.randomUUID();
 
     try {
@@ -310,7 +397,9 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
           });
         }
 
-        // One role per user: replace rather than accumulate.
+        // One role per user: replace rather than accumulate. Permissions are
+        // reset too, so a rehired profile cannot inherit old DO/lead grants.
+        await tx.delete(userPermissions).where(eq(userPermissions.userId, newId));
         await tx.delete(userRoles).where(eq(userRoles.userId, newId));
         await tx.insert(userRoles).values({
           userId: newId,
@@ -348,13 +437,21 @@ async function syncTeamLeadForProfile(
   teamId: string | null,
 ): Promise<void> {
   if (role === "team_lead" && teamId) {
-    await db.update(teams).set({ leadId: profileId }).where(eq(teams.id, teamId));
+    // A lead belongs to exactly one team; release any other pointer.
+    await db
+      .update(teams)
+      .set({ leadId: null, updatedAt: new Date() })
+      .where(and(eq(teams.leadId, profileId), ne(teams.id, teamId)));
+    await db
+      .update(teams)
+      .set({ leadId: profileId, updatedAt: new Date() })
+      .where(eq(teams.id, teamId));
     return;
   }
   // Demoted or moved: they can no longer be the lead of any team.
   await db
     .update(teams)
-    .set({ leadId: null })
+    .set({ leadId: null, updatedAt: new Date() })
     .where(eq(teams.leadId, profileId));
 }
 
@@ -424,23 +521,48 @@ export async function updateUserAction(input: {
       });
     }
 
-    if (parsed.teamId !== undefined || parsed.isLocked !== undefined) {
-      await db
-        .update(profiles)
-        .set({
-          ...(parsed.teamId !== undefined ? { teamId: parsed.teamId } : {}),
-          ...(parsed.isLocked !== undefined ? { isLocked: parsed.isLocked } : {}),
-          updatedAt: new Date(),
-        })
-        .where(eq(profiles.id, parsed.userId));
-    }
-    if (parsed.role !== undefined) {
-      // Replace instead of upsert: `user_roles` is unique per user (migration
-      // 0033), and an `onConflictDoUpdate` on `user_id` alone used to throw on
-      // every role change because no such constraint existed.
-      await db.delete(userRoles).where(eq(userRoles.userId, parsed.userId));
-      await db.insert(userRoles).values({ userId: parsed.userId, role: parsed.role });
+    // Profile, role and lead pointer must land together. Two separate
+    // statements without a transaction could leave a user with no role row,
+    // which `resolvePrimaryRole()` silently treats as `do`.
+    await db.transaction(async (tx) => {
+      if (parsed.teamId !== undefined || parsed.isLocked !== undefined) {
+        await tx
+          .update(profiles)
+          .set({
+            ...(parsed.teamId !== undefined ? { teamId: parsed.teamId } : {}),
+            ...(parsed.isLocked !== undefined ? { isLocked: parsed.isLocked } : {}),
+            updatedAt: new Date(),
+          })
+          .where(eq(profiles.id, parsed.userId));
+      }
+      if (parsed.role !== undefined) {
+        // Replace instead of upsert: `user_roles` is unique per user (migration
+        // 0033), and an `onConflictDoUpdate` on `user_id` alone used to throw on
+        // every role change because no such constraint existed.
+        await tx.delete(userRoles).where(eq(userRoles.userId, parsed.userId));
+        await tx.insert(userRoles).values({ userId: parsed.userId, role: parsed.role });
 
+        // A role change starts from that role's baseline. Keeping explicit
+        // grants from the previous role is how a demoted Team Lead retained
+        // "full" accounts access.
+        await tx.delete(userPermissions).where(eq(userPermissions.userId, parsed.userId));
+        await tx.insert(permissionAuditLog).values({
+          targetUserId: parsed.userId,
+          changedBy: session.profileId,
+          changeType: "permissions_reset_on_role_change",
+          details: { role: parsed.role },
+        });
+      }
+      // A locked user cannot supervise: drop every team pointer aimed at them.
+      if (parsed.isLocked === true) {
+        await tx
+          .update(teams)
+          .set({ leadId: null, updatedAt: new Date() })
+          .where(eq(teams.leadId, parsed.userId));
+      }
+    });
+
+    if (parsed.role !== undefined) {
       // Keep Clerk metadata in step so a re-provision (JIT) cannot restore an
       // old, more privileged role.
       if (target.clerkUserId) {
@@ -461,8 +583,9 @@ export async function updateUserAction(input: {
     }
 
     // Keep `teams.lead_id` in step: role demotions must release the lead slot,
-    // and promoting/moving a team lead must claim it.
-    if (parsed.role !== undefined || parsed.teamId !== undefined) {
+    // and promoting/moving a team lead must claim it. A lock already cleared
+    // every pointer above, so it must never re-claim one.
+    if (parsed.isLocked !== true && (parsed.role !== undefined || parsed.teamId !== undefined)) {
       const targetRole = parsed.role ?? target.roles[0]?.role ?? "do";
       const targetTeamId = parsed.teamId !== undefined ? parsed.teamId : target.teamId;
       await syncTeamLeadForProfile(parsed.userId, targetRole, targetTeamId);
@@ -597,6 +720,13 @@ export async function deleteUserAction(userId: string) {
         );
       }
     }
+
+    // A revoked lead must not keep supervising: clear every team pointer before
+    // the profile row disappears or is soft-disabled.
+    await db
+      .update(teams)
+      .set({ leadId: null, updatedAt: new Date() })
+      .where(eq(teams.leadId, targetId));
 
     try {
       await db.delete(profiles).where(eq(profiles.id, targetId));

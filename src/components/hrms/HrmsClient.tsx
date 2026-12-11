@@ -26,6 +26,7 @@ import {
   attachExpenseReceiptAction,
   createQueryLogAction,
   deleteAssetRequestAction,
+  deleteAttendanceAction,
   deletePayrollRunAction,
   finalizePerformanceReviewAction,
   generatePayrollRunAction,
@@ -405,6 +406,12 @@ export function HrmsClient({
   const router = useRouter();
   const isManagerOrAdmin = role === "admin" || role === "management";
   const isTlOrAbove = isManagerOrAdmin || role === "team_lead";
+  // Attendance is narrower than the rest of HRMS: only Admin may correct or
+  // delete, and Team Leads/DOs may only mark their own day.
+  const isAdmin = role === "admin";
+  const canMarkAttendance = isAdmin || role === "team_lead" || role === "do";
+  const canCorrectAttendance = isAdmin;
+  const isSelfServiceAttendance = role === "team_lead" || role === "do";
 
   const [search, setSearch] = React.useState("");
   const [modalOpen, setModalOpen] = React.useState(false);
@@ -687,13 +694,13 @@ export function HrmsClient({
         a.profileId === (isTlOrAbove ? attEmpId : currentUserId) && a.attendanceDate === attDate,
     ) ?? null;
 
-  const attLockedForCaller = Boolean(attEditingRecord) && !isManagerOrAdmin;
+  const attLockedForCaller = Boolean(attEditingRecord) && !canCorrectAttendance;
 
   const canTriggerCta =
     section === "expenses" ||
     section === "asset-requests" ||
     section === "queries" ||
-    section === "attendance" ||
+    (section === "attendance" && canMarkAttendance) ||
     (section === "performance" && isTlOrAbove) ||
     (section === "payroll" && isManagerOrAdmin);
 
@@ -714,13 +721,13 @@ export function HrmsClient({
                 const now = new Date();
                 const today = now.toISOString().slice(0, 10);
                 if (
-                  !isManagerOrAdmin &&
+                  !canCorrectAttendance &&
                   attendance.some(
                     (a) => a.profileId === currentUserId && a.attendanceDate === today,
                   )
                 ) {
                   toast.error(
-                    "Your attendance is already marked for today. Only Management or Admin can change it.",
+                    "Your attendance is already marked for today. Only Admin can change it.",
                   );
                   return;
                 }
@@ -1295,11 +1302,21 @@ export function HrmsClient({
                     : "·";
 
           const openMark = (empId: string, dateStr: string) => {
+            if (!canMarkAttendance) {
+              toast.error("Attendance is view-only for your role.");
+              return;
+            }
+            if (isSelfServiceAttendance && empId !== currentUserId) {
+              toast.error("You can only mark your own attendance.");
+              return;
+            }
+            if (isSelfServiceAttendance && dateStr !== todayIso) {
+              toast.error("Only Admin can mark attendance for another date.");
+              return;
+            }
             const rec = recordMap.get(`${empId}|${dateStr}`);
-            if (rec && !isManagerOrAdmin) {
-              toast.error(
-                "Attendance already marked. Only Management or Admin can change a marked day.",
-              );
+            if (rec && !canCorrectAttendance) {
+              toast.error("Attendance already marked. Only Admin can change a marked day.");
               return;
             }
             setAttEmpId(empId);
@@ -1550,7 +1567,12 @@ export function HrmsClient({
                               const dow = new Date(yearNum, monthIdx, day).getDay();
                               const weekend = dow === 0 || dow === 6;
                               const isFuture = dateStr > todayIso;
-                              const isLocked = Boolean(rec) && !isManagerOrAdmin;
+                              // Team Leads may only mark their own *today* cell;
+                              // Management/DOs get a read-only grid.
+                              const canMarkCell =
+                                canMarkAttendance &&
+                                (isAdmin || (emp.id === currentUserId && dateStr === todayIso));
+                              const isLocked = Boolean(rec) && !canCorrectAttendance;
                               const cellTitle = rec
                                 ? `${emp.fullName} · ${fmtDate(dateStr)} · ${rec.status.replace(
                                     "_",
@@ -1560,11 +1582,13 @@ export function HrmsClient({
                                       ? ` · check-in ${rec.checkInTime.slice(0, 5)}`
                                       : ""
                                   }${
-                                    isManagerOrAdmin
+                                    canCorrectAttendance
                                       ? ` · recorded ${fmtDateTime(rec.createdAt)}`
-                                      : " · locked (Management/Admin only)"
+                                      : " · locked (Admin only)"
                                   }`
-                                : `${emp.fullName} · ${fmtDate(dateStr)} · Not marked`;
+                                : `${emp.fullName} · ${fmtDate(dateStr)} · ${
+                                    canMarkCell ? "Not marked" : "View only"
+                                  }`;
                               return (
                                 <td
                                   key={day}
@@ -1572,7 +1596,7 @@ export function HrmsClient({
                                 >
                                   <button
                                     type="button"
-                                    disabled={isFuture || isLocked}
+                                    disabled={isFuture || isLocked || !canMarkCell}
                                     onClick={() => openMark(emp.id, dateStr)}
                                     title={cellTitle}
                                     className={`mx-auto flex h-9 w-9 flex-col items-center justify-center rounded-md border text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${cellTone(
@@ -1632,8 +1656,8 @@ export function HrmsClient({
                                 icon={CalendarClock}
                                 title="No attendance logs for this month"
                                 description="Use the monthly grid or Mark Attendance to record attendance."
-                                actionLabel="Mark Attendance"
-                                onAction={() => setModalOpen(true)}
+                                actionLabel={canMarkAttendance ? "Mark Attendance" : undefined}
+                                onAction={canMarkAttendance ? () => setModalOpen(true) : undefined}
                               />
                             </td>
                           </tr>
@@ -3104,7 +3128,7 @@ export function HrmsClient({
                       ? ` · selected check-in ${attEditingRecord.checkInTime.slice(0, 5)}`
                       : ""}
                   </div>
-                  {isManagerOrAdmin && (
+                  {canCorrectAttendance && (
                     <div className="tabular-nums">
                       Recorded in database: {fmtDateTime(attEditingRecord.createdAt)}
                       {attEditingRecord.markedByName
@@ -3112,14 +3136,14 @@ export function HrmsClient({
                         : ""}
                     </div>
                   )}
-                  {!isManagerOrAdmin && (
+                  {!canCorrectAttendance && (
                     <div className="font-medium">
-                      Locked — only Management or Admin can change a marked day.
+                      Locked — only Admin can change a marked day.
                     </div>
                   )}
                 </div>
               )}
-              {isTlOrAbove ? (
+              {isManagerOrAdmin ? (
                 <div className="space-y-1.5">
                   <Label>Employee</Label>
                   <SearchableSelect
@@ -3144,7 +3168,7 @@ export function HrmsClient({
                     type="date"
                     value={attDate}
                     max={new Date().toISOString().slice(0, 10)}
-                    disabled={attLockedForCaller}
+                    disabled={attLockedForCaller || isSelfServiceAttendance}
                     onChange={(e) => setAttDate(e.target.value)}
                     className="h-10"
                   />
@@ -3187,6 +3211,25 @@ export function HrmsClient({
                 />
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t">
+                {isAdmin && attEditingRecord && (
+                  <Button
+                    variant="outline"
+                    className="mr-auto text-destructive hover:text-destructive"
+                    disabled={busy}
+                    onClick={() =>
+                      runAction(
+                        () =>
+                          deleteAttendanceAction({
+                            profileId: attEmpId,
+                            attendanceDate: attDate,
+                          }),
+                        "Attendance record deleted.",
+                      )
+                    }
+                  >
+                    Delete Record
+                  </Button>
+                )}
                 <Button variant="outline" onClick={() => setModalOpen(false)}>
                   Cancel
                 </Button>
@@ -3196,7 +3239,7 @@ export function HrmsClient({
                     runAction(
                       () =>
                         markAttendanceAction({
-                          profileId: isTlOrAbove ? attEmpId : currentUserId,
+                          profileId: isManagerOrAdmin ? attEmpId : currentUserId,
                           attendanceDate: attDate,
                           status: attStatus,
                           checkInTime: attTime,

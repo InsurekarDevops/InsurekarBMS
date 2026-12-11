@@ -227,12 +227,15 @@ export async function assertTeamLeadOrAbove(targetTeamId?: string): Promise<Auth
     return session;
   }
   if (session.role === "team_lead") {
-    if (targetTeamId && session.teamId !== targetTeamId) {
+    if (targetTeamId) {
+      // `teams.lead_id` is the only authority. Merely belonging to a team does
+      // not grant supervisory access to it.
       const ledTeam = await db.query.teams.findFirst({
-        where: eq(teams.leadId, session.profileId),
+        where: and(eq(teams.leadId, session.profileId), eq(teams.id, targetTeamId)),
+        columns: { id: true },
       });
-      if (!ledTeam || ledTeam.id !== targetTeamId) {
-        throw new Error("Forbidden: Team Leads may only access or assign within their own team.");
+      if (!ledTeam) {
+        throw new Error("Forbidden: Team Leads may only access or assign within the teams they lead.");
       }
     }
     return session;
@@ -290,20 +293,20 @@ export async function getServerVisibilityScope(): Promise<ServerVisibilityScope>
   }
 
   if (session.role === "team_lead") {
+    // Only teams this user actually leads. A `team_lead` role with no
+    // `teams.lead_id` row has no team-wide visibility; they fall back to their
+    // own assignments, exactly like a DO.
     const ledTeams = await db.query.teams.findMany({
       where: eq(teams.leadId, session.profileId),
       columns: { id: true },
     });
-    const ledTeamIds = Array.from(
-      new Set([...ledTeams.map((t) => t.id), ...(session.teamId ? [session.teamId] : [])]),
-    );
 
     return {
       all: false,
       role: "team_lead",
       profileId: session.profileId,
       teamId: session.teamId,
-      ledTeamIds,
+      ledTeamIds: ledTeams.map((t) => t.id),
     };
   }
 

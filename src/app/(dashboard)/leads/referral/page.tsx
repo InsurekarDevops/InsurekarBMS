@@ -64,7 +64,7 @@ export default async function ReferralLeadsPage() {
   const doOptions = profileRows
     .filter((p) => {
       if (roleByUser.get(p.id) !== "do") return false;
-      if (scope.role === "team_lead" && scope.ledTeamIds.length > 0) {
+      if (scope.role === "team_lead") {
         return !!p.teamId && scope.ledTeamIds.includes(p.teamId);
       }
       return true;

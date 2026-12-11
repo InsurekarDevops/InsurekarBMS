@@ -136,8 +136,7 @@ export interface TicketAccessRow {
 }
 
 function teamIdsInScope(scope: TicketAccessScope): string[] {
-  if (scope.ledTeamIds.length > 0) return scope.ledTeamIds;
-  return scope.teamId ? [scope.teamId] : [];
+  return scope.ledTeamIds;
 }
 
 function isOwnOrAssigned(scope: TicketAccessScope, ticket: TicketAccessRow): boolean {

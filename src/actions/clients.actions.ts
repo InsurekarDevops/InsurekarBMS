@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { clients } from "@/db/schema";
@@ -79,8 +79,10 @@ export async function updateClientDeltaAction(input: z.infer<typeof UpdateClient
 
     const whereClause = scope.all
       ? eq(clients.id, parsed.id)
-      : scope.role === "team_lead" && scope.teamId
-        ? and(eq(clients.id, parsed.id), eq(clients.teamId, scope.teamId))
+      : scope.role === "team_lead"
+        ? scope.ledTeamIds.length > 0
+          ? and(eq(clients.id, parsed.id), inArray(clients.teamId, scope.ledTeamIds))
+          : sql`false`
         : and(eq(clients.id, parsed.id), eq(clients.doId, scope.profileId));
 
     const patch: Record<string, unknown> = { ...parsed.changes };

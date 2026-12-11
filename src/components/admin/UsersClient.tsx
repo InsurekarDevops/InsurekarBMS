@@ -45,9 +45,13 @@ const ROLE_OPTIONS: SearchableOption[] = [
 export function UsersClient({
   users,
   teamOptions,
+  currentUserId,
+  rehireProfiles,
 }: {
   users: UserRowItem[];
   teamOptions: SearchableOption[];
+  currentUserId: string;
+  rehireProfiles: { id: string; fullName: string; email: string }[];
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -55,6 +59,7 @@ export function UsersClient({
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
+  const [reuseProfileId, setReuseProfileId] = useState("");
   const [password, setPassword] = useState("");
   const [showCreatePass, setShowCreatePass] = useState(false);
   const [phone, setPhone] = useState("");
@@ -123,6 +128,7 @@ export function UsersClient({
       designation: designation.trim() || null,
       role,
       teamId: teamId || null,
+      reuseProfileId: reuseProfileId || null,
     });
     setBusy(false);
     if (res.error) {
@@ -147,6 +153,7 @@ export function UsersClient({
     toast.success("User created.");
     setFullName("");
     setEmail("");
+    setReuseProfileId("");
     setPassword("");
     setPhone("");
     setDesignation("");
@@ -248,21 +255,31 @@ export function UsersClient({
                     />
                   </td>
                   <td className="px-4 py-3 min-w-[140px]">
-                    <SearchableSelect
-                      options={ROLE_OPTIONS}
-                      value={u.role}
-                      onValueChange={async (val) => {
-                        const res = await updateUserAction({
-                          userId: u.id,
-                          role: val as UserRowItem["role"],
-                        });
-                        if (res.error) toast.error(res.error);
-                        else {
-                          toast.success("Role updated.");
-                          router.refresh();
-                        }
-                      }}
-                    />
+                    {u.id === currentUserId ? (
+                      <Badge
+                        variant="outline"
+                        className="text-xs capitalize whitespace-nowrap"
+                        title="You cannot change your own role"
+                      >
+                        {u.role.replace("_", " ")}
+                      </Badge>
+                    ) : (
+                      <SearchableSelect
+                        options={ROLE_OPTIONS}
+                        value={u.role}
+                        onValueChange={async (val) => {
+                          const res = await updateUserAction({
+                            userId: u.id,
+                            role: val as UserRowItem["role"],
+                          });
+                          if (res.error) toast.error(res.error);
+                          else {
+                            toast.success("Role updated.");
+                            router.refresh();
+                          }
+                        }}
+                      />
+                    )}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                     {u.isOnline ? (
@@ -342,37 +359,41 @@ export function UsersClient({
                       >
                         <KeyRound className="h-4 w-4 text-muted-foreground" />
                       </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        title={u.isLocked ? "Unlock user" : "Lock user"}
-                        onClick={async () => {
-                          const res = await updateUserAction({
-                            userId: u.id,
-                            isLocked: !u.isLocked,
-                          });
-                          if (res.error) toast.error(res.error);
-                          else {
-                            toast.success(u.isLocked ? "User unlocked." : "User locked.");
-                            router.refresh();
-                          }
-                        }}
-                      >
-                        {u.isLocked ? (
-                          <Lock className="h-4 w-4 text-rose-600" />
-                        ) : (
-                          <Unlock className="h-4 w-4 text-muted-foreground" />
-                        )}
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        title="Delete user"
-                        aria-label={`Delete ${u.fullName}`}
-                        onClick={() => setDeleteId(u.id)}
-                      >
-                        <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
-                      </Button>
+                      {u.id !== currentUserId && (
+                        <>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title={u.isLocked ? "Unlock user" : "Lock user"}
+                            onClick={async () => {
+                              const res = await updateUserAction({
+                                userId: u.id,
+                                isLocked: !u.isLocked,
+                              });
+                              if (res.error) toast.error(res.error);
+                              else {
+                                toast.success(u.isLocked ? "User unlocked." : "User locked.");
+                                router.refresh();
+                              }
+                            }}
+                          >
+                            {u.isLocked ? (
+                              <Lock className="h-4 w-4 text-rose-600" />
+                            ) : (
+                              <Unlock className="h-4 w-4 text-muted-foreground" />
+                            )}
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title="Delete user"
+                            aria-label={`Delete ${u.fullName}`}
+                            onClick={() => setDeleteId(u.id)}
+                          >
+                            <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
+                          </Button>
+                        </>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -391,6 +412,33 @@ export function UsersClient({
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-4">
+            {rehireProfiles.length > 0 && (
+              <div className="space-y-1.5">
+                <Label>Rehire a terminated profile</Label>
+                <SearchableSelect
+                  options={[
+                    { value: "", label: "New user" },
+                    ...rehireProfiles.map((p) => ({
+                      value: p.id,
+                      label: `${p.fullName} (${p.email})`,
+                    })),
+                  ]}
+                  value={reuseProfileId}
+                  onValueChange={(val) => {
+                    setReuseProfileId(val);
+                    const picked = rehireProfiles.find((p) => p.id === val);
+                    if (picked) {
+                      setFullName(picked.fullName);
+                      setEmail(picked.email);
+                    }
+                  }}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Keeps the employee&apos;s deal, client and audit history. Change the email below
+                  if they return with a new address.
+                </p>
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="u-name">Full Name *</Label>
               <Input

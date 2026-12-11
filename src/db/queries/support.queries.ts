@@ -47,8 +47,7 @@ export async function getTasksList(scope: ServerVisibilityScope) {
 
 export async function getTicketsList(scope: ServerVisibilityScope, section?: string) {
   const active = isNull(tickets.deletedAt);
-  const ledTeamIds =
-    scope.ledTeamIds.length > 0 ? scope.ledTeamIds : scope.teamId ? [scope.teamId] : [];
+  const ledTeamIds = scope.ledTeamIds;
 
   const scopeWhere = scope.all
     ? undefined

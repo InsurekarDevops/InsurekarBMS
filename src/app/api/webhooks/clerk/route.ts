@@ -1,8 +1,8 @@
 import { Webhook } from "svix";
 import { headers } from "next/headers";
-import { eq } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { profiles, userRoles } from "@/db/schema";
+import { profiles, teams, userRoles } from "@/db/schema";
 
 interface ClerkWebhookEvent {
   type: string;
@@ -79,16 +79,80 @@ export async function POST(req: Request) {
         : null;
 
     if (existingByEmail) {
+      // Clerk may rename an address. Never copy it over an email another active
+      // profile already owns — once migration 0036 is applied that is a unique
+      // violation, which would turn the webhook into a 500 and Clerk would
+      // retry it forever. Unverified changes are ignored too.
+      let nextEmail = existingByEmail.email;
+      if (email !== existingByEmail.email) {
+        if (!emailVerified) {
+          console.warn(
+            `[Clerk Webhook] Ignoring unverified email change for profile ${existingByEmail.id}`,
+          );
+        } else {
+          const conflict = await db.query.profiles.findFirst({
+            where: and(
+              sql`lower(btrim(${profiles.email})) = ${email}`,
+              ne(profiles.id, existingByEmail.id),
+            ),
+            columns: { id: true },
+          });
+          if (conflict) {
+            console.warn(
+              `[Clerk Webhook] ${email} already belongs to profile ${conflict.id}; keeping ${existingByEmail.email}`,
+            );
+          } else {
+            nextEmail = email;
+          }
+        }
+      }
+
+      // An explicit `invited: false` in Clerk is an uninvite: revoke access but
+      // keep the profile so financial/audit history stays attributable.
+      const revoked = data.public_metadata?.invited === false;
+
+      // Link the identity only when the profile is unclaimed or already this
+      // identity; a different one means the email is duplicated in Clerk.
+      const canLinkIdentity =
+        !existingByEmail.clerkUserId || existingByEmail.clerkUserId === data.id;
+      if (!canLinkIdentity) {
+        console.warn(
+          `[Clerk Webhook] ${email} matches profile ${existingByEmail.id} which is linked to another Clerk identity; not relinking.`,
+        );
+      }
+
       await db
         .update(profiles)
         .set({
-          clerkUserId: data.id,
-          email,
+          ...(canLinkIdentity ? { clerkUserId: data.id } : {}),
+          email: nextEmail,
           fullName: fullName || existingByEmail.fullName,
           teamId: data.public_metadata?.team_id ?? existingByEmail.teamId,
+          ...(revoked ? { isLocked: true } : {}),
           updatedAt: new Date(),
         })
         .where(eq(profiles.id, existingByEmail.id));
+
+      if (revoked) {
+        await db
+          .update(teams)
+          .set({ leadId: null, updatedAt: new Date() })
+          .where(eq(teams.leadId, existingByEmail.id));
+      }
+
+      // Only fill a role that is missing. The database is the source of truth
+      // for role changes, so a stale Clerk payload must never demote anyone.
+      const metadataRole = data.public_metadata?.role;
+      if (metadataRole) {
+        const [roleRow] = await db
+          .select({ id: userRoles.id })
+          .from(userRoles)
+          .where(eq(userRoles.userId, existingByEmail.id))
+          .limit(1);
+        if (!roleRow) {
+          await db.insert(userRoles).values({ userId: existingByEmail.id, role: metadataRole });
+        }
+      }
     } else if (data.public_metadata?.invited === true && emailVerified) {
       // Invite-only provisioning: Admin-created users (and only them) get a
       // profile from the webhook. Anyone else who signs up is ignored here and
@@ -108,6 +172,17 @@ export async function POST(req: Request) {
       });
     }
   } else if (type === "user.deleted") {
+    const deletedProfile = await db.query.profiles.findFirst({
+      where: eq(profiles.clerkUserId, data.id),
+      columns: { id: true },
+    });
+    // A revoked lead must not keep supervising.
+    if (deletedProfile) {
+      await db
+        .update(teams)
+        .set({ leadId: null, updatedAt: new Date() })
+        .where(eq(teams.leadId, deletedProfile.id));
+    }
     try {
       await db.delete(profiles).where(eq(profiles.clerkUserId, data.id));
     } catch {

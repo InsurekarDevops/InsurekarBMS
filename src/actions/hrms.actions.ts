@@ -29,7 +29,6 @@ import {
   assertAdmin,
   assertCanManageEmployee,
   assertManagementOrAdmin,
-  assertTeamLeadOrAbove,
   requireSession,
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
@@ -328,7 +327,7 @@ export async function submitExpenseAction(input: {
   description?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await requireSession();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         targetProfileId: z.string().uuid().optional(),
@@ -368,7 +367,7 @@ export async function advanceExpenseStatusAction(input: {
   rejectionReason?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertTeamLeadOrAbove();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         expenseId: z.string().uuid(),
@@ -515,7 +514,7 @@ export async function attachExpenseReceiptAction(input: {
   receiptName: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await requireSession();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         expenseId: z.string().uuid(),
@@ -950,16 +949,33 @@ export async function markAttendanceAction(input: {
       .parse(input);
 
     const targetProfileId = parsed.profileId ?? session.profileId;
-
-    // Everyone may mark their own attendance; marking someone else requires
-    // Admin/Management or a Team Lead acting inside their own team.
-    if (targetProfileId !== session.profileId) {
-      await assertCanManageEmployee(targetProfileId);
-    }
-
     const todayIso = new Date().toISOString().slice(0, 10);
+
+    // Attendance role matrix:
+    //   admin       - mark anyone (today or past), correct and delete
+    //   management  - read-only
+    //   team_lead   - mark own attendance for today only, view their teams
+    //   do          - mark own attendance for today only, view own only
+    if (session.role === "management") {
+      throw new Error("Forbidden: Your role has read-only access to attendance.");
+    }
     if (parsed.attendanceDate > todayIso) {
       throw new Error("Validation: Attendance cannot be marked for a future date.");
+    }
+    if (session.role === "team_lead" || session.role === "do") {
+      if (targetProfileId !== session.profileId) {
+        throw new Error("Forbidden: You can only mark your own attendance.");
+      }
+      if (parsed.attendanceDate !== todayIso) {
+        throw new Error("Forbidden: Only Admin can mark attendance for another date.");
+      }
+    }
+    if (session.role === "admin" && targetProfileId !== session.profileId) {
+      const target = await db.query.profiles.findFirst({
+        where: eq(profiles.id, targetProfileId),
+        columns: { id: true },
+      });
+      if (!target) throw new Error("Not Found: Employee does not exist.");
     }
 
     const nowTime = new Date().toTimeString().slice(0, 5);
@@ -968,8 +984,8 @@ export async function markAttendanceAction(input: {
         ? parsed.checkInTime || (parsed.attendanceDate === todayIso ? nowTime : null)
         : null;
 
-    // Once a day is marked it is locked for DOs and Team Leads; only
-    // Management/Admin may correct an existing record.
+    // Once a day is marked only Admin may correct it. Management, Team Leads
+    // and DOs cannot overwrite an existing record.
     const existing = await db.query.employeeAttendance.findFirst({
       where: and(
         eq(employeeAttendance.profileId, targetProfileId),
@@ -977,10 +993,10 @@ export async function markAttendanceAction(input: {
       ),
       columns: { id: true },
     });
-    const canOverride = session.role === "admin" || session.role === "management";
+    const canOverride = session.role === "admin";
     if (existing && !canOverride) {
       throw new Error(
-        "Forbidden: Attendance is already marked for this date. Only Management or Admin can change it.",
+        "Forbidden: Attendance is already marked for this date. Only Admin can change it.",
       );
     }
 
@@ -1007,6 +1023,39 @@ export async function markAttendanceAction(input: {
     revalidatePath("/hrms");
     revalidatePath("/hrms/attendance");
     return { saved: true, checkInTime, wasUpdate: Boolean(existing) };
+  });
+}
+
+export async function deleteAttendanceAction(input: {
+  profileId: string;
+  attendanceDate: string;
+}) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = z
+      .object({
+        profileId: z.string().uuid("Validation: Invalid employee ID"),
+        attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Use YYYY-MM-DD"),
+      })
+      .parse(input);
+
+    const deleted = await db
+      .delete(employeeAttendance)
+      .where(
+        and(
+          eq(employeeAttendance.profileId, parsed.profileId),
+          eq(employeeAttendance.attendanceDate, parsed.attendanceDate),
+        ),
+      )
+      .returning({ id: employeeAttendance.id });
+
+    if (deleted.length === 0) {
+      throw new Error("Not Found: No attendance record exists for that day.");
+    }
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/attendance");
+    return { deleted: true };
   });
 }
 
@@ -1062,7 +1111,7 @@ export async function submitAssetRequestAction(input: {
   registrationNumber?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await requireSession();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         assetCategory: z.enum(["phone", "laptop", "car", "bike", "other"]),
@@ -1105,7 +1154,7 @@ export async function updateAssetRequestStatusAction(input: {
   adminNotes?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertTeamLeadOrAbove();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         requestId: z.string().uuid(),
@@ -1194,7 +1243,7 @@ export async function allotAssetRequestAction(input: {
   notes?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertTeamLeadOrAbove();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         requestId: z.string().uuid(),
@@ -1326,7 +1375,7 @@ export async function savePerformanceReviewAction(input: {
   cycleStatus?: "draft" | "self_review" | "manager_review";
 }) {
   return safeActionHandler(async () => {
-    const session = await assertTeamLeadOrAbove();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         profileId: z.string().uuid(),
@@ -1493,7 +1542,7 @@ export async function createQueryLogAction(input: {
   assignedTo?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await requireSession();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         subject: z.string().trim().min(3, "Validation: Query subject is required").max(300),
@@ -1546,7 +1595,7 @@ export async function resolveQueryLogAction(input: {
   resolutionCategory?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await requireSession();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         queryId: z.string().uuid(),
@@ -1605,7 +1654,7 @@ export async function resolveQueryLogAction(input: {
  */
 export async function respondToQueryAction(input: { queryId: string; message: string }) {
   return safeActionHandler(async () => {
-    const session = await requireSession();
+    const session = await assertManagementOrAdmin();
     const parsed = z
       .object({
         queryId: z.string().uuid(),
@@ -1676,7 +1725,7 @@ export async function respondToQueryAction(input: { queryId: string; message: st
 
 export async function reopenQueryLogAction(input: { queryId: string }) {
   return safeActionHandler(async () => {
-    await assertTeamLeadOrAbove();
+    await assertManagementOrAdmin();
     const parsed = z.object({ queryId: z.string().uuid() }).parse(input);
 
     const log = await db.query.queryLogs.findFirst({

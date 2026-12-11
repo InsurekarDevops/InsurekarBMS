@@ -22,19 +22,11 @@ export default async function HrmsEmployeeDetailPage({
   });
   if (!profileRow) notFound();
 
-  // Admin/Management see everyone, a Team Lead sees the members of teams they
-  // lead, and everyone else sees only their own profile. Viewing is read-only;
-  // edits stay behind canManage below.
+  // HRMS employee records are an Admin/Management area. Attendance (the only
+  // self-service HRMS section) is handled by its own route and rules.
   const scope = await getServerVisibilityScope();
-  const canAccess =
-    scope.all ||
-    scope.profileId === id ||
-    (scope.role === "team_lead" &&
-      profileRow.teamId !== null &&
-      scope.ledTeamIds.includes(profileRow.teamId));
-
-  if (!canAccess) {
-    redirect("/hrms/employees");
+  if (!scope.all) {
+    redirect("/dashboard");
   }
 
   const roleRow = await db.query.userRoles.findFirst({

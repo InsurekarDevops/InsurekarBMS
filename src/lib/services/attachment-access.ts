@@ -21,8 +21,7 @@ export type AttachmentFolder =
   "deals" | "tickets" | "underwriting" | "employees" | "expenses" | "refunds" | "general";
 
 function scopedTeamIds(scope: ServerVisibilityScope): string[] {
-  if (scope.ledTeamIds.length > 0) return scope.ledTeamIds;
-  return scope.teamId ? [scope.teamId] : [];
+  return scope.ledTeamIds;
 }
 
 export function parseAttachmentKey(key: string): { folder: string; entityId: string } | null {

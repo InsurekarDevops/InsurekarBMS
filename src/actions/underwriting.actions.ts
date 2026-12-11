@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, and, or, ilike, desc } from "drizzle-orm";
+import { eq, and, or, ilike, desc, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { underwritingRequests, clients, profiles } from "@/db/schema";
@@ -104,7 +104,7 @@ export async function updateUnderwritingStatusAction(
     // Scope check
     if (!scope.all) {
       if (scope.role === "team_lead") {
-        if (request.teamId !== scope.teamId) {
+        if (!request.teamId || !scope.ledTeamIds.includes(request.teamId)) {
           throw new Error("Forbidden: Access denied to this request.");
         }
       } else if (scope.role === "do") {
@@ -141,7 +141,10 @@ export async function getUnderwritingRequests(filters?: {
     if (scope.all) {
       whereClause = undefined;
     } else if (scope.role === "team_lead") {
-      whereClause = eq(underwritingRequests.teamId, scope.teamId!);
+      whereClause =
+        scope.ledTeamIds.length > 0
+          ? inArray(underwritingRequests.teamId, scope.ledTeamIds)
+          : sql`false`;
     } else {
       whereClause = eq(underwritingRequests.agentId, scope.profileId);
     }
@@ -214,7 +217,7 @@ export async function getUnderwritingRequestById(requestId: string) {
 
     // Scope check
     if (!scope.all) {
-      if (scope.role === "team_lead" && request.teamId !== scope.teamId) {
+      if (scope.role === "team_lead" && (!request.teamId || !scope.ledTeamIds.includes(request.teamId))) {
         throw new Error("Forbidden: Access denied.");
       } else if (scope.role === "do" && request.agentId !== scope.profileId) {
         throw new Error("Forbidden: Access denied.");

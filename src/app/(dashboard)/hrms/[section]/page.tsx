@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import Decimal from "decimal.js";
 import { and, asc, desc, eq, gte, inArray, isNull, lt, ne } from "drizzle-orm";
 import { db } from "@/db";
@@ -39,6 +39,22 @@ const VALID_SECTIONS: HrmsSection[] = [
   "queries",
 ];
 
+/**
+ * HRMS is an Admin/Management area. Attendance is the single exception:
+ * DOs may view their own record and Team Leads may view their teams, but only
+ * Admin can mark/correct/delete (enforced again inside the action).
+ */
+const SECTION_ROLES: Record<HrmsSection, readonly ("admin" | "management" | "team_lead" | "do")[]> =
+  {
+    employees: ["admin", "management"],
+    expenses: ["admin", "management"],
+    attendance: ["admin", "management", "team_lead", "do"],
+    payroll: ["admin", "management"],
+    "asset-requests": ["admin", "management"],
+    performance: ["admin", "management"],
+    queries: ["admin", "management"],
+  };
+
 export default async function HrmsSectionPage({
   params,
 }: {
@@ -51,6 +67,10 @@ export default async function HrmsSectionPage({
 
   const session = await requireSession();
   const sectionKey = section as HrmsSection;
+
+  if (!SECTION_ROLES[sectionKey].includes(session.role)) {
+    redirect("/dashboard");
+  }
 
   // Load sequentially: Supavisor (transaction mode) rejects bursts of
   // simultaneously opened connections with "write CONNECT_TIMEOUT", which used

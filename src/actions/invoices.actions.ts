@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq, and, or, ilike, sql } from "drizzle-orm";
+import { eq, and, or, ilike, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { invoices, receivables, clients, deals } from "@/db/schema";
@@ -165,7 +165,9 @@ export async function getInvoicesForApproval() {
         scope.all
           ? undefined
           : scope.role === "team_lead"
-            ? eq(deals.teamId, scope.teamId!)
+            ? scope.ledTeamIds.length > 0
+              ? inArray(deals.teamId, scope.ledTeamIds)
+              : sql`false`
             : eq(deals.assignedDoId, scope.profileId),
       )
       .orderBy(sql`invoices.created_at DESC`);

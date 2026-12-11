@@ -16,7 +16,7 @@ export default async function UsersPage() {
     redirect("/dashboard");
   }
 
-  const [profileRows, teamRows] = await Promise.all([
+  const [profileRows, teamRows, terminatedRows] = await Promise.all([
     db
       .select({
         id: profiles.id,
@@ -42,6 +42,12 @@ export default async function UsersPage() {
       .select({ id: teams.id, name: teams.name })
       .from(teams)
       .orderBy(asc(teams.name)),
+    db
+      .select({ id: profiles.id, fullName: profiles.fullName, email: profiles.email })
+      .from(profiles)
+      .where(eq(profiles.employmentStatus, "terminated"))
+      .orderBy(asc(profiles.fullName))
+      .limit(500),
   ]);
 
   const lastLoginByClerkId = new Map<string, string | null>();
@@ -97,6 +103,12 @@ export default async function UsersPage() {
         };
       })}
       teamOptions={teamRows.map((t) => ({ value: t.id, label: t.name }))}
+      currentUserId={session.profileId}
+      rehireProfiles={terminatedRows.map((p) => ({
+        id: p.id,
+        fullName: p.fullName || p.email,
+        email: p.email,
+      }))}
     />
   );
 }
