@@ -97,6 +97,7 @@ const groups: NavGroup[] = [
         icon: Inbox,
         roles: ["admin"],
       },
+      { to: "/tasks", label: "Tasks", icon: CalendarClock },
     ],
   },
   {

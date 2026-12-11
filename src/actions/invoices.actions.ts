@@ -122,6 +122,69 @@ export async function markInvoiceSentAction(input: z.infer<typeof MarkInvoiceSen
   });
 }
 
+const CreateInvoiceSchema = z.object({
+  dealId: z.string().uuid("Validation: Invalid deal ID"),
+  clientId: z.string().uuid("Validation: Invalid client ID"),
+  amount: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Validation: Enter a valid amount"),
+  dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid due date"),
+  notes: z.string().trim().max(500).optional(),
+});
+
+/**
+ * Create a new invoice for a deal (Admin or Management)
+ */
+export async function createInvoiceAction(input: z.infer<typeof CreateInvoiceSchema>) {
+  return safeActionHandler(async () => {
+    const session = await assertManagementOrAdmin();
+    const parsed = CreateInvoiceSchema.parse(input);
+    const invoiceNumber = `INV-${Date.now().toString().slice(-6)}`;
+
+    const [created] = await db.execute(sql`
+      INSERT INTO public.invoices (
+        deal_id, client_id, invoice_number, total_amount, due_date, status, notes, created_by
+      ) VALUES (
+        ${parsed.dealId}, ${parsed.clientId}, ${invoiceNumber}, ${parsed.amount}, ${parsed.dueDate}, 'pending_approval', ${parsed.notes || null}, ${session.profileId}
+      )
+      RETURNING *
+    `);
+
+    revalidatePath("/accounts/approvals");
+    revalidatePath("/accounts/invoices");
+    return created;
+  });
+}
+
+const SettleInvoiceSchema = z.object({
+  invoiceId: z.string().uuid("Validation: Invalid invoice ID"),
+  paidDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid paid date"),
+  paymentReference: z.string().trim().min(1, "Validation: Payment reference is required").max(120),
+});
+
+/**
+ * Settle / mark an invoice paid and link with Accounts (Admin or Management)
+ */
+export async function settleInvoiceAction(input: z.infer<typeof SettleInvoiceSchema>) {
+  return safeActionHandler(async () => {
+    const session = await assertManagementOrAdmin();
+    const parsed = SettleInvoiceSchema.parse(input);
+
+    await db.execute(sql`
+      UPDATE public.invoices
+      SET
+        status = 'paid',
+        paid_date = ${parsed.paidDate},
+        payment_reference = ${parsed.paymentReference},
+        updated_at = NOW()
+      WHERE id = ${parsed.invoiceId}
+    `);
+
+    revalidatePath("/accounts/approvals");
+    revalidatePath("/accounts/invoices");
+    revalidatePath("/accounts/receivables");
+    return { settled: true, settledBy: session.profileId };
+  });
+}
+
 /**
  * Get invoices for approval dashboard (filtered by scope)
  */
