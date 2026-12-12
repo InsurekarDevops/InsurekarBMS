@@ -25,6 +25,7 @@ import { getSlaHoursForPriority } from "@/lib/services/ticket-sla.service";
 const CreateTicketSchema = z.object({
   subject: z.string().trim().min(5, "Validation: Subject must be at least 5 characters").max(200),
   description: z.string().trim().max(5000).optional(),
+  category: z.string().trim().max(80).optional(),
   department: z.enum(TICKET_DEPARTMENTS).default("operations"),
   priority: z.enum(TICKET_PRIORITIES).default("medium"),
   assignedTo: z.string().uuid().optional(),
@@ -86,6 +87,7 @@ export async function createTicketAction(input: z.infer<typeof CreateTicketSchem
     const created = await insertTicketOnce({
       subject: parsed.subject,
       description: parsed.description ?? null,
+      category: parsed.category ?? null,
       department: parsed.department,
       priority: parsed.priority,
       status: "new",
@@ -230,6 +232,7 @@ export async function getTickets(view: "mine" | "team" | "all" = "mine") {
         ticketNumber: tickets.ticketNumber,
         subject: tickets.subject,
         description: tickets.description,
+        category: tickets.category,
         department: tickets.department,
         priority: tickets.priority,
         status: tickets.status,

@@ -17,6 +17,7 @@ import {
   assertFolderAccess,
   isLegacyStorageUrl,
   parseAttachmentKey,
+  parseRefundStorageKey,
 } from "@/lib/services/attachment-access";
 
 const UuidSchema = z.string().uuid();
@@ -30,7 +31,7 @@ async function loadBuffer(key: string): Promise<Buffer> {
     const arrayBuffer = await res.arrayBuffer();
     return Buffer.from(arrayBuffer);
   }
-  if (!isValidR2Key(key)) {
+  if (!isValidR2Key(key) && !parseRefundStorageKey(key)) {
     throw new Error("Validation: Invalid storage key.");
   }
   return getObjectBufferFromR2(key);
@@ -92,7 +93,7 @@ export async function GET(req: Request) {
       // Only the configured legacy Supabase origin may be fetched by URL; every
       // other key must be a real R2 key whose owning record is in scope.
       if (!isLegacyStorageUrl(rawKey)) {
-        const parsed = parseAttachmentKey(rawKey);
+        const parsed = parseAttachmentKey(rawKey) ?? parseRefundStorageKey(rawKey);
         if (!parsed) {
           return NextResponse.json({ error: "Validation: Invalid storage key." }, { status: 400 });
         }

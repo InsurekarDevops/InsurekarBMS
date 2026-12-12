@@ -185,7 +185,7 @@ export function TicketsClient({
                   {showSla && (
                     <TableCell>
                       {t.slaBreached ? (
-                        <Badge variant="secondary" className="bg-red-100 text-red-700">
+                        <Badge variant="secondary" className="bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400">
                           Breached
                         </Badge>
                       ) : (

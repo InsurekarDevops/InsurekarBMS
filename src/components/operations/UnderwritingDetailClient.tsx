@@ -4,11 +4,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { ClipboardCheck, History, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
   SelectContent,
@@ -16,9 +18,39 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { updateUnderwritingStatusAction } from "@/actions/underwriting.actions";
+import {
+  addUnderwritingRequirementAction,
+  ensureUnderwritingRequirementsAction,
+  setUnderwritingRequirementStatusAction,
+  updateUnderwritingStatusAction,
+} from "@/actions/underwriting.actions";
+import {
+  REQUIREMENT_STATUSES,
+  REQUIREMENT_STATUS_LABELS,
+  REQUIREMENT_STATUS_STYLES,
+  UNDERWRITING_STATUSES,
+  type UnderwritingStatus,
+} from "@/lib/underwriting";
 import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
+
+interface UnderwritingRequirement {
+  id: string;
+  label: string;
+  mandatory: boolean;
+  status: string;
+  notes: string | null;
+  sortOrder: number;
+  updatedAt: string;
+}
+
+interface UnderwritingActivity {
+  id: string;
+  action: string;
+  detail: string | null;
+  actorName: string | null;
+  createdAt: string;
+}
 
 interface UnderwritingDetailClientProps {
   request: {
@@ -34,6 +66,8 @@ interface UnderwritingDetailClientProps {
       companyName: string | null;
     } | null;
   };
+  requirements?: UnderwritingRequirement[];
+  activity?: UnderwritingActivity[];
   documents?: Array<{
     id: string;
     name: string;
@@ -45,18 +79,80 @@ interface UnderwritingDetailClientProps {
 
 export function UnderwritingDetailClient({
   request,
+  requirements = [],
+  activity = [],
   documents = [],
 }: UnderwritingDetailClientProps) {
   const router = useRouter();
   const [status, setStatus] = useState(request.status);
   const [isPending, startTransition] = useTransition();
+  const [isChecklistPending, startChecklistTransition] = useTransition();
   const [uploading, setUploading] = useState(false);
   const [docType, setDocType] = useState("Supporting Document");
+  const [newRequirement, setNewRequirement] = useState("");
+  const [newMandatory, setNewMandatory] = useState(true);
   const [previewDoc, setPreviewDoc] = useState<{
     name: string;
     docType: string;
     filePath: string;
   } | null>(null);
+
+  const handleRequirementStatus = (requirement: UnderwritingRequirement, next: string) => {
+    startChecklistTransition(async () => {
+      const result = await setUnderwritingRequirementStatusAction({
+        requestId: request.id,
+        requirementId: requirement.id,
+        status: next as "pending" | "received" | "not_applicable" | "rejected" | "expired",
+        notes: requirement.notes ?? undefined,
+      });
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(`${requirement.label} marked ${REQUIREMENT_STATUS_LABELS[next] ?? next}.`);
+      router.refresh();
+    });
+  };
+
+  const handleAddRequirement = () => {
+    if (newRequirement.trim().length < 2) {
+      toast.error("Requirement label is required.");
+      return;
+    }
+    startChecklistTransition(async () => {
+      const result = await addUnderwritingRequirementAction({
+        requestId: request.id,
+        label: newRequirement.trim(),
+        mandatory: newMandatory,
+      });
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+      setNewRequirement("");
+      setNewMandatory(true);
+      toast.success("Requirement added.");
+      router.refresh();
+    });
+  };
+
+  const handleLoadTemplate = () => {
+    startChecklistTransition(async () => {
+      const result = await ensureUnderwritingRequirementsAction({ requestId: request.id });
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+      toast.success(
+        result.data?.added
+          ? `${result.data.added} checklist item(s) added.`
+          : "Checklist already matches the template.",
+      );
+      router.refresh();
+    });
+  };
+
+  const receivedCount = requirements.filter((item) => item.status === "received").length;
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -83,7 +179,7 @@ export function UnderwritingDetailClient({
       try {
         const result = await updateUnderwritingStatusAction({
           requestId: request.id,
-          status: newStatus as any,
+          status: newStatus as UnderwritingStatus,
         });
 
         if (result.error) {
@@ -92,8 +188,8 @@ export function UnderwritingDetailClient({
 
         setStatus(newStatus);
         toast.success("Status updated successfully");
-      } catch (error: any) {
-        toast.error(error.message || "Failed to update status");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Failed to update status");
       }
     });
   };
@@ -102,31 +198,31 @@ export function UnderwritingDetailClient({
     const variants: Record<string, { label: string; className: string }> = {
       quotation_requested: {
         label: "Quotation Requested",
-        className: "bg-amber-100 text-amber-700",
+        className: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400",
       },
       quotation_received: {
         label: "Quotation Received",
-        className: "bg-blue-100 text-blue-700",
+        className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400",
       },
       information_required: {
         label: "Info Required",
-        className: "bg-orange-100 text-orange-700",
+        className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400",
       },
       payment_pending: {
         label: "Payment Pending",
-        className: "bg-purple-100 text-purple-700",
+        className: "bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-400",
       },
       completed: {
         label: "Completed",
-        className: "bg-teal-100 text-teal-700",
+        className: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-400",
       },
       won: {
         label: "Won",
-        className: "bg-emerald-100 text-emerald-700",
+        className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400",
       },
       policy_issued: {
         label: "Policy Issued",
-        className: "bg-green-100 text-green-700",
+        className: "bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400",
       },
     };
 
@@ -223,6 +319,107 @@ export function UnderwritingDetailClient({
         </Card>
 
         <Card>
+          <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
+            <div>
+              <CardTitle className="text-base">Requirement Checklist</CardTitle>
+              <p className="text-xs text-muted-foreground">
+                {receivedCount} of {requirements.length} received
+              </p>
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-8 gap-1 text-xs"
+              onClick={handleLoadTemplate}
+              disabled={isChecklistPending}
+            >
+              <ClipboardCheck className="h-3.5 w-3.5" />
+              Load Template
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {requirements.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No checklist items yet. Load the {request.insuranceClass} template or add a
+                requirement below.
+              </p>
+            ) : (
+              <div className="divide-y divide-border">
+                {requirements.map((requirement) => (
+                  <div
+                    key={requirement.id}
+                    className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-sm font-medium">
+                        <span className="truncate">{requirement.label}</span>
+                        {requirement.mandatory && (
+                          <Badge variant="secondary" className="text-[10px]">
+                            Required
+                          </Badge>
+                        )}
+                      </div>
+                      {requirement.notes && (
+                        <p className="text-xs text-muted-foreground">{requirement.notes}</p>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge
+                        variant="secondary"
+                        className={REQUIREMENT_STATUS_STYLES[requirement.status] ?? ""}
+                      >
+                        {REQUIREMENT_STATUS_LABELS[requirement.status] ?? requirement.status}
+                      </Badge>
+                      <Select
+                        value={requirement.status}
+                        onValueChange={(value) => handleRequirementStatus(requirement, value)}
+                        disabled={isChecklistPending}
+                      >
+                        <SelectTrigger className="h-8 w-36 text-xs">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {REQUIREMENT_STATUSES.map((entry) => (
+                            <SelectItem key={entry.value} value={entry.value}>
+                              {entry.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2 rounded-md border border-dashed p-3 sm:flex-row sm:items-center">
+              <Input
+                value={newRequirement}
+                onChange={(event) => setNewRequirement(event.target.value)}
+                placeholder="Add a requirement..."
+                className="h-9 flex-1 text-sm"
+              />
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                <Checkbox
+                  checked={newMandatory}
+                  onCheckedChange={(checked) => setNewMandatory(checked === true)}
+                />
+                Mandatory
+              </label>
+              <Button
+                size="sm"
+                className="h-9 gap-1"
+                onClick={handleAddRequirement}
+                disabled={isChecklistPending}
+              >
+                <Plus className="h-4 w-4" />
+                Add
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base">Documents</CardTitle>
             <div className="flex items-center gap-2">
@@ -301,25 +498,40 @@ export function UnderwritingDetailClient({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="quotation_requested">
-                  Quotation Requested
-                </SelectItem>
-                <SelectItem value="quotation_received">
-                  Quotation Received
-                </SelectItem>
-                <SelectItem value="information_required">
-                  Info Required
-                </SelectItem>
-                <SelectItem value="payment_pending">
-                  Payment Pending
-                </SelectItem>
-                <SelectItem value="completed">Completed</SelectItem>
-                <SelectItem value="won">Won</SelectItem>
-                <SelectItem value="policy_issued">Policy Issued</SelectItem>
+                {UNDERWRITING_STATUSES.map((entry) => (
+                  <SelectItem key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
             {isPending && (
               <p className="text-xs text-muted-foreground">Updating...</p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader className="flex flex-row items-center gap-2 space-y-0">
+            <History className="h-4 w-4 text-muted-foreground" />
+            <CardTitle className="text-base">Activity</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {activity.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No activity recorded yet.</p>
+            ) : (
+              <ol className="relative space-y-3 border-l border-border pl-4">
+                {activity.map((entry) => (
+                  <li key={entry.id} className="relative">
+                    <span className="absolute -left-[21px] top-1.5 h-2 w-2 rounded-full bg-primary" />
+                    <p className="text-sm">{entry.detail ?? entry.action}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {entry.actorName ?? "System"} ·{" "}
+                      {format(new Date(entry.createdAt), "dd MMM yyyy HH:mm")}
+                    </p>
+                  </li>
+                ))}
+              </ol>
             )}
           </CardContent>
         </Card>

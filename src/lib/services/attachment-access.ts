@@ -3,7 +3,7 @@ import "server-only";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
-import { deals, employeeExpenses, profiles, tickets, underwritingRequests } from "@/db/schema";
+import { deals, employeeExpenses, profiles, refunds, tickets, underwritingRequests } from "@/db/schema";
 import type { ServerVisibilityScope } from "@/lib/rbac";
 import { canViewTicket } from "@/lib/service-desk";
 import { isValidR2Key } from "@/lib/services/r2-storage.service";
@@ -18,7 +18,14 @@ import { isValidR2Key } from "@/lib/services/r2-storage.service";
  */
 
 export type AttachmentFolder =
-  "deals" | "tickets" | "underwriting" | "employees" | "expenses" | "refunds" | "general";
+  | "deals"
+  | "tickets"
+  | "underwriting"
+  | "employees"
+  | "expenses"
+  | "refunds"
+  | "reimbursements"
+  | "general";
 
 function scopedTeamIds(scope: ServerVisibilityScope): string[] {
   return scope.ledTeamIds;
@@ -29,6 +36,27 @@ export function parseAttachmentKey(key: string): { folder: string; entityId: str
   const [folder, entityId] = key.split("/");
   if (!folder || !entityId) return null;
   return { folder, entityId };
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const REFUND_DOCUMENT_TYPES = new Set(["refusal_letter", "policy"]);
+
+/**
+ * Refund proofs keep the legacy `<refundId>/<documentType>/<file>` layout that
+ * the `refund_documents` path constraint requires (migration 0007), so they do
+ * not start with a folder name like every other key. They are still fully
+ * authorised: the refund id is validated and resolved through the same
+ * `assertFolderAccess("refunds", id)` rule.
+ */
+export function parseRefundStorageKey(key: string): { folder: "refunds"; entityId: string } | null {
+  if (!key || key.includes("..") || key.startsWith("/")) return null;
+  const parts = key.split("/");
+  if (parts.length !== 3) return null;
+  const [refundId, documentType, fileName] = parts;
+  if (!UUID_PATTERN.test(refundId ?? "")) return null;
+  if (!REFUND_DOCUMENT_TYPES.has(documentType ?? "")) return null;
+  if (!fileName) return null;
+  return { folder: "refunds", entityId: refundId };
 }
 
 /**
@@ -136,10 +164,39 @@ export async function assertFolderAccess(
       return;
     }
 
-    case "refunds":
+    case "reimbursements": {
+      // Reimbursement bills are keyed by the claiming employee's profile id.
+      // Employees see their own; review (approve/reject/pay) is Admin/Management.
+      if (
+        entityId === scope.profileId ||
+        scope.role === "admin" ||
+        scope.role === "management"
+      ) {
+        return;
+      }
+      throw new Error("Forbidden: Access denied to this reimbursement's bill.");
+    }
+
+    case "refunds": {
+      const refund = await db.query.refunds.findFirst({
+        where: eq(refunds.id, entityId),
+        columns: { doUserId: true },
+      });
+      if (!refund) throw new Error("Not found: Refund does not exist.");
+      if (scope.all || (refund.doUserId && refund.doUserId === scope.profileId)) return;
+      if (refund.doUserId && scope.role === "team_lead") {
+        const owner = await db.query.profiles.findFirst({
+          where: eq(profiles.id, refund.doUserId),
+          columns: { teamId: true },
+        });
+        if (owner?.teamId && scope.ledTeamIds.includes(owner.teamId)) return;
+      }
+      throw new Error("Forbidden: Access denied to this refund's documents.");
+    }
+
     case "general": {
-      // Company-wide files (refund proofs, logos, imports) are not tied to an
-      // employee or team, so only Admin/Management may touch them.
+      // Company-wide files (logos, imports) are not tied to an employee or team,
+      // so only Admin/Management may touch them.
       if (!scope.all) {
         throw new Error("Forbidden: Access denied to this file.");
       }

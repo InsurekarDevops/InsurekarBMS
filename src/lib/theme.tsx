@@ -9,10 +9,13 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>("light");
 
   useEffect(() => {
-    const saved = (typeof localStorage !== "undefined" && localStorage.getItem("ib-theme")) as Theme | null;
-    const initial: Theme = saved ?? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+    // The boot script in `app/layout.tsx` already applied the persisted theme
+    // to <html> before paint; mirror it into React state instead of re-deciding
+    // (a second decision here would flip the toggle icon after hydration).
+    const initial: Theme = document.documentElement.classList.contains("dark")
+      ? "dark"
+      : "light";
     setTheme(initial);
-    document.documentElement.classList.toggle("dark", initial === "dark");
   }, []);
 
   const toggle = () => {

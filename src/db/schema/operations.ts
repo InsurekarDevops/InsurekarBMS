@@ -116,11 +116,24 @@ export const reimbursements = pgTable("reimbursements", {
   employeeId: uuid("employee_id")
     .notNull()
     .references(() => profiles.id),
+  categoryId: uuid("category_id"),
   description: text("description").notNull(),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
   expenseDate: date("expense_date").notNull(),
+  attachmentUrl: text("attachment_url"),
+  remarks: text("remarks"),
   status: text("status").notNull().default("submitted"),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }).defaultNow(),
+  reviewedBy: uuid("reviewed_by"),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  rejectionReason: text("rejection_reason"),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  paidBy: uuid("paid_by"),
+  paymentMethod: text("payment_method"),
+  paymentReference: text("payment_reference"),
+  createdBy: uuid("created_by").references(() => profiles.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const underwritingRequests = pgTable("underwriting_requests", {
@@ -151,9 +164,17 @@ export const dispatchRecords = pgTable("dispatch_records", {
   trackingNumber: text("tracking_number"),
   documentStatus: text("document_status").notNull().default("dispatched"),
   documentType: text("document_type").notNull(),
+  description: text("description"),
   dispatcherName: text("dispatcher_name"),
   receiverName: text("receiver_name"),
+  cardCount: integer("card_count"),
+  chequeNumber: text("cheque_number"),
+  chequePayee: text("cheque_payee"),
+  chequeAmount: numeric("cheque_amount", { precision: 14, scale: 2 }),
+  chequeStatus: text("cheque_status"),
+  createdBy: uuid("created_by"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const refunds = pgTable("refunds", {
@@ -168,5 +189,35 @@ export const refunds = pgTable("refunds", {
   refunded: numeric("refunded", { precision: 14, scale: 2 }).notNull().default("0"),
   status: text("status").notNull().default("not_paid"),
   refundProcessDate: date("refund_process_date"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * Free-text note per refund (one row per refund). The table, its trigger and
+ * its permission policy already exist in PostgreSQL (migration 0006); the
+ * declaration here is what lets the app read/write it through Drizzle.
+ */
+export const refundRemarks = pgTable("refund_remarks", {
+  refundId: uuid("refund_id")
+    .primaryKey()
+    .references(() => refunds.id, { onDelete: "cascade" }),
+  remarks: text("remarks"),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * Uploaded refund proofs (refusal letter / policy document). Storage paths are
+ * `<refundId>/<documentType>/<file>` per migration 0007.
+ */
+export const refundDocuments = pgTable("refund_documents", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  refundId: uuid("refund_id")
+    .notNull()
+    .references(() => refunds.id, { onDelete: "cascade" }),
+  documentType: text("document_type").notNull(),
+  fileName: text("file_name").notNull(),
+  storagePath: text("storage_path").notNull(),
+  uploadedBy: uuid("uploaded_by").notNull(),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

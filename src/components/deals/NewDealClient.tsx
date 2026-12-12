@@ -708,12 +708,12 @@ export function NewDealClient({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50 text-muted-foreground">
                     <tr>
-                      <th className="text-left p-2">Cover Note</th>
-                      <th className="text-left p-2">Policy No.</th>
-                      <th className="text-right p-2">Gross (PKR)</th>
-                      <th className="text-right p-2">Net (PKR)</th>
-                      <th className="text-left p-2">Remarks</th>
-                      <th className="p-2" />
+                      <th className="font-medium text-left p-2">Cover Note</th>
+                      <th className="font-medium text-left p-2">Policy No.</th>
+                      <th className="font-medium text-right p-2">Gross (PKR)</th>
+                      <th className="font-medium text-right p-2">Net (PKR)</th>
+                      <th className="font-medium text-left p-2">Remarks</th>
+                      <th className="font-medium p-2" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">
@@ -874,7 +874,7 @@ export function NewDealClient({
                   <Label htmlFor="commPct">
                     Commission %{" "}
                     {lockedCommissionRate !== null && (
-                      <span className="text-[11px] font-normal text-blue-600">
+                      <span className="text-[11px] font-normal text-blue-600 dark:text-blue-400">
                         (Locked from Master Data)
                       </span>
                     )}

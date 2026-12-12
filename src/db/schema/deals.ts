@@ -9,7 +9,9 @@ import {
   timestamp,
   index,
   uniqueIndex,
+  jsonb,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import { dealTypeEnum, policyTypeKindEnum } from "./enums";
 import { profiles, teams } from "./auth";
 import { clients } from "./clients";
@@ -269,6 +271,28 @@ export const dealDocuments = pgTable(
     r2Key: text("r2_key"),
   },
   (table) => [index("idx_deal_documents_deal").on(table.dealId)],
+);
+
+/** Outbound/logged client emails. Mirrors the Supabase `email_history` table. */
+export const emailHistory = pgTable(
+  "email_history",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    dealId: uuid("deal_id").references(() => deals.id, { onDelete: "set null" }),
+    invoiceId: uuid("invoice_id"),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    recipient: text("recipient").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body"),
+    sentBy: uuid("sent_by"),
+    status: text("status").notNull().default("sent"),
+    attachments: jsonb("attachments").notNull().default(sql`'[]'::jsonb`),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("idx_email_history_deal").on(table.dealId),
+    index("idx_email_history_created").on(table.createdAt),
+  ],
 );
 
 export const dealStageRemarks = pgTable("deal_stage_remarks", {

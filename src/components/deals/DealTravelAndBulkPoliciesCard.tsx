@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
-import { Download, Plus, Trash2 } from "lucide-react";
+import { Check, Clock, Download, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   addDealPolicyAction,
@@ -13,11 +13,19 @@ import {
   deleteDealPolicyAction,
   deleteTravelPostingRowAction,
   deleteTravelTransferAction,
+  setTravelPostingSentStatusAction,
 } from "@/actions/travel-posting.actions";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
 import type { TravelTransferMode } from "@/components/deals/TravelBulkPolicies";
 
@@ -56,6 +64,9 @@ export function DealTravelAndBulkPoliciesCard({
   showBulkPolicies = false,
   canManage,
   approvalRequired,
+  travelPostingId = null,
+  travelPostingSentStatus = "unsent",
+  canManagePostingStatus = false,
   travelRows,
   travelTransfers = [],
   policies,
@@ -66,6 +77,9 @@ export function DealTravelAndBulkPoliciesCard({
   showBulkPolicies?: boolean;
   canManage: boolean;
   approvalRequired: boolean;
+  travelPostingId?: string | null;
+  travelPostingSentStatus?: "sent" | "unsent";
+  canManagePostingStatus?: boolean;
   travelRows: TravelRowItem[];
   travelTransfers?: TravelTransferItem[];
   policies: DealPolicyItem[];
@@ -204,6 +218,52 @@ export function DealTravelAndBulkPoliciesCard({
                 {approvalRequired && (
                   <Badge variant="destructive">Commission &gt;45% Approval Required</Badge>
                 )}
+                {travelPostingId && canManagePostingStatus && (
+                  <span className="flex items-center gap-2">
+                    <Badge
+                      variant={travelPostingSentStatus === "sent" ? "default" : "secondary"}
+                      className="gap-1"
+                    >
+                      {travelPostingSentStatus === "sent" ? (
+                        <Check className="h-3 w-3" />
+                      ) : (
+                        <Clock className="h-3 w-3" />
+                      )}
+                      {travelPostingSentStatus === "sent" ? "Sent" : "Unsent"}
+                    </Badge>
+                    <Select
+                      value={travelPostingSentStatus}
+                      disabled={isPending}
+                      onValueChange={(value) =>
+                        startTransition(async () => {
+                          const res = await setTravelPostingSentStatusAction({
+                            postingId: travelPostingId,
+                            sentStatus: value === "sent" ? "sent" : "unsent",
+                          });
+                          if (res.error) {
+                            toast.error(res.error);
+                            return;
+                          }
+                          toast.success(
+                            value === "sent" ? "Posting marked Sent" : "Posting marked Unsent",
+                          );
+                          router.refresh();
+                        })
+                      }
+                    >
+                      <SelectTrigger
+                        aria-label="Change posting status"
+                        className="h-7 w-24 text-xs"
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="sent">Sent</SelectItem>
+                        <SelectItem value="unsent">Unsent</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </span>
+                )}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -272,12 +332,12 @@ export function DealTravelAndBulkPoliciesCard({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="text-left p-2">Travel Agent / Passenger</th>
-                      <th className="text-left p-2">Policy #</th>
-                      <th className="text-right p-2">Premium</th>
-                      <th className="text-right p-2">Comm %</th>
-                      <th className="text-left p-2">Remarks</th>
-                      <th className="p-2" />
+                      <th className="font-medium text-left p-2">Travel Agent / Passenger</th>
+                      <th className="font-medium text-left p-2">Policy #</th>
+                      <th className="font-medium text-right p-2">Premium</th>
+                      <th className="font-medium text-right p-2">Comm %</th>
+                      <th className="font-medium text-left p-2">Remarks</th>
+                      <th className="font-medium p-2" />
                     </tr>
                   </thead>
                   <tbody>
@@ -398,12 +458,12 @@ export function DealTravelAndBulkPoliciesCard({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="text-left p-2">Date</th>
-                      <th className="text-left p-2">Mode / Bank</th>
-                      <th className="text-left p-2">TID / Ref</th>
-                      <th className="text-right p-2">Amount</th>
-                      <th className="text-left p-2">Remarks</th>
-                      <th className="p-2" />
+                      <th className="font-medium text-left p-2">Date</th>
+                      <th className="font-medium text-left p-2">Mode / Bank</th>
+                      <th className="font-medium text-left p-2">TID / Ref</th>
+                      <th className="font-medium text-right p-2">Amount</th>
+                      <th className="font-medium text-left p-2">Remarks</th>
+                      <th className="font-medium p-2" />
                     </tr>
                   </thead>
                   <tbody>
@@ -487,12 +547,12 @@ export function DealTravelAndBulkPoliciesCard({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="text-left p-2">Cover Note #</th>
-                      <th className="text-left p-2">Policy #</th>
-                      <th className="text-left p-2">Remarks</th>
-                      <th className="text-right p-2">Gross</th>
-                      <th className="text-right p-2">Net</th>
-                      <th className="p-2" />
+                      <th className="font-medium text-left p-2">Cover Note #</th>
+                      <th className="font-medium text-left p-2">Policy #</th>
+                      <th className="font-medium text-left p-2">Remarks</th>
+                      <th className="font-medium text-right p-2">Gross</th>
+                      <th className="font-medium text-right p-2">Net</th>
+                      <th className="font-medium p-2" />
                     </tr>
                   </thead>
                   <tbody>

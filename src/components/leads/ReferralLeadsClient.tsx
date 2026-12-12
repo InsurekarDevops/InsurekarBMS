@@ -481,7 +481,7 @@ export function ReferralLeadsClient({
                         {l.estimatedPremium ? fmtPKR(Number(l.estimatedPremium)) : "—"}
                       </TableCell>
                       {isAdminOrMgmt && (
-                        <TableCell className="text-right tabular-nums text-amber-700">
+                        <TableCell className="text-right tabular-nums text-amber-700 dark:text-amber-400">
                           {Number(l.referralCommissionAmount || 0) > 0
                             ? fmtPKR(Number(l.referralCommissionAmount))
                             : "—"}

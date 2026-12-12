@@ -15,9 +15,21 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { MoneyInput } from "@/components/shared/MoneyInput";
+import { SearchableSelect } from "@/components/shared/SearchableSelect";
+import { UNDERWRITING_CLASSES, type UnderwritingClass } from "@/lib/underwriting";
 import { createUnderwritingRequestAction } from "@/actions/underwriting.actions";
 
-export function NewUnderwritingRequestClient() {
+export interface UnderwritingClientOption {
+  id: string;
+  companyName: string | null;
+  fullName: string | null;
+}
+
+export function NewUnderwritingRequestClient({
+  clients = [],
+}: {
+  clients?: UnderwritingClientOption[];
+}) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
 
@@ -38,7 +50,7 @@ export function NewUnderwritingRequestClient() {
       try {
         const result = await createUnderwritingRequestAction({
           clientId,
-          insuranceClass: insuranceClass as any,
+          insuranceClass: insuranceClass as UnderwritingClass,
           product,
           estimatedPremium,
         });
@@ -49,8 +61,8 @@ export function NewUnderwritingRequestClient() {
 
         toast.success("Underwriting request created successfully");
         router.push("/operations/underwriting");
-      } catch (error: any) {
-        toast.error(error.message || "Failed to create request");
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Failed to create request");
       }
     });
   };
@@ -66,16 +78,18 @@ export function NewUnderwritingRequestClient() {
             <Label htmlFor="client">
               Client <span className="text-destructive">*</span>
             </Label>
-            <Input
-              id="client"
-              placeholder="Client UUID (SearchableSelect would go here)"
+            <SearchableSelect
+              options={clients.map((client) => ({
+                value: client.id,
+                label: client.companyName || client.fullName || "Unnamed client",
+                sublabel:
+                  client.companyName && client.fullName ? client.fullName : undefined,
+              }))}
               value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-              required
+              onValueChange={setClientId}
+              placeholder="Select client..."
+              searchPlaceholder="Search by client or company..."
             />
-            <p className="text-xs text-muted-foreground">
-              In production, this would be a SearchableSelect with client dropdown
-            </p>
           </div>
 
           <div className="space-y-1.5">
@@ -87,13 +101,11 @@ export function NewUnderwritingRequestClient() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="marine">Marine</SelectItem>
-                <SelectItem value="fire">Fire</SelectItem>
-                <SelectItem value="engineering">Engineering</SelectItem>
-                <SelectItem value="health">Health</SelectItem>
-                <SelectItem value="motor">Motor</SelectItem>
-                <SelectItem value="miscellaneous">Miscellaneous</SelectItem>
-                <SelectItem value="guarantee">Guarantee</SelectItem>
+                {UNDERWRITING_CLASSES.map((entry) => (
+                  <SelectItem key={entry.value} value={entry.value}>
+                    {entry.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

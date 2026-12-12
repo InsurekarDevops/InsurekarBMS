@@ -28,6 +28,23 @@ export const TICKET_STATUSES = [
 
 export type TicketStatus = (typeof TICKET_STATUSES)[number];
 
+/**
+ * Ticket categories. The `tickets.category` column is free text, so this is
+ * only the suggested vocabulary shown on the create form; existing rows with
+ * any other value still render as-is.
+ */
+export const TICKET_CATEGORIES = [
+  "Policy Issuance",
+  "Endorsement",
+  "Claims",
+  "Billing",
+  "Documentation",
+  "Technical",
+  "Other",
+] as const;
+
+export type TicketCategory = (typeof TICKET_CATEGORIES)[number];
+
 export const TICKET_DEPARTMENT_LABELS: Record<TicketDepartment, string> = {
   operations: "Operations",
   accounts: "Accounts",

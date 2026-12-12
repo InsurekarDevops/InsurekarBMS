@@ -4,9 +4,10 @@ import { revalidatePath } from "next/cache";
 import { eq, and, or, ilike, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { invoices, receivables, clients, deals } from "@/db/schema";
+import { accountsAuditLog, invoices, receivables, clients, deals } from "@/db/schema";
 import { assertManagementOrAdmin, getServerVisibilityScope } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
+import Decimal from "decimal.js";
 
 const ApproveInvoiceSchema = z.object({
   invoiceId: z.string().uuid("Validation: Invalid invoice ID"),
@@ -124,32 +125,118 @@ export async function markInvoiceSentAction(input: z.infer<typeof MarkInvoiceSen
 
 const CreateInvoiceSchema = z.object({
   dealId: z.string().uuid("Validation: Invalid deal ID"),
-  clientId: z.string().uuid("Validation: Invalid client ID"),
-  amount: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Validation: Enter a valid amount"),
+  amount: z
+    .string()
+    .trim()
+    .refine((value) => {
+      try {
+        const amount = new Decimal(value);
+        return amount.gt(0) && amount.decimalPlaces() <= 2;
+      } catch {
+        return false;
+      }
+    }, "Validation: Enter an amount greater than zero with up to 2 decimals"),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid due date"),
   notes: z.string().trim().max(500).optional(),
 });
 
+function documentNumber(prefix: string) {
+  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  return `${prefix}-${stamp}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+}
+
 /**
- * Create a new invoice for a deal (Admin or Management)
+ * Create an invoice against a deal's receivable (Admin or Management).
+ *
+ * The invoice must belong to a receivable because the ledger and payment
+ * allocation run off it; if the deal was never converted to a receivable we
+ * create one from the deal's own premiums so the invoice is never orphaned.
  */
 export async function createInvoiceAction(input: z.infer<typeof CreateInvoiceSchema>) {
   return safeActionHandler(async () => {
     const session = await assertManagementOrAdmin();
     const parsed = CreateInvoiceSchema.parse(input);
-    const invoiceNumber = `INV-${Date.now().toString().slice(-6)}`;
+    const amount = new Decimal(parsed.amount).toFixed(2);
 
-    const [created] = await db.execute(sql`
-      INSERT INTO public.invoices (
-        deal_id, client_id, invoice_number, total_amount, due_date, status, notes, created_by
-      ) VALUES (
-        ${parsed.dealId}, ${parsed.clientId}, ${invoiceNumber}, ${parsed.amount}, ${parsed.dueDate}, 'pending_approval', ${parsed.notes || null}, ${session.profileId}
-      )
-      RETURNING *
-    `);
+    const deal = await db.query.deals.findFirst({
+      where: eq(deals.id, parsed.dealId),
+      columns: {
+        id: true,
+        dealNumber: true,
+        clientId: true,
+        teamId: true,
+        assignedDoId: true,
+        teamLeadId: true,
+        grossPremium: true,
+        netPremium: true,
+      },
+    });
+    if (!deal) throw new Error("Not found: Deal does not exist.");
 
-    revalidatePath("/accounts/approvals");
+    const created = await db.transaction(async (tx) => {
+      let receivable = await tx.query.receivables.findFirst({
+        where: eq(receivables.dealId, deal.id),
+        columns: { id: true },
+      });
+
+      if (!receivable) {
+        const [inserted] = await tx
+          .insert(receivables)
+          .values({
+            receivableNumber: documentNumber("RCV"),
+            dealId: deal.id,
+            clientId: deal.clientId,
+            teamId: deal.teamId,
+            assignedDoId: deal.assignedDoId,
+            teamLeadId: deal.teamLeadId,
+            grossPremium: deal.grossPremium ?? "0",
+            netPremium: deal.netPremium ?? "0",
+            totalAmount: deal.grossPremium ?? "0",
+            paidAmount: "0",
+            outstandingAmount: deal.grossPremium ?? "0",
+            installmentCount: 1,
+            status: "open",
+          })
+          .returning({ id: receivables.id });
+        receivable = inserted;
+      }
+
+      const [invoice] = await tx
+        .insert(invoices)
+        .values({
+          invoiceNumber: documentNumber("INV"),
+          receivableId: receivable.id,
+          dealId: deal.id,
+          clientId: deal.clientId,
+          issueDate: new Date().toISOString().slice(0, 10),
+          dueDate: parsed.dueDate,
+          totalAmount: amount,
+          notes: parsed.notes || null,
+          status: "pending_approval",
+          createdBy: session.profileId,
+        })
+        .returning({ id: invoices.id, invoiceNumber: invoices.invoiceNumber });
+
+      await tx.insert(accountsAuditLog).values({
+        entityType: "invoice",
+        entityId: invoice.id,
+        action: "create",
+        actorId: session.profileId,
+        newValue: {
+          invoiceNumber: invoice.invoiceNumber,
+          dealNumber: deal.dealNumber,
+          amount,
+          dueDate: parsed.dueDate,
+        },
+      });
+
+      return invoice;
+    });
+
     revalidatePath("/accounts/invoices");
+    revalidatePath("/accounts/approvals");
+    revalidatePath("/accounts/receivables");
+    revalidatePath(`/deals/${deal.id}`);
     return created;
   });
 }
@@ -161,25 +248,57 @@ const SettleInvoiceSchema = z.object({
 });
 
 /**
- * Settle / mark an invoice paid and link with Accounts (Admin or Management)
+ * Settle / mark an invoice paid (Admin or Management).
+ *
+ * Deliberately does not touch the receivable: cash movements are recorded as
+ * payments and allocated by the accounting triggers. This only records the
+ * invoice lifecycle state and its audit trail.
  */
 export async function settleInvoiceAction(input: z.infer<typeof SettleInvoiceSchema>) {
   return safeActionHandler(async () => {
     const session = await assertManagementOrAdmin();
     const parsed = SettleInvoiceSchema.parse(input);
 
-    await db.execute(sql`
-      UPDATE public.invoices
-      SET
-        status = 'paid',
-        paid_date = ${parsed.paidDate},
-        payment_reference = ${parsed.paymentReference},
-        updated_at = NOW()
-      WHERE id = ${parsed.invoiceId}
-    `);
+    const invoice = await db.query.invoices.findFirst({
+      where: eq(invoices.id, parsed.invoiceId),
+      columns: { id: true, invoiceNumber: true, status: true, totalAmount: true },
+    });
+    if (!invoice) throw new Error("Not found: Invoice does not exist.");
+    if (invoice.status === "paid") throw new Error("Validation: Invoice is already settled.");
+    if (invoice.status !== "approved" && invoice.status !== "sent") {
+      throw new Error("Validation: Only approved or sent invoices can be settled.");
+    }
 
-    revalidatePath("/accounts/approvals");
+    const settledAt = new Date();
+    await db.transaction(async (tx) => {
+      await tx
+        .update(invoices)
+        .set({
+          status: "paid",
+          paidDate: parsed.paidDate,
+          paymentReference: parsed.paymentReference,
+          settledBy: session.profileId,
+          settledAt,
+          updatedAt: settledAt,
+        })
+        .where(eq(invoices.id, parsed.invoiceId));
+
+      await tx.insert(accountsAuditLog).values({
+        entityType: "invoice",
+        entityId: parsed.invoiceId,
+        action: "settle",
+        actorId: session.profileId,
+        oldValue: { status: invoice.status, totalAmount: invoice.totalAmount },
+        newValue: {
+          status: "paid",
+          paidDate: parsed.paidDate,
+          paymentReference: parsed.paymentReference,
+        },
+      });
+    });
+
     revalidatePath("/accounts/invoices");
+    revalidatePath("/accounts/approvals");
     revalidatePath("/accounts/receivables");
     return { settled: true, settledBy: session.profileId };
   });
@@ -208,6 +327,8 @@ export async function getInvoicesForApproval() {
         rejectedAt: sql<Date | null>`invoices.rejected_at`,
         sentAt: sql<Date | null>`invoices.sent_at`,
         rejectionReason: sql<string | null>`invoices.rejection_reason`,
+        paidDate: sql<string | null>`invoices.paid_date`,
+        paymentReference: sql<string | null>`invoices.payment_reference`,
         // Related data
         clientId: clients.id,
         clientName: clients.fullName,

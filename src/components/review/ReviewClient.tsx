@@ -293,25 +293,27 @@ export function ReviewClient({
                         layout="vertical"
                         margin={{ top: 8, right: 16, left: 8, bottom: 4 }}
                       >
-                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                         <XAxis
                           type="number"
                           tickFormatter={fmtAxis}
-                          tick={{ fontSize: 11, fill: "#64748b" }}
-                          axisLine={{ stroke: "#cbd5e1" }}
+                          tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                          axisLine={{ stroke: "var(--border)" }}
                         />
                         <YAxis
                           dataKey="name"
                           type="category"
                           width={130}
-                          tick={{ fontSize: 11, fill: "#64748b" }}
-                          axisLine={{ stroke: "#cbd5e1" }}
+                          tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                          axisLine={{ stroke: "var(--border)" }}
                         />
                         <Tooltip
                           formatter={(value: number) => [fmtPKR(value), "Gross Premium"]}
                           contentStyle={{
                             borderRadius: "8px",
-                            border: "1px solid #e2e8f0",
+                            border: "1px solid var(--border)",
+                      background: "var(--popover)",
+                      color: "var(--popover-foreground)",
                             fontSize: "12px",
                           }}
                         />
@@ -334,27 +336,29 @@ export function ReviewClient({
                       data={monthlyChart}
                       margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
                     >
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                       <XAxis
                         dataKey="label"
-                        tick={{ fontSize: 11, fill: "#64748b" }}
-                        axisLine={{ stroke: "#cbd5e1" }}
+                        tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                        axisLine={{ stroke: "var(--border)" }}
                       />
                       <YAxis
                         tickFormatter={fmtAxis}
-                        tick={{ fontSize: 11, fill: "#64748b" }}
-                        axisLine={{ stroke: "#cbd5e1" }}
+                        tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                        axisLine={{ stroke: "var(--border)" }}
                         width={52}
                       />
                       <Tooltip
                         formatter={(value: number, name: string) => [fmtPKR(value), name]}
                         contentStyle={{
                           borderRadius: "8px",
-                          border: "1px solid #e2e8f0",
+                          border: "1px solid var(--border)",
+                      background: "var(--popover)",
+                      color: "var(--popover-foreground)",
                           fontSize: "12px",
                         }}
                       />
-                      <Legend wrapperStyle={{ fontSize: "12px" }} />
+                      <Legend wrapperStyle={{ fontSize: "12px", color: "var(--muted-foreground)" }} />
                       <Bar
                         dataKey="total"
                         name="Non-Lost Business"

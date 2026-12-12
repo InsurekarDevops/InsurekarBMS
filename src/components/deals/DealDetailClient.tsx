@@ -15,6 +15,7 @@ import {
 } from "./DealTravelAndBulkPoliciesCard";
 import { DealInvoicesCard, type DealInvoiceItem } from "./DealInvoicesCard";
 import { DealStageRemarksCard } from "./DealStageRemarksCard";
+import { DealEmailLogCard, type DealEmailLogEntry } from "./DealEmailLogCard";
 import { exportToBrandedPdf } from "@/lib/export-utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -184,6 +185,10 @@ interface EditableInstalment {
 interface DealDetailProps {
   userRole: UserRole;
   travelPostingApprovalRequired?: boolean;
+  /** Posting id + Admin/Management-only sent flag; omitted for everyone else. */
+  travelPostingId?: string | null;
+  travelPostingSentStatus?: "sent" | "unsent";
+  canManagePostingStatus?: boolean;
   travelRows?: TravelRowItem[];
   travelTransfers?: TravelTransferItem[];
   dealPolicies?: DealPolicyItem[];
@@ -195,6 +200,7 @@ interface DealDetailProps {
     createdByName: string;
     createdAt: string;
   }[];
+  emailLog?: DealEmailLogEntry[];
   deal: DealInfo;
   lookups: {
     stages: SearchableOption[];
@@ -278,11 +284,15 @@ function SummaryBox({ label, value }: { label: string; value: string }) {
 export function DealDetailClient({
   userRole,
   travelPostingApprovalRequired = false,
+  travelPostingId = null,
+  travelPostingSentStatus = "unsent",
+  canManagePostingStatus = false,
   travelRows = [],
   travelTransfers = [],
   dealPolicies = [],
   dealInvoices = [],
   stageRemarks = [],
+  emailLog = [],
   deal,
   lookups,
   installments: initialInstallments,
@@ -610,7 +620,7 @@ export function DealDetailClient({
           >
             <ArrowLeft className="w-3.5 h-3.5" /> Back to deals
           </Link>
-          <h1 className="text-2xl font-bold tracking-tight">{deal.dealNumber}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{deal.dealNumber}</h1>
           <p className="text-xs text-muted-foreground mt-0.5">
             {deal.clientName} · Created {fmtDate(deal.createdAt)}
           </p>
@@ -1224,6 +1234,9 @@ export function DealDetailClient({
         showBulkPolicies={deal.policyType === "bulk" && !isTravel}
         canManage={canManage}
         approvalRequired={travelPostingApprovalRequired}
+        travelPostingId={travelPostingId}
+        travelPostingSentStatus={travelPostingSentStatus}
+        canManagePostingStatus={canManagePostingStatus}
         travelRows={travelRows}
         travelTransfers={travelTransfers}
         policies={dealPolicies}
@@ -1239,6 +1252,8 @@ export function DealDetailClient({
         remarks={stageRemarks}
         onAdded={() => router.refresh()}
       />
+
+      <DealEmailLogCard dealId={deal.id} entries={emailLog} />
 
       <EditDealDialog
         open={editOpen}

@@ -4,7 +4,7 @@ import { FileSearch } from "lucide-react";
 import { sql } from "drizzle-orm";
 import { db } from "@/db";
 import { requireSession } from "@/lib/rbac";
-import { getUnderwritingRequestById } from "@/actions/underwriting.actions";
+import { getUnderwritingRequestById, getUnderwritingChecklist } from "@/actions/underwriting.actions";
 import { UnderwritingDetailClient } from "@/components/operations/UnderwritingDetailClient";
 
 export const metadata: Metadata = {
@@ -27,9 +27,11 @@ export default async function UnderwritingDetailPage({ params }: PageProps) {
   }
 
   const request = result.data;
+  const checklistResult = await getUnderwritingChecklist(id);
+  const checklist = checklistResult.data ?? { requirements: [], activity: [] };
   const documents = await db.execute<{
     id: string;
-    name: string;
+    name: string | null;
     doc_type: string | null;
     file_path: string;
     created_at: string;
@@ -58,9 +60,25 @@ export default async function UnderwritingDetailPage({ params }: PageProps) {
 
       <UnderwritingDetailClient
         request={request}
+        requirements={checklist.requirements.map((requirement) => ({
+          id: requirement.id,
+          label: requirement.label,
+          mandatory: requirement.mandatory,
+          status: requirement.status,
+          notes: requirement.notes,
+          sortOrder: requirement.sort_order,
+          updatedAt: String(requirement.updated_at),
+        }))}
+        activity={checklist.activity.map((entry) => ({
+          id: entry.id,
+          action: entry.action,
+          detail: entry.detail,
+          actorName: entry.actor_name,
+          createdAt: String(entry.created_at),
+        }))}
         documents={documents.map((d) => ({
           id: d.id,
-          name: d.name,
+          name: d.name ?? "Document",
           docType: d.doc_type ?? "Document",
           filePath: d.file_path,
           createdAt: String(d.created_at),

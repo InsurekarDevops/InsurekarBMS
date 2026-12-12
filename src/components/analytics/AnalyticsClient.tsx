@@ -89,25 +89,27 @@ function HorizontalBarSection({
                 layout="vertical"
                 margin={{ top: 8, right: 64, left: 16, bottom: 8 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis
                   type="number"
                   tickFormatter={fmtCompact}
-                  tick={{ fontSize: 11, fill: "#64748b" }}
-                  axisLine={{ stroke: "#cbd5e1" }}
+                  tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                  axisLine={{ stroke: "var(--border)" }}
                 />
                 <YAxis
                   type="category"
                   dataKey="name"
                   width={150}
-                  tick={{ fontSize: 11, fill: "#334155" }}
-                  axisLine={{ stroke: "#cbd5e1" }}
+                  tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                  axisLine={{ stroke: "var(--border)" }}
                 />
                 <Tooltip
                   formatter={(value: number) => fmtPKR(value)}
                   contentStyle={{
                     borderRadius: "8px",
-                    border: "1px solid #e2e8f0",
+                    border: "1px solid var(--border)",
+                      background: "var(--popover)",
+                      color: "var(--popover-foreground)",
                     fontSize: "12px",
                   }}
                 />
@@ -116,7 +118,7 @@ function HorizontalBarSection({
                     dataKey="value"
                     position="right"
                     formatter={(v: number) => fmtCompact(v)}
-                    style={{ fontSize: 11, fill: "#1e293b", fontWeight: 600 }}
+                    style={{ fontSize: 11, fill: "var(--foreground)", fontWeight: 600 }}
                   />
                 </Bar>
               </BarChart>
@@ -177,11 +179,13 @@ function PieSection({
                     formatter={(value: number) => valueFormatter(value)}
                     contentStyle={{
                       borderRadius: "8px",
-                      border: "1px solid #e2e8f0",
+                      border: "1px solid var(--border)",
+                      background: "var(--popover)",
+                      color: "var(--popover-foreground)",
                       fontSize: "12px",
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: "12px" }} />
+                  <Legend wrapperStyle={{ fontSize: "12px", color: "var(--muted-foreground)" }} />
                 </PieChart>
               </ResponsiveContainer>
             </div>

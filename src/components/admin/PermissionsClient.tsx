@@ -249,7 +249,7 @@ export function PermissionsClient({
               <div className="text-xs text-muted-foreground">
                 Role: <strong className="text-foreground">{selectedUser.role}</strong>
                 {!canEditSelected && (
-                  <p className="mt-1 text-amber-600">
+                  <p className="mt-1 text-amber-600 dark:text-amber-400">
                     Read-only: Management can only change Team Lead and DO permissions.
                   </p>
                 )}

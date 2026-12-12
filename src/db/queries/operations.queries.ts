@@ -5,10 +5,13 @@ import {
   clients,
   deals,
   dispatchRecords,
+  expenseCategories,
   expenses,
   payables,
   payrollRuns,
   profiles,
+  refundDocuments,
+  refundRemarks,
   refunds,
   reimbursements,
   underwritingRequests,
@@ -115,16 +118,47 @@ export async function getReimbursementsList(scope: ServerVisibilityScope) {
       id: reimbursements.id,
       requestCode: reimbursements.requestCode,
       employeeName: profiles.fullName,
+      categoryId: reimbursements.categoryId,
+      categoryName: expenseCategories.name,
       description: reimbursements.description,
       expenseDate: reimbursements.expenseDate,
       amount: reimbursements.amount,
       status: reimbursements.status,
+      attachmentUrl: reimbursements.attachmentUrl,
+      remarks: reimbursements.remarks,
+      rejectionReason: reimbursements.rejectionReason,
+      submittedAt: reimbursements.submittedAt,
     })
     .from(reimbursements)
     .leftJoin(profiles, eq(reimbursements.employeeId, profiles.id))
+    .leftJoin(expenseCategories, eq(reimbursements.categoryId, expenseCategories.id))
     .where(where)
     .orderBy(desc(reimbursements.createdAt))
     .limit(100);
+}
+
+/**
+ * Reimbursement categories live under the `reimbursement` expense-category
+ * parent. Fall back to root categories when the parent has not been seeded.
+ */
+export async function getReimbursementCategories() {
+  const all = await db
+    .select({
+      id: expenseCategories.id,
+      name: expenseCategories.name,
+      parentId: expenseCategories.parentId,
+      slug: expenseCategories.slug,
+    })
+    .from(expenseCategories)
+    .orderBy(expenseCategories.name);
+
+  const parent = all.find((category) => category.slug === "reimbursement");
+  if (parent) {
+    return all
+      .filter((category) => category.parentId === parent.id)
+      .map(({ id, name }) => ({ id, name }));
+  }
+  return all.filter((category) => !category.parentId).map(({ id, name }) => ({ id, name }));
 }
 
 export async function getDispatchList() {
@@ -132,15 +166,49 @@ export async function getDispatchList() {
     .select({
       id: dispatchRecords.id,
       recordKind: dispatchRecords.recordKind,
+      clientId: dispatchRecords.clientId,
       clientName: dispatchRecords.clientName,
       documentType: dispatchRecords.documentType,
       trackingNumber: dispatchRecords.trackingNumber,
       dispatchDate: dispatchRecords.dispatchDate,
       documentStatus: dispatchRecords.documentStatus,
+      description: dispatchRecords.description,
+      dispatcherName: dispatchRecords.dispatcherName,
+      receiverName: dispatchRecords.receiverName,
+      cardCount: dispatchRecords.cardCount,
+      chequeNumber: dispatchRecords.chequeNumber,
+      chequePayee: dispatchRecords.chequePayee,
+      chequeAmount: dispatchRecords.chequeAmount,
+      chequeStatus: dispatchRecords.chequeStatus,
     })
     .from(dispatchRecords)
     .orderBy(desc(dispatchRecords.dispatchDate))
-    .limit(100);
+    .limit(200);
+}
+
+/** Light client list for the dispatch picker (id + display name only). */
+export async function getClientOptions() {
+  return db
+    .select({
+      id: clients.id,
+      companyName: clients.companyName,
+      fullName: clients.fullName,
+    })
+    .from(clients)
+    .orderBy(clients.companyName)
+    .limit(1000);
+}
+
+/** Expense categories with their parent, so the form can cascade. */
+export async function getExpenseCategories() {
+  return db
+    .select({
+      id: expenseCategories.id,
+      name: expenseCategories.name,
+      parentId: expenseCategories.parentId,
+    })
+    .from(expenseCategories)
+    .orderBy(expenseCategories.name);
 }
 
 export async function getRefundsList(scope: ServerVisibilityScope) {
@@ -152,6 +220,7 @@ export async function getRefundsList(scope: ServerVisibilityScope) {
       srNo: refunds.srNo,
       name: refunds.name,
       policyNo: refunds.policyNo,
+      agentName: refunds.agentName,
       doName: refunds.doName,
       premium: refunds.premium,
       refunded: refunds.refunded,
@@ -163,6 +232,42 @@ export async function getRefundsList(scope: ServerVisibilityScope) {
     .orderBy(desc(refunds.createdAt))
     .limit(100);
 }
+
+export async function getRefundExtras(refundIds: string[]) {
+  if (refundIds.length === 0) {
+    return { remarks: new Map<string, string>(), documents: [] as RefundDocumentRow[] };
+  }
+
+  const [remarkRows, docRows] = await Promise.all([
+    db
+      .select({ refundId: refundRemarks.refundId, remarks: refundRemarks.remarks })
+      .from(refundRemarks)
+      .where(inArray(refundRemarks.refundId, refundIds)),
+    db
+      .select({
+        id: refundDocuments.id,
+        refundId: refundDocuments.refundId,
+        documentType: refundDocuments.documentType,
+        fileName: refundDocuments.fileName,
+        storagePath: refundDocuments.storagePath,
+      })
+      .from(refundDocuments)
+      .where(inArray(refundDocuments.refundId, refundIds)),
+  ]);
+
+  return {
+    remarks: new Map(remarkRows.map((row) => [row.refundId, row.remarks ?? ""])),
+    documents: docRows,
+  };
+}
+
+export type RefundDocumentRow = {
+  id: string;
+  refundId: string;
+  documentType: string;
+  fileName: string;
+  storagePath: string;
+};
 
 export async function getCommissionPayablesList() {
   return db

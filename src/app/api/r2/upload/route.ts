@@ -3,7 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
-import { dealDocuments, deals } from "@/db/schema";
+import { dealDocuments, deals, refundDocuments } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import { clientKey, hit } from "@/lib/rate-limit";
 import { assertFolderAccess } from "@/lib/services/attachment-access";
@@ -91,7 +91,14 @@ export async function POST(req: Request) {
       await assertFolderAccess(scope, folderRaw, entityIdRaw);
     }
 
-    const key = buildR2ObjectKey(folderRaw, entityIdRaw, safeFileName);
+    const key =
+      folderRaw === "refunds"
+        ? // Legacy-compatible layout required by the refund_documents path
+          // constraint: <refundId>/<documentType>/<file>.
+          `${entityIdRaw}/${docType === "policy" ? "policy" : "refusal_letter"}/${Date.now()}-${crypto
+            .randomUUID()
+            .slice(0, 8)}-${safeFileName}`
+        : buildR2ObjectKey(folderRaw, entityIdRaw, safeFileName);
     const buffer = Buffer.from(await file.arrayBuffer());
     const { bucket } = await uploadObjectToR2({
       key,
@@ -186,6 +193,29 @@ export async function POST(req: Request) {
         key,
         attachment: result[0],
       });
+    }
+
+    if (folderRaw === "refunds") {
+      // Refund proofs are either a refusal letter or the policy copy. The
+      // document type is part of the storage path, matching migration 0007.
+      const refundDocType = docType === "policy" ? "policy" : "refusal_letter";
+      const [inserted] = await db
+        .insert(refundDocuments)
+        .values({
+          refundId: entityIdRaw,
+          documentType: refundDocType,
+          fileName: safeFileName,
+          storagePath: key,
+          uploadedBy: scope.profileId,
+        })
+        .returning({
+          id: refundDocuments.id,
+          documentType: refundDocuments.documentType,
+          fileName: refundDocuments.fileName,
+          storagePath: refundDocuments.storagePath,
+        });
+
+      return NextResponse.json({ ok: true, bucket, key, document: inserted });
     }
 
     return NextResponse.json({

@@ -50,19 +50,19 @@ export function TicketsDashboardClient({
 
   const getStatusBadge = (status: string) => {
     const variants: Record<string, { label: string; className: string }> = {
-      new: { label: "New", className: "bg-blue-100 text-blue-700" },
-      open: { label: "Open", className: "bg-amber-100 text-amber-700" },
+      new: { label: "New", className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400" },
+      open: { label: "Open", className: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400" },
       in_progress: {
         label: "In Progress",
-        className: "bg-purple-100 text-purple-700",
+        className: "bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-400",
       },
       waiting: {
         label: "Waiting",
-        className: "bg-orange-100 text-orange-700",
+        className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400",
       },
       resolved: {
         label: "Resolved",
-        className: "bg-teal-100 text-teal-700",
+        className: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-400",
       },
       closed: { label: "Closed", className: "bg-muted text-foreground" },
     };
@@ -78,9 +78,9 @@ export function TicketsDashboardClient({
   const getPriorityBadge = (priority: string) => {
     const variants: Record<string, { label: string; className: string }> = {
       low: { label: "Low", className: "bg-muted text-foreground" },
-      medium: { label: "Medium", className: "bg-blue-100 text-blue-700" },
-      high: { label: "High", className: "bg-orange-100 text-orange-700" },
-      urgent: { label: "Urgent", className: "bg-red-100 text-red-700" },
+      medium: { label: "Medium", className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400" },
+      high: { label: "High", className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400" },
+      urgent: { label: "Urgent", className: "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400" },
     };
 
     const config = variants[priority] || variants.medium;

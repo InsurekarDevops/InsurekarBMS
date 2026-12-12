@@ -79,12 +79,12 @@ export function UnassignedLeadsClient({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-3">Deal #</th>
-                <th className="text-left px-4 py-3">Deal Type</th>
-                <th className="text-right px-4 py-3">Gross Premium</th>
-                <th className="text-left px-4 py-3">Created</th>
-                <th className="text-left px-4 py-3">Assign DO</th>
-                <th className="text-left px-4 py-3">Assign Team Lead</th>
+                <th className="font-medium text-left px-4 py-3">Deal #</th>
+                <th className="font-medium text-left px-4 py-3">Deal Type</th>
+                <th className="font-medium text-right px-4 py-3">Gross Premium</th>
+                <th className="font-medium text-left px-4 py-3">Created</th>
+                <th className="font-medium text-left px-4 py-3">Assign DO</th>
+                <th className="font-medium text-left px-4 py-3">Assign Team Lead</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

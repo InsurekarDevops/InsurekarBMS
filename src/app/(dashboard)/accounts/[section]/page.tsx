@@ -5,6 +5,7 @@ import {
   getExpenseLedger,
   getInstallmentsList,
   getInvoiceApprovalQueue,
+  getInvoiceDealOptions,
   getInvoicesList,
   getPayablesList,
   getPaymentsList,
@@ -13,6 +14,8 @@ import {
   getTaxRecordsList,
 } from "@/db/queries/accounts.queries";
 import { assertManagementOrAdmin, assertPermission, getServerVisibilityScope } from "@/lib/rbac";
+import { getPermissionLevel } from "@/lib/rbac";
+import { levelAllows } from "@/lib/permissions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Table,
@@ -25,6 +28,11 @@ import {
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { TablePagination } from "@/components/shared/TablePagination";
 import { InvoiceApprovalsClient } from "@/components/accounts/InvoiceApprovalsClient";
+import { NewInvoiceButton } from "@/components/accounts/NewInvoiceButton";
+import { RecordReceivablePaymentButton } from "@/components/accounts/RecordReceivablePaymentButton";
+import { RecordPayablePaymentButton } from "@/components/accounts/RecordPayablePaymentButton";
+import { RecordTaxPaymentButton } from "@/components/accounts/RecordTaxPaymentButton";
+import { NewPayableButton } from "@/components/accounts/NewPayableButton";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import { parsePagination } from "@/lib/pagination";
 
@@ -92,6 +100,10 @@ export default async function AccountsSectionPage({
 
   if (section === "receivables") {
     const { items: rows, total } = await getReceivablesList(scope, pageQuery);
+    const canRecordPayment = levelAllows(
+      await getPermissionLevel("operations.payments"),
+      "add",
+    );
     return (
       <AccountsShell title={title} subtitle={`${total} receivables tracked.`}>
         <Table>
@@ -105,6 +117,7 @@ export default async function AccountsSectionPage({
               <TableHead className="text-right">Paid</TableHead>
               <TableHead className="text-right">Outstanding</TableHead>
               <TableHead>Status</TableHead>
+              {canRecordPayment && <TableHead className="text-right">Actions</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -130,9 +143,20 @@ export default async function AccountsSectionPage({
                 <TableCell>
                   <StatusBadge status={r.status} />
                 </TableCell>
+                {canRecordPayment && (
+                  <TableCell className="text-right">
+                    {r.status !== "paid" && r.status !== "cancelled" && (
+                      <RecordReceivablePaymentButton
+                        receivableId={r.id}
+                        receivableNumber={r.receivableNumber}
+                        outstanding={String(r.outstandingAmount)}
+                      />
+                    )}
+                  </TableCell>
+                )}
               </TableRow>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={8} />}
+            {rows.length === 0 && <EmptyRow colSpan={canRecordPayment ? 9 : 8} />}
           </TableBody>
         </Table>
         <TablePagination total={total} page={page} pageSize={pageSize} />
@@ -142,8 +166,25 @@ export default async function AccountsSectionPage({
 
   if (section === "invoices") {
     const { items: rows, total } = await getInvoicesList(scope, pageQuery);
+    const dealOptions =
+      role === "admin" || role === "management" ? await getInvoiceDealOptions() : [];
     return (
-      <AccountsShell title={title} subtitle={`${total} invoices issued.`}>
+      <AccountsShell
+        title={title}
+        subtitle={`${total} invoices issued.`}
+        actions={
+          role === "admin" || role === "management" ? (
+            <NewInvoiceButton
+              deals={dealOptions.map((deal) => ({
+                id: deal.id,
+                dealNumber: deal.dealNumber,
+                clientName: deal.clientName,
+                clientFullName: deal.clientFullName,
+              }))}
+            />
+          ) : null
+        }
+      >
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -199,7 +240,7 @@ export default async function AccountsSectionPage({
             ...r,
             status: r.status ?? "draft",
           }))}
-          isAdmin={role === "admin" || role === "management"}
+          canApprove={role === "admin" || role === "management"}
         />
       </div>
     );
@@ -255,7 +296,11 @@ export default async function AccountsSectionPage({
       pageQuery,
     );
     return (
-      <AccountsShell title={title} subtitle={`${total} ledger entries.`}>
+      <AccountsShell
+        title={title}
+        subtitle={`${total} ledger entries.`}
+        actions={section === "payables" ? <NewPayableButton /> : undefined}
+      >
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -266,6 +311,7 @@ export default async function AccountsSectionPage({
               <TableHead className="text-right">Original</TableHead>
               <TableHead className="text-right">Paid</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -290,9 +336,24 @@ export default async function AccountsSectionPage({
                 <TableCell>
                   <StatusBadge status={r.status} />
                 </TableCell>
+                <TableCell className="text-right">
+                  {r.status !== "paid" && r.status !== "cancelled" && (
+                    <RecordPayablePaymentButton
+                      payableId={r.id}
+                      payeeLabel={r.payeeName ?? r.description ?? "Payable"}
+                      outstanding={String(
+                        r.outstandingAmount ??
+                          Math.max(
+                            0,
+                            Number(r.originalAmount) - Number(r.paidAmount),
+                          ),
+                      )}
+                    />
+                  )}
+                </TableCell>
               </TableRow>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={7} />}
+            {rows.length === 0 && <EmptyRow colSpan={8} />}
           </TableBody>
         </Table>
         <TablePagination total={total} page={page} pageSize={pageSize} />
@@ -315,6 +376,7 @@ export default async function AccountsSectionPage({
               <TableHead className="text-right">Rate</TableHead>
               <TableHead className="text-right">Tax Amount</TableHead>
               <TableHead>Status</TableHead>
+              <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -336,9 +398,20 @@ export default async function AccountsSectionPage({
                 <TableCell>
                   <StatusBadge status={r.status} />
                 </TableCell>
+                <TableCell className="text-right">
+                  {r.status !== "paid" && (
+                    <RecordTaxPaymentButton
+                      taxRecordId={r.id}
+                      taxType={r.taxType}
+                      outstanding={String(
+                        Math.max(0, Number(r.amount) - Number(r.paidAmount)),
+                      )}
+                    />
+                  )}
+                </TableCell>
               </TableRow>
             ))}
-            {rows.length === 0 && <EmptyRow colSpan={8} />}
+            {rows.length === 0 && <EmptyRow colSpan={9} />}
           </TableBody>
         </Table>
         <TablePagination total={total} page={page} pageSize={pageSize} />
@@ -581,17 +654,22 @@ function ClientLink({ clientId, name }: { clientId: string | null; name: string 
 function AccountsShell({
   title,
   subtitle,
+  actions,
   children,
 }: {
   title: string;
   subtitle: string;
+  actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="text-sm text-muted-foreground">{subtitle}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <p className="text-sm text-muted-foreground">{subtitle}</p>
+        </div>
+        {actions}
       </div>
       <Card>
         <CardContent className="p-0">{children}</CardContent>

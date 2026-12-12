@@ -10,7 +10,8 @@ export const metadata: Metadata = {
 };
 
 export default async function UnderwritingPage() {
-  await requireSession();
+  const session = await requireSession();
+  const canManageChecklist = session.role === "admin" || session.role === "management";
 
   const result = await getUnderwritingRequests();
   const requests = result.data || [];
@@ -46,7 +47,11 @@ export default async function UnderwritingPage() {
         </div>
       </div>
 
-      <UnderwritingListClient initialRequests={requests} kpis={kpis} />
+      <UnderwritingListClient
+        initialRequests={requests}
+        kpis={kpis}
+        canManageChecklist={canManageChecklist}
+      />
     </div>
   );
 }

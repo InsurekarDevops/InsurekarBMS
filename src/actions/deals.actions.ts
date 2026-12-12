@@ -18,6 +18,7 @@ import {
   travelPostings,
   travelPostingRows,
   travelTransfers,
+  emailHistory,
 } from "@/db/schema";
 import {
   assertAdmin,
@@ -821,6 +822,49 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
     revalidateTag("dashboard", { expire: 0 });
     revalidatePath("/pipeline");
     return updated;
+  });
+}
+
+const LogDealEmailSchema = z.object({
+  dealId: z.string().uuid("Validation: Invalid deal ID"),
+  recipient: z.string().trim().email("Validation: Enter a valid recipient email").max(200),
+  subject: z.string().trim().min(1, "Validation: Subject is required").max(200),
+  body: z.string().trim().max(5000).optional(),
+  status: z.enum(["sent", "logged", "failed"]).default("logged"),
+});
+
+/**
+ * Log an email against a deal. The platform does not deliver mail itself, so
+ * the entry records what was sent elsewhere; `status` keeps that distinction.
+ */
+export async function logDealEmailAction(input: z.input<typeof LogDealEmailSchema>) {
+  return safeActionHandler(async () => {
+    const scope = await getServerVisibilityScope();
+    const parsed = LogDealEmailSchema.parse(input);
+
+    const deal = await db.query.deals.findFirst({
+      where: buildDealScopeWhere(scope, parsed.dealId),
+      columns: { id: true, clientId: true },
+    });
+    if (!deal) {
+      throw new Error("Forbidden: Deal not found or access denied.");
+    }
+
+    const [created] = await db
+      .insert(emailHistory)
+      .values({
+        dealId: parsed.dealId,
+        clientId: deal.clientId,
+        recipient: parsed.recipient,
+        subject: parsed.subject,
+        body: parsed.body || null,
+        sentBy: scope.profileId,
+        status: parsed.status,
+      })
+      .returning();
+
+    revalidatePath(`/deals/${parsed.dealId}`);
+    return created;
   });
 }
 

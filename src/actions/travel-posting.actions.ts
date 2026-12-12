@@ -5,7 +5,13 @@ import { eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { dealPolicies, travelPostingRows, travelPostings, travelTransfers } from "@/db/schema";
+import {
+  dealPolicies,
+  travelPostingDeliveryStatus,
+  travelPostingRows,
+  travelPostings,
+  travelTransfers,
+} from "@/db/schema";
 import { assertManagementOrAdmin, getServerVisibilityScope } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
@@ -194,5 +200,38 @@ export async function deleteTravelTransferAction(input: { transferId: string; de
     await db.delete(travelTransfers).where(eq(travelTransfers.id, input.transferId));
     revalidatePath(`/deals/${input.dealId}`);
     return { deleted: true };
+  });
+}
+
+/**
+ * Sent/Unsent delivery tracking for a travel posting. The row lives in a
+ * separate Admin/Management-only table so a DO never sees the flag, and the
+ * table's trigger seeds `unsent` for every new posting.
+ */
+export async function setTravelPostingSentStatusAction(input: {
+  postingId: string;
+  sentStatus: "sent" | "unsent";
+}) {
+  return safeActionHandler(async () => {
+    const session = await assertManagementOrAdmin();
+    const postingId = z.string().uuid().parse(input.postingId);
+    const sentStatus = z.enum(["sent", "unsent"]).parse(input.sentStatus);
+
+    const posting = await db.query.travelPostings.findFirst({
+      where: eq(travelPostings.id, postingId),
+      columns: { id: true, dealId: true },
+    });
+    if (!posting) throw new Error("Not found: Travel posting does not exist.");
+
+    await db
+      .insert(travelPostingDeliveryStatus)
+      .values({ postingId, sentStatus, updatedBy: session.profileId })
+      .onConflictDoUpdate({
+        target: travelPostingDeliveryStatus.postingId,
+        set: { sentStatus, updatedBy: session.profileId, updatedAt: new Date() },
+      });
+
+    revalidatePath(`/deals/${posting.dealId}`);
+    return { sentStatus };
   });
 }

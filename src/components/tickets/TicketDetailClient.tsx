@@ -40,6 +40,7 @@ interface TicketDetailClientProps {
     subject: string;
     description: string | null;
     department: string;
+    category?: string | null;
     priority: string;
     status: string;
     createdAt: Date;
@@ -72,23 +73,38 @@ export function TicketDetailClient({
   );
 
   const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploading(true);
-    const res = await uploadDocumentToR2({
-      file,
-      folder: "tickets",
-      entityId: ticket.id,
-      docType: "Ticket Attachment",
-    });
-    setUploading(false);
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
     e.target.value = "";
-    if (res.error) {
-      toast.error(res.error);
-      return;
+    setUploading(true);
+    let uploaded = 0;
+    let failed = 0;
+    // Sequential on purpose: each upload inserts its own ticket message, and
+    // serialising keeps the conversation order stable.
+    for (const file of files) {
+      const res = await uploadDocumentToR2({
+        file,
+        folder: "tickets",
+        entityId: ticket.id,
+        docType: "Ticket Attachment",
+      });
+      if (res.error) failed += 1;
+      else uploaded += 1;
     }
-    toast.success("Attachment uploaded.");
-    router.refresh();
+    setUploading(false);
+    if (uploaded > 0) {
+      toast.success(
+        uploaded === 1 ? "Attachment uploaded." : `${uploaded} attachments uploaded.`,
+      );
+      router.refresh();
+    }
+    if (failed > 0) {
+      toast.error(
+        failed === 1
+          ? "1 attachment could not be uploaded."
+          : `${failed} attachments could not be uploaded.`,
+      );
+    }
   };
 
   const handleStatusChange = (newStatus: string) => {
@@ -158,19 +174,19 @@ export function TicketDetailClient({
 
   const getStatusBadge = (value: string) => {
     const variants: Record<string, { label: string; className: string }> = {
-      new: { label: "New", className: "bg-blue-100 text-blue-700" },
-      open: { label: "Open", className: "bg-amber-100 text-amber-700" },
+      new: { label: "New", className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400" },
+      open: { label: "Open", className: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400" },
       in_progress: {
         label: "In Progress",
-        className: "bg-purple-100 text-purple-700",
+        className: "bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-400",
       },
       waiting: {
         label: "Waiting",
-        className: "bg-orange-100 text-orange-700",
+        className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400",
       },
       resolved: {
         label: "Resolved",
-        className: "bg-teal-100 text-teal-700",
+        className: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-400",
       },
       closed: { label: "Closed", className: "bg-muted text-foreground" },
     };
@@ -186,9 +202,9 @@ export function TicketDetailClient({
   const getPriorityBadge = (priority: string) => {
     const variants: Record<string, { label: string; className: string }> = {
       low: { label: "Low", className: "bg-muted text-foreground" },
-      medium: { label: "Medium", className: "bg-blue-100 text-blue-700" },
-      high: { label: "High", className: "bg-orange-100 text-orange-700" },
-      urgent: { label: "Urgent", className: "bg-red-100 text-red-700" },
+      medium: { label: "Medium", className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400" },
+      high: { label: "High", className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400" },
+      urgent: { label: "Urgent", className: "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400" },
     };
 
     const config = variants[priority] || variants.medium;
@@ -222,6 +238,10 @@ export function TicketDetailClient({
               <div>
                 <div className="text-sm text-muted-foreground">Department</div>
                 <div className="mt-1 text-sm font-medium">{ticket.department}</div>
+              </div>
+              <div>
+                <div className="text-sm text-muted-foreground">Category</div>
+                <div className="mt-1 text-sm font-medium">{ticket.category || "—"}</div>
               </div>
               <div>
                 <div className="text-sm text-muted-foreground">Priority</div>
@@ -346,6 +366,7 @@ export function TicketDetailClient({
               <Input
                 id="ticket-file-upload"
                 type="file"
+                multiple
                 accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt"
                 className="hidden"
                 disabled={uploading}

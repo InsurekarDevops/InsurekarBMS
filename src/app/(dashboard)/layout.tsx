@@ -53,6 +53,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   return (
     <NextAppShell
       session={{
+        profileId: session.profileId,
         fullName: session.fullName,
         email: session.email,
         role: session.role,

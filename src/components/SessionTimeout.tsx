@@ -11,9 +11,18 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  ACTIVITY_COOKIE_MAX_AGE_SECONDS,
+  ACTIVITY_COOKIE_NAME,
+  IDLE_LIMIT_MS,
+  WARNING_MS,
+  evaluateIdleState,
+  type IdleEvaluation,
+} from "@/lib/session-idle";
 
-export const IDLE_LIMIT_MS = 15 * 60 * 1000;
-export const WARNING_MS = 60 * 1000;
+export { IDLE_LIMIT_MS, WARNING_MS, evaluateIdleState };
+export type { IdleEvaluation };
+
 export const LAST_ACTIVITY_KEY = "crm:last-activity";
 export const EXPIRED_FLAG_KEY = "crm:session-expired";
 const LOGOUT_KEY = "crm:logout-broadcast";
@@ -26,45 +35,44 @@ const EVENTS = [
   "pointermove",
 ] as const;
 
-export interface IdleEvaluation {
-  status: "active" | "warning" | "expired";
-  secondsLeft: number;
-}
-
-/** Evaluates whether an idle session is active, in warning countdown, or expired. */
-export function evaluateIdleState(
-  now: number,
-  lastActivity: number,
-  idleLimitMs = IDLE_LIMIT_MS,
-  warningMs = WARNING_MS,
-): IdleEvaluation {
-  const idle = Math.max(0, now - lastActivity);
-  if (idle >= idleLimitMs) {
-    return { status: "expired", secondsLeft: 0 };
-  }
-  if (idle >= idleLimitMs - warningMs) {
-    return {
-      status: "warning",
-      secondsLeft: Math.max(0, Math.ceil((idleLimitMs - idle) / 1000)),
-    };
-  }
-  return {
-    status: "active",
-    secondsLeft: Math.ceil((idleLimitMs - idle) / 1000),
-  };
-}
-
-/** Records the current timestamp as the latest user activity in localStorage. */
-export function markActivityNow() {
-  if (typeof window === "undefined") return;
+/**
+ * Mirrors the idle timestamp into a cookie so `src/proxy.ts` can reject a
+ * refresh after the limit *before* the dashboard renders. Without it the
+ * server had no idea the session was idle and painted the dashboard first,
+ * then the client bounced to /sign-in.
+ */
+function writeActivityCookie(value: string) {
+  if (typeof document === "undefined") return;
   try {
-    localStorage.setItem(LAST_ACTIVITY_KEY, String(Date.now()));
+    const secure = window.location.protocol === "https:" ? "; Secure" : "";
+    document.cookie = `${ACTIVITY_COOKIE_NAME}=${encodeURIComponent(value)}; Max-Age=${ACTIVITY_COOKIE_MAX_AGE_SECONDS}; Path=/; SameSite=Lax${secure}`;
   } catch {
     /* ignore */
   }
 }
 
-/** Clears the stored user activity timestamp from localStorage. */
+function clearActivityCookie() {
+  if (typeof document === "undefined") return;
+  try {
+    document.cookie = `${ACTIVITY_COOKIE_NAME}=; Max-Age=0; Path=/; SameSite=Lax`;
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Records the current timestamp as the latest user activity in localStorage and the middleware cookie. */
+export function markActivityNow() {
+  if (typeof window === "undefined") return;
+  const now = Date.now();
+  try {
+    localStorage.setItem(LAST_ACTIVITY_KEY, String(now));
+  } catch {
+    /* ignore */
+  }
+  writeActivityCookie(String(now));
+}
+
+/** Clears the stored user activity timestamp from localStorage and the middleware cookie. */
 export function clearActivityTimestamp() {
   if (typeof window === "undefined") return;
   try {
@@ -72,6 +80,7 @@ export function clearActivityTimestamp() {
   } catch {
     /* ignore */
   }
+  clearActivityCookie();
 }
 
 /** Clears activity and notifies other open tabs of a manual sign-out. */
@@ -99,14 +108,36 @@ export function consumeExpiredFlag(): boolean {
   }
 }
 
-function readLast(): number | null {
-  if (typeof window === "undefined") return null;
+function readCookieActivity(): number | null {
+  if (typeof document === "undefined") return null;
   try {
-    const v = Number(localStorage.getItem(LAST_ACTIVITY_KEY));
+    const entry = document.cookie
+      .split(";")
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${ACTIVITY_COOKIE_NAME}=`));
+    if (!entry) return null;
+    const v = Number(decodeURIComponent(entry.slice(ACTIVITY_COOKIE_NAME.length + 1)));
     return Number.isFinite(v) && v > 0 ? v : null;
   } catch {
     return null;
   }
+}
+
+function readLast(): number | null {
+  if (typeof window === "undefined") return null;
+  let stored: number | null = null;
+  try {
+    const v = Number(localStorage.getItem(LAST_ACTIVITY_KEY));
+    stored = Number.isFinite(v) && v > 0 ? v : null;
+  } catch {
+    stored = null;
+  }
+  const cookie = readCookieActivity();
+  // Take the newest of the two so a cleared localStorage (or a timestamp
+  // written by another tab) cannot make an idle session look active.
+  if (stored === null) return cookie;
+  if (cookie === null) return stored;
+  return Math.max(stored, cookie);
 }
 
 /** Inactivity timeout, synchronized across tabs via localStorage and backed by Clerk. */

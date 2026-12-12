@@ -112,12 +112,12 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-3">Policy / Deal #</th>
-                <th className="text-left px-4 py-3">Client</th>
-                <th className="text-left px-4 py-3">Company</th>
-                <th className="text-right px-4 py-3">Premium</th>
-                <th className="text-left px-4 py-3">End Date</th>
-                <th className="text-left px-4 py-3">Status</th>
+                <th className="font-medium text-left px-4 py-3">Policy / Deal #</th>
+                <th className="font-medium text-left px-4 py-3">Client</th>
+                <th className="font-medium text-left px-4 py-3">Company</th>
+                <th className="font-medium text-right px-4 py-3">Premium</th>
+                <th className="font-medium text-left px-4 py-3">End Date</th>
+                <th className="font-medium text-left px-4 py-3">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -138,7 +138,7 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
                     {tab === "completed" ? (
                       <StatusBadge status="won" />
                     ) : (
-                      <span className="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium bg-sky-50 text-sky-700 border-sky-200">
+                      <span className="inline-flex items-center rounded-md border px-2 py-0.5 text-xs font-medium bg-sky-50 text-sky-700 border-sky-200 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-400">
                         {getDaysLabel(d.policyEndDate)}
                       </span>
                     )}

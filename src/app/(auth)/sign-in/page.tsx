@@ -3,36 +3,30 @@
 import { useSignIn } from "@clerk/nextjs/legacy";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import {
-  consumeExpiredFlag,
-  markActivityNow,
-} from "@/components/SessionTimeout";
+import { consumeExpiredFlag, markActivityNow } from "@/components/SessionTimeout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { Shield, ArrowLeft, Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 
 function getClerkErrorMessage(err: unknown, fallback: string): string {
   const clerkErr = err as { errors?: Array<{ longMessage?: string }> };
   return clerkErr.errors?.[0]?.longMessage || fallback;
 }
 
-function PasswordInput(props: React.ComponentProps<typeof Input>) {
+function PasswordInput({ className, ...props }: React.ComponentProps<typeof Input>) {
   const [visible, setVisible] = useState(false);
 
   return (
     <div className="relative">
-      <Input
-        {...props}
-        type={visible ? "text" : "password"}
-        className="pr-10"
-      />
+      <Input {...props} type={visible ? "text" : "password"} className={cn("pr-10", className)} />
       <button
         type="button"
         onClick={() => setVisible((v) => !v)}
         aria-label={visible ? "Hide password" : "Show password"}
-        className="absolute inset-y-0 right-0 flex items-center px-3 text-muted-foreground hover:text-foreground"
+        className="absolute inset-y-0 right-0 flex items-center rounded-sm px-3 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       >
         {visible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
       </button>
@@ -57,7 +51,12 @@ export default function SignInPage() {
   const [sessionExpired, setSessionExpired] = useState(false);
 
   useEffect(() => {
-    if (consumeExpiredFlag()) {
+    // The middleware redirects an idle refresh with `?expired=1`; the client
+    // idle logout leaves the localStorage flag instead. Honor both.
+    const expiredByRedirect =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("expired") === "1";
+    if (expiredByRedirect || consumeExpiredFlag()) {
       setSessionExpired(true);
     }
   }, []);
@@ -89,14 +88,10 @@ export default function SignInPage() {
           setMode("verify");
           toast.info("New device detected. Enter the verification code sent to your email.");
         } else {
-          toast.error(
-            "Additional verification required. Please contact administrator.",
-          );
+          toast.error("Additional verification required. Please contact administrator.");
         }
       } else {
-        toast.error(
-          "Additional verification required. Please contact administrator.",
-        );
+        toast.error("Additional verification required. Please contact administrator.");
       }
     } catch (err: unknown) {
       const clerkErr = err as { errors?: Array<{ code?: string }> };
@@ -125,9 +120,7 @@ export default function SignInPage() {
         markActivityNow();
         router.push("/dashboard");
       } else {
-        toast.error(
-          "Additional verification required. Please contact administrator.",
-        );
+        toast.error("Additional verification required. Please contact administrator.");
       }
     } catch (err: unknown) {
       toast.error(getClerkErrorMessage(err, "Invalid verification code."));
@@ -173,14 +166,10 @@ export default function SignInPage() {
         toast.success("Password updated. Signing you in...");
         router.push("/dashboard");
       } else {
-        toast.error(
-          "Additional verification required. Please contact administrator.",
-        );
+        toast.error("Additional verification required. Please contact administrator.");
       }
     } catch (err: unknown) {
-      toast.error(
-        getClerkErrorMessage(err, "Invalid reset code or password."),
-      );
+      toast.error(getClerkErrorMessage(err, "Invalid reset code or password."));
     } finally {
       setBusy(false);
     }
@@ -201,11 +190,7 @@ export default function SignInPage() {
         <div className="relative z-10 flex items-center lg:hidden">
           <div className="flex items-center gap-2.5">
             <div className="w-8 h-8 rounded-md bg-white/95 p-1 flex items-center justify-center shadow-xs">
-              <img
-                src="/favicon.png"
-                alt="Insurekar"
-                className="w-full h-full object-contain"
-              />
+              <img src="/favicon.png" alt="Insurekar" className="w-full h-full object-contain" />
             </div>
             <span className="font-semibold text-sm tracking-tight">Insurekar</span>
           </div>
@@ -222,8 +207,8 @@ export default function SignInPage() {
             Broker Management System
           </h2>
           <p className="text-xs sm:text-sm lg:text-base text-white/80 leading-relaxed">
-            Clients, deals, pipeline, renewals, documents, income — one platform
-            for entire team.
+            Clients, deals, pipeline, renewals, documents, income — one platform for your entire
+            team.
           </p>
         </div>
       </div>
@@ -234,19 +219,11 @@ export default function SignInPage() {
         <div className="hidden lg:flex items-center">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200/80 dark:bg-white/95 p-1.5 flex items-center justify-center">
-              <img
-                src="/favicon.png"
-                alt="Insurekar"
-                className="w-full h-full object-contain"
-              />
+              <img src="/favicon.png" alt="Insurekar" className="w-full h-full object-contain" />
             </div>
             <div>
-              <div className="font-semibold text-sm leading-tight text-foreground">
-                Insurekar
-              </div>
-              <div className="text-[11px] text-muted-foreground">
-                Broker Management System
-              </div>
+              <div className="font-semibold text-sm leading-tight text-foreground">Insurekar</div>
+              <div className="text-[11px] text-muted-foreground">Broker Management System</div>
             </div>
           </div>
         </div>
@@ -254,14 +231,12 @@ export default function SignInPage() {
         <div className="w-full max-w-sm mx-auto my-auto py-4 lg:py-8">
           {mode === "signin" ? (
             <>
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                Sign in to your desk.
-              </h1>
-              <p className="text-xs text-muted-foreground mt-1.5">
+              <h1 className="text-2xl font-semibold tracking-tight">Sign in to your desk.</h1>
+              <p className="text-sm text-muted-foreground mt-1">
                 Use the credentials provided by your administrator.
               </p>
               {sessionExpired && (
-                <div className="mt-4 rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/40 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
+                <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
                   Your session expired due to inactivity. Please sign in again.
                 </div>
               )}
@@ -284,7 +259,7 @@ export default function SignInPage() {
                     <button
                       type="button"
                       onClick={() => setMode("forgot")}
-                      className="text-xs text-primary hover:underline"
+                      className="rounded-sm text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     >
                       Forgot password?
                     </button>
@@ -295,9 +270,10 @@ export default function SignInPage() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="current-password"
+                    className="h-11"
                   />
                 </div>
-                <Button type="submit" className="w-full" disabled={busy}>
+                <Button type="submit" className="h-11 w-full" disabled={busy}>
                   {busy ? "Signing in..." : "Sign in"}
                 </Button>
               </form>
@@ -307,13 +283,11 @@ export default function SignInPage() {
               <button
                 type="button"
                 onClick={() => setMode("signin")}
-                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-4"
+                className="mb-4 inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> Back to sign in
+                <ArrowLeft className="w-4 h-4" /> Back to sign in
               </button>
-              <h1 className="text-2xl font-semibold tracking-tight">
-                Verify your sign-in
-              </h1>
+              <h1 className="text-2xl font-semibold tracking-tight">Verify your sign-in</h1>
               <p className="text-sm text-muted-foreground mt-1">
                 Enter the 6-digit verification code sent to{" "}
                 <span className="font-medium text-foreground">{email}</span>.
@@ -333,7 +307,7 @@ export default function SignInPage() {
                           toast.error(getClerkErrorMessage(err, "Could not resend code."));
                         }
                       }}
-                      className="text-xs text-primary hover:underline"
+                      className="rounded-sm text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     >
                       Resend code
                     </button>
@@ -347,9 +321,10 @@ export default function SignInPage() {
                     value={verifyCode}
                     onChange={(e) => setVerifyCode(e.target.value)}
                     autoComplete="one-time-code"
+                    className="h-11"
                   />
                 </div>
-                <Button type="submit" className="w-full" disabled={busy}>
+                <Button type="submit" className="h-11 w-full" disabled={busy}>
                   {busy ? "Verifying..." : "Verify & Sign in"}
                 </Button>
               </form>
@@ -359,13 +334,11 @@ export default function SignInPage() {
               <button
                 type="button"
                 onClick={() => setMode("signin")}
-                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-4"
+                className="mb-4 inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> Back to sign in
+                <ArrowLeft className="w-4 h-4" /> Back to sign in
               </button>
-              <h1 className="text-2xl font-semibold tracking-tight">
-                Reset password
-              </h1>
+              <h1 className="text-2xl font-semibold tracking-tight">Reset password</h1>
               <p className="text-sm text-muted-foreground mt-1">
                 Enter your work email and we&apos;ll send a 6-digit reset code.
               </p>
@@ -379,9 +352,10 @@ export default function SignInPage() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     autoComplete="email"
+                    className="h-11"
                   />
                 </div>
-                <Button type="submit" className="w-full" disabled={busy}>
+                <Button type="submit" className="h-11 w-full" disabled={busy}>
                   {busy ? "Sending..." : "Send reset code"}
                 </Button>
               </form>
@@ -391,15 +365,15 @@ export default function SignInPage() {
               <button
                 type="button"
                 onClick={() => setMode("signin")}
-                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-4"
+                className="mb-4 inline-flex items-center gap-1.5 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> Back to sign in
+                <ArrowLeft className="w-4 h-4" /> Back to sign in
               </button>
-              <h1 className="text-2xl font-semibold tracking-tight">
-                Enter reset code
-              </h1>
+              <h1 className="text-2xl font-semibold tracking-tight">Enter reset code</h1>
               <p className="text-sm text-muted-foreground mt-1">
-                Enter the 6-digit code sent to <span className="font-medium text-foreground">{email}</span> and choose a new password.
+                Enter the 6-digit code sent to{" "}
+                <span className="font-medium text-foreground">{email}</span> and choose a new
+                password.
               </p>
               <form onSubmit={handleResetPassword} className="mt-6 space-y-4">
                 <div className="space-y-1.5">
@@ -408,7 +382,7 @@ export default function SignInPage() {
                     <button
                       type="button"
                       onClick={() => setMode("forgot")}
-                      className="text-xs text-primary hover:underline"
+                      className="rounded-sm text-sm text-primary hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     >
                       Resend / change email
                     </button>
@@ -422,6 +396,7 @@ export default function SignInPage() {
                     value={resetCode}
                     onChange={(e) => setResetCode(e.target.value)}
                     autoComplete="one-time-code"
+                    className="h-11"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -433,9 +408,10 @@ export default function SignInPage() {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     autoComplete="new-password"
+                    className="h-11"
                   />
                 </div>
-                <Button type="submit" className="w-full" disabled={busy}>
+                <Button type="submit" className="h-11 w-full" disabled={busy}>
                   {busy ? "Updating password..." : "Set new password"}
                 </Button>
               </form>

@@ -35,6 +35,7 @@ export const invoiceStatusEnum = pgEnum("invoice_status", [
   "approved",
   "rejected",
   "sent",
+  "paid",
 ]);
 
 /** Mirrors existing PostgreSQL enum `line_of_business` */

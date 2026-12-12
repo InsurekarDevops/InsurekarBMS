@@ -467,25 +467,25 @@ export function DashboardClient({
       label: "Gross Premium",
       value: fmtPKR(Number(metrics.wonGrossPremium)),
       icon: Wallet,
-      color: "text-blue-600 bg-blue-50",
+      color: "text-blue-600 bg-blue-50 dark:text-blue-400 dark:bg-blue-950/40",
     },
     {
       label: "Net Premium",
       value: fmtPKR(Number(metrics.wonNetPremium)),
       icon: Coins,
-      color: "text-sky-600 bg-sky-50",
+      color: "text-sky-600 bg-sky-50 dark:text-sky-400 dark:bg-sky-950/40",
     },
     {
       label: "Tagged Premium",
       value: fmtPKR(Number(metrics.wonTaggedPremium)),
       icon: BadgePercent,
-      color: "text-amber-600 bg-amber-50",
+      color: "text-amber-600 bg-amber-50 dark:text-amber-400 dark:bg-amber-950/40",
     },
     {
       label: "Total Income",
       value: fmtPKR(totalIncome),
       icon: Activity,
-      color: "text-emerald-600 bg-emerald-50",
+      color: "text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40",
     },
     {
       label: "Total Deals",
@@ -497,13 +497,13 @@ export function DashboardClient({
       label: "Won",
       value: String(metrics.wonCount),
       icon: CheckCircle2,
-      color: "text-emerald-600 bg-emerald-50",
+      color: "text-emerald-600 bg-emerald-50 dark:text-emerald-400 dark:bg-emerald-950/40",
     },
     {
       label: "Lost",
       value: String(metrics.lostCount),
       icon: XCircle,
-      color: "text-rose-600 bg-rose-50",
+      color: "text-rose-600 bg-rose-50 dark:text-rose-400 dark:bg-rose-950/40",
     },
   ];
 
@@ -514,7 +514,7 @@ export function DashboardClient({
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Dashboard</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1>
           <p className="text-sm text-muted-foreground">
             Business overview across fresh business, renewals, and combined performance
           </p>
@@ -558,11 +558,11 @@ export function DashboardClient({
 
       {/* SLA delay alert (Management) */}
       {role === "management" && slaDelayedCount > 0 && !slaAlertDismissed && (
-        <div className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-900">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+        <div className="flex items-start gap-2.5 rounded-lg border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm text-rose-900 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
           <span className="flex-1">
             <strong>SLA delay alert:</strong>{" "}
-            <Link href="/tickets/sla" className="underline hover:text-rose-700">
+            <Link href="/tickets/sla" className="underline hover:text-rose-700 dark:hover:text-rose-200">
               {slaDelayedCount} open {slaDelayedCount === 1 ? "ticket is" : "tickets are"} past
               their response/resolution SLA
             </Link>
@@ -571,7 +571,7 @@ export function DashboardClient({
           <button
             type="button"
             aria-label="Dismiss SLA alert"
-            className="rounded p-0.5 hover:bg-rose-100"
+            className="rounded p-0.5 hover:bg-rose-100 dark:hover:bg-rose-900/40"
             onClick={() => setSlaAlertDismissed(true)}
           >
             <X className="h-4 w-4" />
@@ -580,34 +580,34 @@ export function DashboardClient({
       )}
 
       {/* Renewal reminders (next 45 days) */}
-      <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900">
+      <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300">
         <div className="flex items-center gap-2">
-          <Bell className="h-4 w-4 shrink-0 text-sky-600" />
+          <Bell className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
           <span>
             <strong>Renewal reminders (next 45 days):</strong>{" "}
-            <Link href="/renewals" className="underline hover:text-sky-700">
+            <Link href="/renewals" className="underline hover:text-sky-700 dark:hover:text-sky-200">
               {upcomingRenewalsCount} {upcomingRenewalsCount === 1 ? "policy" : "policies"}
             </Link>{" "}
             · Lost deals are excluded from all financial totals below
           </span>
         </div>
         {renewalReminders.length > 0 && (
-          <ul className="mt-2 space-y-1 border-t border-sky-200 pt-2 text-xs">
+          <ul className="mt-2 space-y-1 border-t border-sky-200 pt-2 dark:border-sky-800/60 text-xs">
             {renewalReminders.slice(0, 6).map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-3">
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-700">
+                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
                     {r.kind}
                   </span>
                   <Link href={r.href} className="truncate hover:underline">
                     {r.label}
                   </Link>
                 </span>
-                <span className="shrink-0 tabular-nums text-sky-700">{fmtDate(r.renewalDate)}</span>
+                <span className="shrink-0 tabular-nums text-sky-700 dark:text-sky-300">{fmtDate(r.renewalDate)}</span>
               </li>
             ))}
             {renewalReminders.length > 6 && (
-              <li className="text-sky-700/80">+{renewalReminders.length - 6} more renewals</li>
+              <li className="text-sky-700/80 dark:text-sky-300/80">+{renewalReminders.length - 6} more renewals</li>
             )}
           </ul>
         )}
@@ -832,7 +832,7 @@ export function DashboardClient({
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <CardTitle className="text-base font-semibold">Pipeline by Stage</CardTitle>
-            <Link href="/deals" className="text-xs font-medium text-blue-600 hover:underline">
+            <Link href="/deals" className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">
               View all deals →
             </Link>
           </div>
@@ -886,12 +886,12 @@ export function DashboardClient({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="text-left p-2">Deal</th>
-                      <th className="text-left p-2">Type</th>
-                      <th className="text-right p-2">Gross</th>
-                      <th className="text-right p-2">Net</th>
-                      <th className="text-right p-2">Tagged</th>
-                      <th className="text-right p-2">Deal Date</th>
+                      <th className="font-medium text-left p-2">Deal</th>
+                      <th className="font-medium text-left p-2">Type</th>
+                      <th className="font-medium text-right p-2">Gross</th>
+                      <th className="font-medium text-right p-2">Net</th>
+                      <th className="font-medium text-right p-2">Tagged</th>
+                      <th className="font-medium text-right p-2">Deal Date</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -932,11 +932,11 @@ export function DashboardClient({
             <table className="w-full text-xs">
               <thead className="bg-muted/50 text-muted-foreground">
                 <tr>
-                  <th className="text-left p-3">User</th>
-                  <th className="text-right p-3">Won Deals</th>
-                  <th className="text-right p-3">Won Gross</th>
-                  <th className="text-right p-3">Won Net</th>
-                  <th className="text-right p-3">Tagged Business</th>
+                  <th className="font-medium text-left p-3">User</th>
+                  <th className="font-medium text-right p-3">Won Deals</th>
+                  <th className="font-medium text-right p-3">Won Gross</th>
+                  <th className="font-medium text-right p-3">Won Net</th>
+                  <th className="font-medium text-right p-3">Tagged Business</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

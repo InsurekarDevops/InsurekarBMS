@@ -338,15 +338,15 @@ export function AssetsClient({
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
                   <tr>
-                    <th className="text-left px-4 py-3">Asset</th>
-                    <th className="text-left px-4 py-3">Category</th>
-                    <th className="text-left px-4 py-3">Serial / Tag</th>
-                    <th className="text-left px-4 py-3">Assigned To</th>
-                    <th className="text-left px-4 py-3">Purchase Date</th>
-                    <th className="text-right px-4 py-3">Purchase Value</th>
-                    <th className="text-right px-4 py-3">Book Value</th>
-                    <th className="text-left px-4 py-3">Status</th>
-                    <th className="text-right px-4 py-3">Actions</th>
+                    <th className="font-medium text-left px-4 py-3">Asset</th>
+                    <th className="font-medium text-left px-4 py-3">Category</th>
+                    <th className="font-medium text-left px-4 py-3">Serial / Tag</th>
+                    <th className="font-medium text-left px-4 py-3">Assigned To</th>
+                    <th className="font-medium text-left px-4 py-3">Purchase Date</th>
+                    <th className="font-medium text-right px-4 py-3">Purchase Value</th>
+                    <th className="font-medium text-right px-4 py-3">Book Value</th>
+                    <th className="font-medium text-left px-4 py-3">Status</th>
+                    <th className="font-medium text-right px-4 py-3">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -450,15 +450,15 @@ export function AssetsClient({
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
                   <tr>
-                    <th className="text-left px-4 py-3">Asset</th>
-                    <th className="text-left px-4 py-3">Purchase Date</th>
-                    <th className="text-right px-4 py-3">Cost</th>
-                    <th className="text-right px-4 py-3">Salvage</th>
-                    <th className="text-right px-4 py-3">Life (yrs)</th>
-                    <th className="text-right px-4 py-3">Yearly</th>
-                    <th className="text-right px-4 py-3">Monthly</th>
-                    <th className="text-right px-4 py-3">Accumulated</th>
-                    <th className="text-right px-4 py-3">Book Value</th>
+                    <th className="font-medium text-left px-4 py-3">Asset</th>
+                    <th className="font-medium text-left px-4 py-3">Purchase Date</th>
+                    <th className="font-medium text-right px-4 py-3">Cost</th>
+                    <th className="font-medium text-right px-4 py-3">Salvage</th>
+                    <th className="font-medium text-right px-4 py-3">Life (yrs)</th>
+                    <th className="font-medium text-right px-4 py-3">Yearly</th>
+                    <th className="font-medium text-right px-4 py-3">Monthly</th>
+                    <th className="font-medium text-right px-4 py-3">Accumulated</th>
+                    <th className="font-medium text-right px-4 py-3">Book Value</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -503,11 +503,11 @@ export function AssetsClient({
               <table className="w-full text-sm">
                 <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
                   <tr>
-                    <th className="text-left px-4 py-3">Asset</th>
-                    <th className="text-left px-4 py-3">Employee</th>
-                    <th className="text-left px-4 py-3">Assigned</th>
-                    <th className="text-left px-4 py-3">Returned</th>
-                    <th className="text-left px-4 py-3">Condition</th>
+                    <th className="font-medium text-left px-4 py-3">Asset</th>
+                    <th className="font-medium text-left px-4 py-3">Employee</th>
+                    <th className="font-medium text-left px-4 py-3">Assigned</th>
+                    <th className="font-medium text-left px-4 py-3">Returned</th>
+                    <th className="font-medium text-left px-4 py-3">Condition</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">

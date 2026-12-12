@@ -45,9 +45,12 @@ import {
   Boxes,
   History,
   Upload,
+  Menu,
 } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { NotificationBell } from "@/components/layout/NotificationBell";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/lib/theme";
 import insureSLogo from "@/assets/logo.png";
@@ -384,6 +387,7 @@ const groups: NavGroup[] = [
 interface NextAppShellProps {
   children: ReactNode;
   session: {
+    profileId: string;
     fullName: string;
     email: string;
     role: UserRole;
@@ -399,102 +403,80 @@ export function NextAppShell({
   canViewPipeline = true,
   perms,
 }: NextAppShellProps) {
-  const { signOut } = useClerk();
   const { theme, toggle } = useTheme();
   const pathname = usePathname() ?? "/dashboard";
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  // The mobile sheet stays mounted across route changes, so close it once navigation lands.
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [pathname]);
+
+  const sidebar = (
+    <SidebarBody
+      session={session}
+      canViewPipeline={canViewPipeline}
+      perms={perms}
+      pathname={pathname}
+      onNavigate={() => setMobileNavOpen(false)}
+    />
+  );
 
   return (
     <div className="flex min-h-screen w-full bg-background">
-      <aside className="hidden md:flex w-64 flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
-        <div className="px-5 py-5 border-b border-sidebar-border">
-          <div className="flex items-center gap-2">
-            <div className="w-10 h-10 rounded-md bg-white/95 p-1 grid place-items-center overflow-hidden">
-              <img
-                src={typeof insureSLogo === "string" ? insureSLogo : insureSLogo.src}
-                alt="Insurekar"
-                className="w-9 h-auto"
-              />
-            </div>
-            <div>
-              <div className="font-semibold leading-tight">Insurekar</div>
-              <div className="text-xs text-sidebar-foreground/60">BMS &amp; ERP</div>
-            </div>
-          </div>
-        </div>
+      <aside className="hidden md:flex w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
+        {sidebar}
+      </aside>
 
-        <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto">
-          {groups.map((g) => {
-            if (g.roles && !g.roles.includes(session.role)) return null;
-            const visibleItems = g.items.filter(
-              (i) =>
-                (!i.roles || i.roles.includes(session.role)) &&
-                (i.to !== "/pipeline" || canViewPipeline) &&
-                (!i.perm || perms?.[i.perm] !== false),
-            );
-            if (visibleItems.length === 0) return null;
+      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <SheetContent
+          side="left"
+          aria-describedby={undefined}
+          className="w-72 max-w-[85vw] border-sidebar-border bg-sidebar p-0 text-sidebar-foreground [&>button]:text-sidebar-foreground/70"
+        >
+          <SheetTitle className="sr-only">Navigation</SheetTitle>
+          {sidebar}
+        </SheetContent>
+      </Sheet>
 
-            if (visibleItems.length === 1 && !g.expandable) {
-              const item = visibleItems[0];
-              const active = pathname === item.to || pathname.startsWith(item.to + "/");
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={g.label}
-                  href={item.to}
-                  className={cn(
-                    "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors",
-                    active
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
-                      : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
-                  )}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
-                </Link>
-              );
-            }
-
-            return (
-              <NavSection key={g.label} group={{ ...g, items: visibleItems }} pathname={pathname} />
-            );
-          })}
-        </nav>
-
-        <div className="p-3 border-t border-sidebar-border space-y-2">
-          <div className="px-2 py-1.5 flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="text-xs font-medium truncate">
-                {session.fullName || session.email}
-              </div>
-              <div className="text-[11px] uppercase tracking-wider text-sidebar-foreground/60">
-                {session.role.replace("_", " ")}
-              </div>
-            </div>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur md:hidden">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-9 w-9 shrink-0"
+            aria-label="Open navigation menu"
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen(true)}
+          >
+            <Menu className="h-5 w-5" />
+          </Button>
+          <Link href="/dashboard" className="flex min-w-0 items-center gap-2">
+            <img
+              src={typeof insureSLogo === "string" ? insureSLogo : insureSLogo.src}
+              alt="Insurekar"
+              className="h-7 w-auto"
+            />
+            <span className="truncate font-semibold">Insurekar</span>
+          </Link>
+          <div className="ml-auto flex items-center gap-1">
+            <NotificationBell
+              profileId={session.profileId}
+              variant="header"
+              className="h-9 w-9 shrink-0"
+            />
             <Button
               variant="ghost"
               size="icon"
               onClick={toggle}
               title="Toggle theme"
-              className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent/60 h-7 w-7"
+              aria-label="Toggle theme"
+              className="h-9 w-9 shrink-0"
             >
-              {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </Button>
           </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              broadcastManualLogout();
-              void signOut({ redirectUrl: "/sign-in" });
-            }}
-            className="w-full justify-start text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent/60"
-          >
-            <LogOut className="w-4 h-4 mr-2" /> Sign out
-          </Button>
-        </div>
-      </aside>
-
-      <div className="flex-1 min-w-0 flex flex-col">
+        </header>
         <main className="flex-1 min-w-0">{children}</main>
       </div>
       <SessionTimeout />
@@ -502,7 +484,135 @@ export function NextAppShell({
   );
 }
 
-function NavSection({ group, pathname }: { group: NavGroup; pathname: string }) {
+function SidebarBody({
+  session,
+  canViewPipeline,
+  perms,
+  pathname,
+  onNavigate,
+}: {
+  session: NextAppShellProps["session"];
+  canViewPipeline: boolean;
+  perms?: Record<string, boolean>;
+  pathname: string;
+  onNavigate?: () => void;
+}) {
+  const { signOut } = useClerk();
+  const { theme, toggle } = useTheme();
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="px-5 py-5 border-b border-sidebar-border">
+        <div className="flex items-center gap-2">
+          <div className="w-10 h-10 rounded-md bg-white/95 p-1 grid place-items-center overflow-hidden">
+            <img
+              src={typeof insureSLogo === "string" ? insureSLogo : insureSLogo.src}
+              alt="Insurekar"
+              className="w-9 h-auto"
+            />
+          </div>
+          <div>
+            <div className="font-semibold leading-tight">Insurekar</div>
+            <div className="text-xs text-sidebar-foreground/60">BMS &amp; ERP</div>
+          </div>
+        </div>
+      </div>
+
+      <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto">
+        {groups.map((g) => {
+          if (g.roles && !g.roles.includes(session.role)) return null;
+          const visibleItems = g.items.filter(
+            (i) =>
+              (!i.roles || i.roles.includes(session.role)) &&
+              (i.to !== "/pipeline" || canViewPipeline) &&
+              (!i.perm || perms?.[i.perm] !== false),
+          );
+          if (visibleItems.length === 0) return null;
+
+          if (visibleItems.length === 1 && !g.expandable) {
+            const item = visibleItems[0];
+            const active = pathname === item.to || pathname.startsWith(item.to + "/");
+            const Icon = item.icon;
+            return (
+              <Link
+                key={g.label}
+                href={item.to}
+                onClick={onNavigate}
+                className={cn(
+                  "flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors",
+                  active
+                    ? "bg-sidebar-accent text-sidebar-accent-foreground font-medium"
+                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+                )}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                <span>{item.label}</span>
+              </Link>
+            );
+          }
+
+          return (
+            <NavSection
+              key={g.label}
+              group={{ ...g, items: visibleItems }}
+              pathname={pathname}
+              onNavigate={onNavigate}
+            />
+          );
+        })}
+      </nav>
+
+      <div className="p-3 border-t border-sidebar-border space-y-2">
+        <div className="px-2 py-1.5 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="text-xs font-medium truncate">{session.fullName || session.email}</div>
+            <div className="text-[11px] uppercase tracking-wider text-sidebar-foreground/60">
+              {session.role.replace("_", " ")}
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <NotificationBell
+              profileId={session.profileId}
+              variant="sidebar"
+              className="h-7 w-7 text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent/60"
+            />
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggle}
+              title="Toggle theme"
+              aria-label="Toggle theme"
+              className="text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent/60 h-7 w-7"
+            >
+              {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </Button>
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            broadcastManualLogout();
+            void signOut({ redirectUrl: "/sign-in" });
+          }}
+          className="w-full justify-start text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent/60"
+        >
+          <LogOut className="w-4 h-4 mr-2" /> Sign out
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function NavSection({
+  group,
+  pathname,
+  onNavigate,
+}: {
+  group: NavGroup;
+  pathname: string;
+  onNavigate?: () => void;
+}) {
   const hasActive = group.items.some(
     (i) => pathname === i.to.split("?")[0] || pathname.startsWith(i.to.split("?")[0] + "/"),
   );
@@ -542,6 +652,7 @@ function NavSection({ group, pathname }: { group: NavGroup; pathname: string }) 
               <Link
                 key={`${item.to}-${item.label}`}
                 href={item.to}
+                onClick={onNavigate}
                 className={cn(
                   "flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs transition-colors",
                   active

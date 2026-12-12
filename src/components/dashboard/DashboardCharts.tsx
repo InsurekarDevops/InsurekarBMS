@@ -89,16 +89,16 @@ export function DashboardCharts({
                   data={monthlyData}
                   margin={{ top: 22, right: 12, left: 4, bottom: 4 }}
                 >
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                   <XAxis
                     dataKey="month"
-                    tick={{ fontSize: 12, fill: "#64748b" }}
-                    axisLine={{ stroke: "#cbd5e1" }}
+                    tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
+                    axisLine={{ stroke: "var(--border)" }}
                   />
                   <YAxis
                     tickFormatter={fmtAxis}
-                    tick={{ fontSize: 11, fill: "#64748b" }}
-                    axisLine={{ stroke: "#cbd5e1" }}
+                    tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
+                    axisLine={{ stroke: "var(--border)" }}
                     width={52}
                   />
                   <Tooltip
@@ -108,11 +108,13 @@ export function DashboardCharts({
                     ]}
                     contentStyle={{
                       borderRadius: "8px",
-                      border: "1px solid #e2e8f0",
+                      border: "1px solid var(--border)",
+                      background: "var(--popover)",
+                      color: "var(--popover-foreground)",
                       fontSize: "12px",
                     }}
                   />
-                  <Legend wrapperStyle={{ fontSize: "12px" }} />
+                  <Legend wrapperStyle={{ fontSize: "12px", color: "var(--muted-foreground)" }} />
                   <Bar
                     dataKey="premium"
                     name="Gross Premium"
@@ -123,7 +125,7 @@ export function DashboardCharts({
                       dataKey="premium"
                       position="top"
                       formatter={fmtCompact}
-                      style={{ fontSize: 10, fill: "#1e293b", fontWeight: 600 }}
+                      style={{ fontSize: 10, fill: "var(--foreground)", fontWeight: 600 }}
                     />
                   </Bar>
                   <Bar
@@ -136,7 +138,7 @@ export function DashboardCharts({
                       dataKey="income"
                       position="top"
                       formatter={fmtCompact}
-                      style={{ fontSize: 10, fill: "#065f46", fontWeight: 600 }}
+                      style={{ fontSize: 10, fill: "var(--foreground)", fontWeight: 600 }}
                     />
                   </Bar>
                 </BarChart>
@@ -188,7 +190,9 @@ export function DashboardCharts({
                       formatter={(value: number) => fmtPKR(value)}
                       contentStyle={{
                         borderRadius: "8px",
-                        border: "1px solid #e2e8f0",
+                        border: "1px solid var(--border)",
+                      background: "var(--popover)",
+                      color: "var(--popover-foreground)",
                         fontSize: "12px",
                       }}
                     />

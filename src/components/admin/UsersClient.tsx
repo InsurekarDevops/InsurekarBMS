@@ -211,14 +211,14 @@ export function UsersClient({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-3">Name</th>
-                <th className="text-left px-4 py-3">Email</th>
-                <th className="text-left px-4 py-3">Phone</th>
-                <th className="text-left px-4 py-3">Designation</th>
-                <th className="text-left px-4 py-3">Team</th>
-                <th className="text-left px-4 py-3">Role</th>
-                <th className="text-left px-4 py-3">Last Login</th>
-                <th className="text-right px-4 py-3">Actions</th>
+                <th className="font-medium text-left px-4 py-3">Name</th>
+                <th className="font-medium text-left px-4 py-3">Email</th>
+                <th className="font-medium text-left px-4 py-3">Phone</th>
+                <th className="font-medium text-left px-4 py-3">Designation</th>
+                <th className="font-medium text-left px-4 py-3">Team</th>
+                <th className="font-medium text-left px-4 py-3">Role</th>
+                <th className="font-medium text-left px-4 py-3">Last Login</th>
+                <th className="font-medium text-right px-4 py-3">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
@@ -283,7 +283,7 @@ export function UsersClient({
                   </td>
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
                     {u.isOnline ? (
-                      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-50 gap-1.5">
+                      <Badge className="bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-50 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400 dark:hover:bg-emerald-950/40 gap-1.5">
                         <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
                         Online
                       </Badge>
@@ -293,7 +293,7 @@ export function UsersClient({
                         return (
                           <div className="flex items-center gap-1.5">
                             <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                            <Badge variant="outline" className="text-[11px] font-medium border-emerald-200 bg-emerald-50 text-emerald-700">
+                            <Badge variant="outline" className="text-[11px] font-medium border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400">
                               Online ({diffSec < 60 ? `${diffSec}s` : `${Math.floor(diffSec / 60)}m`} ago)
                             </Badge>
                           </div>

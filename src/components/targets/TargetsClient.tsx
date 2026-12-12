@@ -21,7 +21,7 @@ export interface TargetRowData {
 }
 
 function pctClass(pct: number): string {
-  if (pct >= 100) return "text-emerald-600";
+  if (pct >= 100) return "text-emerald-600 dark:text-emerald-400";
   if (pct >= 50) return "text-foreground";
   return "text-destructive";
 }
@@ -165,12 +165,12 @@ export function TargetsClient({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-2.5">User</th>
-                <th className="text-left px-4 py-2.5">Role</th>
-                <th className="text-right px-4 py-2.5">Target (PKR)</th>
-                <th className="text-right px-4 py-2.5">Achieved this month</th>
-                <th className="text-right px-4 py-2.5">Achievement %</th>
-                <th className="text-left px-4 py-2.5">Save</th>
+                <th className="font-medium text-left px-4 py-2.5">User</th>
+                <th className="font-medium text-left px-4 py-2.5">Role</th>
+                <th className="font-medium text-right px-4 py-2.5">Target (PKR)</th>
+                <th className="font-medium text-right px-4 py-2.5">Achieved this month</th>
+                <th className="font-medium text-right px-4 py-2.5">Achievement %</th>
+                <th className="font-medium text-left px-4 py-2.5">Save</th>
               </tr>
             </thead>
             <tbody>

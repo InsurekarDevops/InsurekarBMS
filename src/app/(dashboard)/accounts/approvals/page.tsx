@@ -11,8 +11,7 @@ export const metadata: Metadata = {
 };
 
 export default async function InvoiceApprovalsPage() {
-  // Management may review the queue; approving/rejecting stays Admin-only
-  // (approveInvoiceAction/rejectInvoiceAction call assertAdmin()).
+  // Admin and Management can review and act on the queue (approve/reject/sent).
   let session: Awaited<ReturnType<typeof assertManagementOrAdmin>>;
   try {
     session = await assertManagementOrAdmin();
@@ -37,7 +36,10 @@ export default async function InvoiceApprovalsPage() {
         </div>
       </div>
 
-      <InvoiceApprovalsClient initialInvoices={invoices} isAdmin={session.role === "admin"} />
+      <InvoiceApprovalsClient
+        initialInvoices={invoices}
+        canApprove={session.role === "admin" || session.role === "management"}
+      />
     </div>
   );
 }

@@ -17,7 +17,11 @@ import {
 } from "@/components/ui/select";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import { createTicketAction } from "@/actions/tickets.actions";
-import { TICKET_DEPARTMENT_LABELS, TICKET_DEPARTMENTS } from "@/lib/service-desk";
+import {
+  TICKET_CATEGORIES,
+  TICKET_DEPARTMENT_LABELS,
+  TICKET_DEPARTMENTS,
+} from "@/lib/service-desk";
 
 const NONE = "__none__";
 
@@ -41,6 +45,7 @@ export function NewTicketClient({
 
   const [subject, setSubject] = useState("");
   const [description, setDescription] = useState("");
+  const [category, setCategory] = useState("");
   const [department, setDepartment] = useState("operations");
   const [priority, setPriority] = useState("medium");
   const [assignedTo, setAssignedTo] = useState(NONE);
@@ -61,6 +66,7 @@ export function NewTicketClient({
         const result = await createTicketAction({
           subject,
           description: description || undefined,
+          category: category || undefined,
           department: department as (typeof TICKET_DEPARTMENTS)[number],
           priority: priority as "low" | "medium" | "high" | "critical",
           assignedTo: optionalId(assignedTo),
@@ -113,7 +119,7 @@ export function NewTicketClient({
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div className="space-y-1.5">
               <Label>Department</Label>
               <SearchableSelect
@@ -126,6 +132,22 @@ export function NewTicketClient({
                 placeholder="Select department..."
                 searchPlaceholder="Search department..."
               />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="category">Category</Label>
+              <Select value={category} onValueChange={setCategory}>
+                <SelectTrigger id="category">
+                  <SelectValue placeholder="Select category..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {TICKET_CATEGORIES.map((value) => (
+                    <SelectItem key={value} value={value}>
+                      {value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="space-y-1.5">

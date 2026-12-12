@@ -21,6 +21,7 @@ interface Ticket {
   ticketNumber: string;
   subject: string;
   description: string | null;
+  category: string | null;
   department: string;
   priority: string;
   status: string;
@@ -44,7 +45,8 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
     const matchesSearch =
       ticket.subject.toLowerCase().includes(searchTerm.toLowerCase()) ||
       ticket.ticketNumber.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      ticket.description?.toLowerCase().includes(searchTerm.toLowerCase());
+      ticket.description?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (ticket.category ?? "").toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesStatus = statusFilter === "all" || ticket.status === statusFilter;
     const matchesPriority = priorityFilter === "all" || ticket.priority === priorityFilter;
@@ -54,19 +56,19 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
 
   const getStatusBadge = (status: string) => {
     const variants: Record<string, { label: string; className: string }> = {
-      new: { label: "New", className: "bg-blue-100 text-blue-700" },
-      open: { label: "Open", className: "bg-amber-100 text-amber-700" },
+      new: { label: "New", className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400" },
+      open: { label: "Open", className: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400" },
       in_progress: {
         label: "In Progress",
-        className: "bg-purple-100 text-purple-700",
+        className: "bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-400",
       },
       waiting: {
         label: "Waiting",
-        className: "bg-orange-100 text-orange-700",
+        className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400",
       },
       resolved: {
         label: "Resolved",
-        className: "bg-teal-100 text-teal-700",
+        className: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-400",
       },
       closed: { label: "Closed", className: "bg-muted text-foreground" },
     };
@@ -82,9 +84,9 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
   const getPriorityBadge = (priority: string) => {
     const variants: Record<string, { label: string; className: string }> = {
       low: { label: "Low", className: "bg-muted text-foreground" },
-      medium: { label: "Medium", className: "bg-blue-100 text-blue-700" },
-      high: { label: "High", className: "bg-orange-100 text-orange-700" },
-      urgent: { label: "Urgent", className: "bg-red-100 text-red-700" },
+      medium: { label: "Medium", className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400" },
+      high: { label: "High", className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400" },
+      urgent: { label: "Urgent", className: "bg-red-100 text-red-700 dark:bg-red-950/40 dark:text-red-400" },
     };
 
     const config = variants[priority] || variants.medium;
@@ -142,6 +144,7 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
           columns={[
             { header: "Ticket #", key: "ticketNumber", width: 16 },
             { header: "Subject", key: "subject", width: 30 },
+            { header: "Category", key: "category", width: 16 },
             { header: "Priority", key: "priority", width: 12 },
             { header: "Status", key: "status", width: 14 },
             { header: "Created", key: "createdAt", width: 14 },
@@ -149,6 +152,7 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
           rows={filteredTickets.map((t) => ({
             ticketNumber: t.ticketNumber,
             subject: t.subject,
+            category: t.category ?? "",
             priority: t.priority,
             status: t.status,
             createdAt: String(t.createdAt).slice(0, 10),
@@ -169,6 +173,7 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
                 <th className="px-4 py-3 text-left text-sm font-medium">Ticket #</th>
                 <th className="px-4 py-3 text-left text-sm font-medium">Subject</th>
                 <th className="px-4 py-3 text-left text-sm font-medium">Department</th>
+                <th className="px-4 py-3 text-left text-sm font-medium">Category</th>
                 <th className="px-4 py-3 text-left text-sm font-medium">Priority</th>
                 <th className="px-4 py-3 text-left text-sm font-medium">Status</th>
                 {view !== "mine" && (
@@ -181,7 +186,7 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
               {filteredTickets.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={view !== "mine" ? 7 : 6}
+                    colSpan={view !== "mine" ? 8 : 7}
                     className="px-4 py-8 text-center text-sm text-muted-foreground"
                   >
                     No tickets found
@@ -209,6 +214,7 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
                     <td className="px-4 py-3 text-sm capitalize">
                       {ticket.department.replace("_", " ")}
                     </td>
+                    <td className="px-4 py-3 text-sm">{ticket.category || "—"}</td>
                     <td className="px-4 py-3">{getPriorityBadge(ticket.priority)}</td>
                     <td className="px-4 py-3">{getStatusBadge(ticket.status)}</td>
                     {view !== "mine" && (

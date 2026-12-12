@@ -293,13 +293,13 @@ export function PayrollClient({
               <table className="w-full text-xs">
                 <thead className="bg-muted/50 border-b">
                   <tr>
-                    <th className="text-left p-3">Employee</th>
-                    <th className="text-right p-3">Gross</th>
-                    <th className="text-right p-3">Allow./Bonus</th>
-                    <th className="text-right p-3">Tax/Ded./Adv</th>
-                    <th className="text-right p-3">Net Salary</th>
-                    <th className="text-left p-3">Status</th>
-                    <th className="text-right p-3">Actions</th>
+                    <th className="font-medium text-left p-3">Employee</th>
+                    <th className="font-medium text-right p-3">Gross</th>
+                    <th className="font-medium text-right p-3">Allow./Bonus</th>
+                    <th className="font-medium text-right p-3">Tax/Ded./Adv</th>
+                    <th className="font-medium text-right p-3">Net Salary</th>
+                    <th className="font-medium text-left p-3">Status</th>
+                    <th className="font-medium text-right p-3">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -331,10 +331,10 @@ export function PayrollClient({
                           <td className="p-3 text-right tabular-nums">
                             {fmtPKR(Number(r.grossSalary))}
                           </td>
-                          <td className="p-3 text-right tabular-nums text-emerald-700">
+                          <td className="p-3 text-right tabular-nums text-emerald-700 dark:text-emerald-400">
                             +{fmtPKR(additions)}
                           </td>
-                          <td className="p-3 text-right tabular-nums text-rose-700">
+                          <td className="p-3 text-right tabular-nums text-rose-700 dark:text-rose-400">
                             -{fmtPKR(subtractions)}
                           </td>
                           <td className="p-3 text-right font-semibold tabular-nums">
@@ -436,13 +436,13 @@ export function PayrollClient({
               <table className="w-full text-xs">
                 <thead className="bg-muted/50 border-b">
                   <tr>
-                    <th className="text-left p-3">Employee</th>
-                    <th className="text-right p-3">Base Salary</th>
-                    <th className="text-right p-3">Allowances</th>
-                    <th className="text-right p-3">Deductions</th>
-                    <th className="text-right p-3">Tax %</th>
-                    <th className="text-left p-3">Bank / IBAN</th>
-                    <th className="text-right p-3">Action</th>
+                    <th className="font-medium text-left p-3">Employee</th>
+                    <th className="font-medium text-right p-3">Base Salary</th>
+                    <th className="font-medium text-right p-3">Allowances</th>
+                    <th className="font-medium text-right p-3">Deductions</th>
+                    <th className="font-medium text-right p-3">Tax %</th>
+                    <th className="font-medium text-left p-3">Bank / IBAN</th>
+                    <th className="font-medium text-right p-3">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -510,12 +510,12 @@ export function PayrollClient({
               <table className="w-full text-xs">
                 <thead className="bg-muted/50 border-b">
                   <tr>
-                    <th className="text-left p-3">Employee</th>
-                    <th className="text-right p-3">Total Amount</th>
-                    <th className="text-right p-3">Monthly Deduction</th>
-                    <th className="text-right p-3">Remaining</th>
-                    <th className="text-left p-3">Status</th>
-                    <th className="text-left p-3">Reason</th>
+                    <th className="font-medium text-left p-3">Employee</th>
+                    <th className="font-medium text-right p-3">Total Amount</th>
+                    <th className="font-medium text-right p-3">Monthly Deduction</th>
+                    <th className="font-medium text-right p-3">Remaining</th>
+                    <th className="font-medium text-left p-3">Status</th>
+                    <th className="font-medium text-left p-3">Reason</th>
                   </tr>
                 </thead>
                 <tbody>

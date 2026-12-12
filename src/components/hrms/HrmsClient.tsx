@@ -407,11 +407,11 @@ export function HrmsClient({
   const isManagerOrAdmin = role === "admin" || role === "management";
   const isTlOrAbove = isManagerOrAdmin || role === "team_lead";
   // Attendance is narrower than the rest of HRMS: only Admin may correct or
-  // delete, and Team Leads/DOs may only mark their own day.
+  // delete; DOs may mark their own day. Team Leads have no attendance access.
   const isAdmin = role === "admin";
-  const canMarkAttendance = isAdmin || role === "team_lead" || role === "do";
+  const canMarkAttendance = isAdmin || role === "do";
   const canCorrectAttendance = isAdmin;
-  const isSelfServiceAttendance = role === "team_lead" || role === "do";
+  const isSelfServiceAttendance = role === "do";
 
   const [search, setSearch] = React.useState("");
   const [modalOpen, setModalOpen] = React.useState(false);
@@ -711,7 +711,7 @@ export function HrmsClient({
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight text-foreground">{meta.title}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{meta.title}</h1>
           <p className="text-sm text-muted-foreground mt-0.5">{meta.subtitle}</p>
         </div>
         {meta.cta && canTriggerCta && (
@@ -1053,7 +1053,7 @@ export function HrmsClient({
                     <tbody className="divide-y divide-border/70">
                       {rows.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="p-4">
+                          <td colSpan={isTlOrAbove ? 7 : 6} className="p-4">
                             <EmptyState
                               icon={Receipt}
                               title="No expenses recorded"
@@ -1282,13 +1282,13 @@ export function HrmsClient({
 
           const cellTone = (status: string | undefined) => {
             if (status === "present")
-              return "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100";
+              return "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400 dark:hover:bg-emerald-900/40";
             if (status === "absent")
-              return "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100";
+              return "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-900/40";
             if (status === "leave")
-              return "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100";
+              return "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-400 dark:hover:bg-amber-900/40";
             if (status === "half_day")
-              return "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100";
+              return "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-400 dark:hover:bg-sky-900/40";
             return "bg-card text-muted-foreground border-border hover:border-primary/40 hover:bg-muted/40";
           };
           const statusLetter = (status: string | undefined) =>
@@ -3235,8 +3235,8 @@ export function HrmsClient({
                 <div
                   className={`rounded-lg border px-3 py-2 text-xs space-y-0.5 ${
                     isManagerOrAdmin
-                      ? "border-sky-200 bg-sky-50/70 text-sky-800"
-                      : "border-amber-200 bg-amber-50 text-amber-800"
+                      ? "border-sky-200 bg-sky-50/70 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
+                      : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300"
                   }`}
                 >
                   <div>

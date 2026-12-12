@@ -14,6 +14,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { UNDERWRITING_CLASSES, UNDERWRITING_CLASS_LABELS } from "@/lib/underwriting";
+import { UnderwritingChecklistSettings } from "./UnderwritingChecklistSettings";
 
 interface UnderwritingRequest {
   id: string;
@@ -40,11 +42,13 @@ interface UnderwritingListClientProps {
     completed: number;
     won: number;
   };
+  canManageChecklist?: boolean;
 }
 
 export function UnderwritingListClient({
   initialRequests,
   kpis,
+  canManageChecklist = false,
 }: UnderwritingListClientProps) {
   const router = useRouter();
   const [searchTerm, setSearchTerm] = useState("");
@@ -69,31 +73,31 @@ export function UnderwritingListClient({
     const variants: Record<string, { label: string; className: string }> = {
       quotation_requested: {
         label: "Quotation Requested",
-        className: "bg-amber-100 text-amber-700",
+        className: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400",
       },
       quotation_received: {
         label: "Quotation Received",
-        className: "bg-blue-100 text-blue-700",
+        className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400",
       },
       information_required: {
         label: "Info Required",
-        className: "bg-orange-100 text-orange-700",
+        className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400",
       },
       payment_pending: {
         label: "Payment Pending",
-        className: "bg-purple-100 text-purple-700",
+        className: "bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-400",
       },
       completed: {
         label: "Completed",
-        className: "bg-teal-100 text-teal-700",
+        className: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-400",
       },
       won: {
         label: "Won",
-        className: "bg-emerald-100 text-emerald-700",
+        className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400",
       },
       policy_issued: {
         label: "Policy Issued",
-        className: "bg-green-100 text-green-700",
+        className: "bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400",
       },
     };
 
@@ -109,16 +113,7 @@ export function UnderwritingListClient({
   };
 
   const getClassLabel = (insuranceClass: string) => {
-    const labels: Record<string, string> = {
-      marine: "Marine",
-      fire: "Fire",
-      engineering: "Engineering",
-      health: "Health",
-      motor: "Motor",
-      miscellaneous: "Miscellaneous",
-      guarantee: "Guarantee",
-    };
-    return labels[insuranceClass] || insuranceClass;
+    return UNDERWRITING_CLASS_LABELS[insuranceClass] || insuranceClass;
   };
 
   return (
@@ -180,13 +175,11 @@ export function UnderwritingListClient({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Classes</SelectItem>
-            <SelectItem value="marine">Marine</SelectItem>
-            <SelectItem value="fire">Fire</SelectItem>
-            <SelectItem value="engineering">Engineering</SelectItem>
-            <SelectItem value="health">Health</SelectItem>
-            <SelectItem value="motor">Motor</SelectItem>
-            <SelectItem value="miscellaneous">Miscellaneous</SelectItem>
-            <SelectItem value="guarantee">Guarantee</SelectItem>
+            {UNDERWRITING_CLASSES.map((entry) => (
+              <SelectItem key={entry.value} value={entry.value}>
+                {entry.label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
         <Select value={statusFilter} onValueChange={setStatusFilter}>
@@ -208,6 +201,7 @@ export function UnderwritingListClient({
             <SelectItem value="policy_issued">Policy Issued</SelectItem>
           </SelectContent>
         </Select>
+        {canManageChecklist && <UnderwritingChecklistSettings />}
         <Button onClick={() => router.push("/operations/underwriting/new")}>
           <Plus className="mr-2 h-4 w-4" />
           New Request

@@ -1,15 +1,30 @@
 import { redirect } from "next/navigation";
 import {
+  getClientOptions,
   getCommissionPayablesList,
   getDispatchList,
+  getExpenseCategories,
   getEmployeePerformanceList,
   getExpensesList,
   getOperationsOverviewCounts,
+  getRefundExtras,
   getRefundsList,
   getReimbursementsList,
+  getReimbursementCategories,
   getUnderwritingList,
 } from "@/db/queries/operations.queries";
-import { assertManagementOrAdmin, getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import {
+  assertManagementOrAdmin,
+  assertPermission,
+  getPermissionLevels,
+  getServerVisibilityScope,
+  requireSession,
+} from "@/lib/rbac";
+import { levelAllows } from "@/lib/permissions";
+import { DispatchClient } from "@/components/operations/DispatchClient";
+import { ExpensesClient } from "@/components/operations/ExpensesClient";
+import { RefundsClient } from "@/components/operations/RefundsClient";
+import { ReimbursementsClient } from "@/components/operations/ReimbursementsClient";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Table,
@@ -47,6 +62,10 @@ export default async function OperationsSectionPage({
   try {
     if (MGMT_ONLY.has(section)) {
       await assertManagementOrAdmin();
+    } else if (section === "refunds") {
+      await assertPermission("refunds.view", "view");
+    } else if (section === "dispatch") {
+      await assertPermission("operations.dispatch", "view");
     } else {
       await requireSession();
     }
@@ -97,154 +116,112 @@ export default async function OperationsSectionPage({
   }
 
   if (section === "expenses") {
-    const rows = await getExpensesList();
+    const [rows, categories, levels] = await Promise.all([
+      getExpensesList(),
+      getExpenseCategories(),
+      getPermissionLevels(["operations.expenses"]),
+    ]);
+    const level = levels["operations.expenses"] ?? "none";
+
     return (
-      <OpsShell title={title} subtitle={`${rows.length} operating expenses.`}>
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead>Code</TableHead>
-              <TableHead>Vendor</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
-              <TableHead className="text-right">Tax</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="font-semibold">{r.expenseCode}</TableCell>
-                <TableCell>{r.vendor ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{fmtDate(r.expenseDate)}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">
-                  {fmtPKR(Number(r.amount))}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {fmtPKR(Number(r.taxAmount))}
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={r.approvalStatus} />
-                </TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && <EmptyRow colSpan={6} />}
-          </TableBody>
-        </Table>
-      </OpsShell>
+      <ExpensesClient
+        initialExpenses={rows}
+        categories={categories}
+        canAdd={levelAllows(level, "add")}
+        canExport={levelAllows(level, "view")}
+      />
     );
   }
 
   if (section === "reimbursements") {
-    const rows = await getReimbursementsList(scope);
+    const [rows, categories] = await Promise.all([
+      getReimbursementsList(scope),
+      getReimbursementCategories(),
+    ]);
     return (
-      <OpsShell title={title} subtitle={`${rows.length} reimbursement claims.`}>
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead>Code</TableHead>
-              <TableHead>Employee</TableHead>
-              <TableHead>Description</TableHead>
-              <TableHead>Date</TableHead>
-              <TableHead className="text-right">Amount</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="font-semibold">{r.requestCode}</TableCell>
-                <TableCell>{r.employeeName ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{r.description}</TableCell>
-                <TableCell className="text-muted-foreground">{fmtDate(r.expenseDate)}</TableCell>
-                <TableCell className="text-right font-medium tabular-nums">
-                  {fmtPKR(Number(r.amount))}
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={r.status} />
-                </TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && <EmptyRow colSpan={6} />}
-          </TableBody>
-        </Table>
-      </OpsShell>
+      <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+          <p className="text-sm text-muted-foreground">
+            {rows.length} reimbursement claims. Employees submit bills; Admin and
+            Management review, approve and settle.
+          </p>
+        </div>
+        <ReimbursementsClient
+          rows={rows}
+          categories={categories}
+          profileId={scope.profileId}
+          canReview={scope.all}
+          canDelete={scope.role === "admin"}
+        />
+      </div>
     );
   }
 
   if (section === "dispatch") {
-    const rows = await getDispatchList();
+    const [rows, clientRows, levels] = await Promise.all([
+      getDispatchList(),
+      getClientOptions(),
+      getPermissionLevels(["operations.dispatch"]),
+    ]);
+    const level = levels["operations.dispatch"] ?? "none";
+
     return (
-      <OpsShell title={title} subtitle={`${rows.length} dispatch records.`}>
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead>Client</TableHead>
-              <TableHead>Document Type</TableHead>
-              <TableHead>Tracking #</TableHead>
-              <TableHead>Dispatch Date</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="font-semibold">{r.clientName ?? "—"}</TableCell>
-                <TableCell>{r.documentType}</TableCell>
-                <TableCell className="text-muted-foreground">{r.trackingNumber ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">{fmtDate(r.dispatchDate)}</TableCell>
-                <TableCell>
-                  <StatusBadge status={r.documentStatus} />
-                </TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && <EmptyRow colSpan={5} />}
-          </TableBody>
-        </Table>
-      </OpsShell>
+      <DispatchClient
+        initialRecords={rows}
+        clientOptions={clientRows.map((client) => ({
+          value: client.id,
+          label: client.companyName || client.fullName || "Unnamed client",
+          sublabel: client.companyName ? (client.fullName ?? undefined) : undefined,
+        }))}
+        permissions={{
+          add: levelAllows(level, "add"),
+          edit: levelAllows(level, "edit"),
+          remove: levelAllows(level, "delete"),
+        }}
+      />
     );
   }
 
   if (section === "refunds") {
     const rows = await getRefundsList(scope);
+    const { remarks, documents } = await getRefundExtras(rows.map((row) => row.id));
+    const levels = await getPermissionLevels([
+      "refunds.add",
+      "refunds.edit",
+      "refunds.status",
+      "refunds.import",
+      "refunds.remarks",
+      "refunds.export",
+    ]);
+    const isManager = scope.role === "admin" || scope.role === "management";
+
     return (
-      <OpsShell title={title} subtitle={`${rows.length} refund records.`}>
-        <Table>
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead>Policy #</TableHead>
-              <TableHead>Name</TableHead>
-              <TableHead>DO</TableHead>
-              <TableHead>Process Date</TableHead>
-              <TableHead className="text-right">Premium</TableHead>
-              <TableHead className="text-right">Refunded</TableHead>
-              <TableHead>Status</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {rows.map((r) => (
-              <TableRow key={r.id}>
-                <TableCell className="font-semibold">{r.policyNo}</TableCell>
-                <TableCell>{r.name}</TableCell>
-                <TableCell className="text-muted-foreground">{r.doName ?? "—"}</TableCell>
-                <TableCell className="text-muted-foreground">
-                  {fmtDate(r.refundProcessDate)}
-                </TableCell>
-                <TableCell className="text-right tabular-nums">
-                  {fmtPKR(Number(r.premium))}
-                </TableCell>
-                <TableCell className="text-right font-medium tabular-nums">
-                  {fmtPKR(Number(r.refunded))}
-                </TableCell>
-                <TableCell>
-                  <StatusBadge status={r.status} />
-                </TableCell>
-              </TableRow>
-            ))}
-            {rows.length === 0 && <EmptyRow colSpan={7} />}
-          </TableBody>
-        </Table>
-      </OpsShell>
+      <RefundsClient
+        initialRefunds={rows.map((row) => ({
+          id: row.id,
+          srNo: row.srNo ?? null,
+          name: row.name,
+          policyNo: row.policyNo,
+          agentName: row.agentName ?? null,
+          doName: row.doName ?? null,
+          premium: row.premium,
+          refunded: row.refunded,
+          refundProcessDate: row.refundProcessDate ?? null,
+          status: row.status,
+          remarks: remarks.get(row.id) ?? "",
+          documents: documents.filter((doc) => doc.refundId === row.id),
+        }))}
+        permissions={{
+          add: levelAllows(levels["refunds.add"] ?? "none", "add"),
+          edit: levelAllows(levels["refunds.edit"] ?? "none", "edit"),
+          status: levelAllows(levels["refunds.status"] ?? "none", "edit"),
+          import: levelAllows(levels["refunds.import"] ?? "none", "add"),
+          remarks: levelAllows(levels["refunds.remarks"] ?? "none", "view"),
+          export: levelAllows(levels["refunds.export"] ?? "none", "view"),
+          remove: isManager,
+        }}
+      />
     );
   }
 

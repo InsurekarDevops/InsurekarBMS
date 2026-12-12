@@ -94,6 +94,8 @@ export async function getInvoicesList(scope: ServerVisibilityScope, params?: Pag
         rejectedAt: invoices.rejectedAt,
         sentAt: invoices.sentAt,
         rejectionReason: invoices.rejectionReason,
+        paidDate: invoices.paidDate,
+        paymentReference: invoices.paymentReference,
       })
       .from(invoices)
       .innerJoin(receivables, eq(invoices.receivableId, receivables.id))
@@ -128,6 +130,8 @@ export async function getInvoiceApprovalQueue() {
       rejectedAt: invoices.rejectedAt,
       sentAt: invoices.sentAt,
       rejectionReason: invoices.rejectionReason,
+      paidDate: invoices.paidDate,
+      paymentReference: invoices.paymentReference,
       clientId: invoices.clientId,
       clientName: clients.fullName,
       clientCompany: clients.companyName,
@@ -141,6 +145,21 @@ export async function getInvoiceApprovalQueue() {
     .leftJoin(profiles, eq(invoices.createdBy, profiles.id))
     .orderBy(desc(invoices.createdAt))
     .limit(200);
+}
+
+/** Deals + client display name for the manual invoice form. */
+export async function getInvoiceDealOptions() {
+  return db
+    .select({
+      id: deals.id,
+      dealNumber: deals.dealNumber,
+      clientName: clients.companyName,
+      clientFullName: clients.fullName,
+    })
+    .from(deals)
+    .leftJoin(clients, eq(deals.clientId, clients.id))
+    .orderBy(desc(deals.createdAt))
+    .limit(500);
 }
 
 export async function getPaymentsList(scope: ServerVisibilityScope, params?: PageQuery) {
@@ -194,6 +213,8 @@ export async function getPayablesList(categoryFilter?: "b2b_commission", params?
         dealId: payables.dealId,
         dealNumber: deals.dealNumber,
         expenseId: payables.expenseId,
+        taxRecordId: payables.taxRecordId,
+        commissionPayableId: payables.commissionPayableId,
         description: payables.description,
         originalAmount: payables.originalAmount,
         paidAmount: payables.paidAmount,

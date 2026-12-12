@@ -1,6 +1,7 @@
 import { Metadata } from "next";
 import { FileSearch } from "lucide-react";
 import { requireSession } from "@/lib/rbac";
+import { getClientOptions } from "@/db/queries/operations.queries";
 import { NewUnderwritingRequestClient } from "@/components/operations/NewUnderwritingRequestClient";
 
 export const metadata: Metadata = {
@@ -10,6 +11,7 @@ export const metadata: Metadata = {
 
 export default async function NewUnderwritingRequestPage() {
   await requireSession();
+  const clients = await getClientOptions();
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
@@ -27,7 +29,7 @@ export default async function NewUnderwritingRequestPage() {
         </div>
       </div>
 
-      <NewUnderwritingRequestClient />
+      <NewUnderwritingRequestClient clients={clients} />
     </div>
   );
 }

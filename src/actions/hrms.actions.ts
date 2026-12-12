@@ -517,7 +517,7 @@ export async function attachExpenseReceiptAction(input: {
   receiptName: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
     const parsed = z
       .object({
         expenseId: z.string().uuid(),
@@ -957,15 +957,18 @@ export async function markAttendanceAction(input: {
     // Attendance role matrix:
     //   admin       - mark anyone (today or past), correct and delete
     //   management  - read-only
-    //   team_lead   - mark own attendance for today only, view their teams
+    //   team_lead   - no attendance access (client brief)
     //   do          - mark own attendance for today only, view own only
     if (session.role === "management") {
       throw new Error("Forbidden: Your role has read-only access to attendance.");
     }
+    if (session.role === "team_lead") {
+      throw new Error("Forbidden: Attendance is not available for your role.");
+    }
     if (parsed.attendanceDate > todayIso) {
       throw new Error("Validation: Attendance cannot be marked for a future date.");
     }
-    if (session.role === "team_lead" || session.role === "do") {
+    if (session.role === "do") {
       if (targetProfileId !== session.profileId) {
         throw new Error("Forbidden: You can only mark your own attendance.");
       }

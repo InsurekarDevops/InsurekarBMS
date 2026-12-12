@@ -15,6 +15,7 @@ export const ALLOWED_FOLDERS = [
   "refunds",
   "expenses",
   "employees",
+  "reimbursements",
   "general",
 ] as const;
 

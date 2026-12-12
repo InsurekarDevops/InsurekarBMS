@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, numeric, integer, date, timestamp } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, numeric, integer, date, timestamp, jsonb } from "drizzle-orm/pg-core";
 import { payableCategoryEnum, invoiceStatusEnum } from "./enums";
 import { profiles, teams } from "./auth";
 import { clients } from "./clients";
@@ -46,8 +46,28 @@ export const invoices = pgTable("invoices", {
   rejectionReason: text("rejection_reason"),
   sentBy: uuid("sent_by").references(() => profiles.id, { onDelete: "set null" }),
   sentAt: timestamp("sent_at", { withTimezone: true }),
+  paidDate: date("paid_date"),
+  paymentReference: text("payment_reference"),
+  settledBy: uuid("settled_by").references(() => profiles.id, { onDelete: "set null" }),
+  settledAt: timestamp("settled_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * Append-only audit trail for accounts mutations (invoice settlement, payment
+ * corrections). The payment-correction trigger also writes here (migration
+ * 0002), which is why the table is declared here rather than in support.ts.
+ */
+export const accountsAuditLog = pgTable("accounts_audit_log", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  entityType: text("entity_type").notNull(),
+  entityId: uuid("entity_id").notNull(),
+  action: text("action").notNull(),
+  actorId: uuid("actor_id"),
+  oldValue: jsonb("old_value"),
+  newValue: jsonb("new_value"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const payments = pgTable("payments", {
@@ -58,7 +78,13 @@ export const payments = pgTable("payments", {
   paymentDate: date("payment_date").notNull(),
   paymentMethod: text("payment_method").notNull().default("bank_transfer"),
   transactionReference: text("transaction_reference"),
+  ibftReference: text("ibft_reference"),
+  chequeNumber: text("cheque_number"),
+  cashVoucherNumber: text("cash_voucher_number"),
   receivingBank: text("receiving_bank"),
+  receivingAccount: text("receiving_account"),
+  receivedBy: uuid("received_by").references(() => profiles.id, { onDelete: "set null" }),
+  attachmentUrl: text("attachment_url"),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

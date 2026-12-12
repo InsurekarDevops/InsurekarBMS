@@ -7,6 +7,7 @@ import { BarChart3, LayoutGrid, MessageSquarePlus, RotateCcw } from "lucide-reac
 import { toast } from "sonner";
 import { addDealStageRemarkAction, updateDealStageAction } from "@/actions/deals.actions";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
+import { MultiSearchSelect } from "@/components/shared/MultiSearchSelect";
 import { TableExportButton } from "@/components/shared/TableExportButton";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -90,7 +91,7 @@ const STAGE_COLORS: Record<string, string> = {
 const stageColor = (stage: PipelineStage) => {
   if (stage.isWon) return "#2dbf9a";
   if (stage.isLost) return "#ef4444";
-  return STAGE_COLORS[stage.name.trim().toLowerCase()] ?? "hsl(var(--muted-foreground))";
+  return STAGE_COLORS[stage.name.trim().toLowerCase()] ?? "var(--muted-foreground)";
 };
 
 interface PipelineClientProps {
@@ -114,7 +115,8 @@ export function PipelineClient({
   const [view, setView] = useState<"kanban" | "funnel">("kanban");
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
   const [selectedCity, setSelectedCity] = useState<string>("all");
-  const [selectedStageId, setSelectedStageId] = useState<string>("all");
+  // Empty array = no stage filter (all stages), matching the old "all" value.
+  const [selectedStageIds, setSelectedStageIds] = useState<string[]>([]);
   const [showEmptyStages, setShowEmptyStages] = useState<boolean>(true);
   const [dragDeal, setDragDeal] = useState<PipelineDeal | null>(null);
   const [dropTargetStageId, setDropTargetStageId] = useState<string | null>(null);
@@ -228,10 +230,7 @@ export function PipelineClient({
   }, [deals, clientMap]);
 
   const stageOptions = useMemo(
-    () => [
-      { value: "all", label: "All stages" },
-      ...stages.map((s) => ({ value: s.id, label: s.name })),
-    ],
+    () => stages.map((s) => ({ value: s.id, label: s.name })),
     [stages],
   );
 
@@ -244,20 +243,22 @@ export function PipelineClient({
         const c = (d.city || (d.clientId ? clientMap.get(d.clientId)?.city : null) || "").trim();
         if (c.toLowerCase() !== selectedCity.toLowerCase()) return false;
       }
-      if (selectedStageId !== "all" && d.stageId !== selectedStageId) {
+      if (selectedStageIds.length > 0 && (!d.stageId || !selectedStageIds.includes(d.stageId))) {
         return false;
       }
       return true;
     });
-  }, [deals, selectedUserId, selectedCity, selectedStageId, clientMap]);
+  }, [deals, selectedUserId, selectedCity, selectedStageIds, clientMap]);
 
   const visibleStages = useMemo(() => {
-    const base =
-      selectedStageId === "all" ? stages : stages.filter((s) => s.id === selectedStageId);
-    if (showEmptyStages || selectedStageId !== "all") return base;
+    const hasStageFilter = selectedStageIds.length > 0;
+    const base = hasStageFilter
+      ? stages.filter((s) => selectedStageIds.includes(s.id))
+      : stages;
+    if (showEmptyStages || hasStageFilter) return base;
     const nonEmpty = base.filter((s) => filteredDeals.some((d) => d.stageId === s.id));
     return nonEmpty.length > 0 ? nonEmpty : base;
-  }, [stages, selectedStageId, showEmptyStages, filteredDeals]);
+  }, [stages, selectedStageIds, showEmptyStages, filteredDeals]);
 
   const handleAddRemark = () => {
     if (!activeDeal || !remarkText.trim()) return;
@@ -323,8 +324,8 @@ export function PipelineClient({
               variant="secondary"
               className={`text-[10px] px-1.5 py-0 ${
                 isRenewal
-                  ? "bg-amber-50 text-amber-700 border-amber-200"
-                  : "bg-sky-50 text-sky-700 border-sky-200"
+                  ? "bg-amber-50 text-amber-700 border-amber-200 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-400"
+                  : "bg-sky-50 text-sky-700 border-sky-200 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-400"
               }`}
             >
               {isRenewal ? "Renewal" : "Fresh"}
@@ -439,7 +440,7 @@ export function PipelineClient({
                 const active = [
                   selectedUserId !== "all",
                   selectedCity !== "all",
-                  selectedStageId !== "all",
+                  selectedStageIds.length > 0,
                 ].filter(Boolean).length;
                 return active > 0 ? ` · ${active}` : "";
               })()}
@@ -460,11 +461,12 @@ export function PipelineClient({
               options={cityOptions}
               placeholder="All cities"
             />
-            <SearchableSelect
-              value={selectedStageId}
-              onValueChange={setSelectedStageId}
+            <MultiSearchSelect
+              values={selectedStageIds}
+              onChange={setSelectedStageIds}
               options={stageOptions}
               placeholder="All stages"
+              countLabel={(count) => `${count} stages`}
             />
             <Button
               type="button"
@@ -484,7 +486,7 @@ export function PipelineClient({
                 onClick={() => {
                   setSelectedUserId("all");
                   setSelectedCity("all");
-                  setSelectedStageId("all");
+                  setSelectedStageIds([]);
                   setShowEmptyStages(false);
                 }}
               >

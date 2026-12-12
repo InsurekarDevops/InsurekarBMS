@@ -367,8 +367,8 @@ export function EmployeeProfileClient({
         <div
           className={`flex items-center gap-2.5 rounded-lg border px-4 py-3 text-sm ${
             cnicAlert.expired
-              ? "border-rose-300 bg-rose-50 text-rose-800"
-              : "border-amber-300 bg-amber-50 text-amber-900"
+              ? "border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-300"
+              : "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300"
           }`}
         >
           <AlertTriangle className="h-4 w-4 shrink-0" />
@@ -675,12 +675,12 @@ export function EmployeeProfileClient({
               <table className="w-full text-xs">
                 <thead className="bg-muted/50">
                   <tr>
-                    <th className="text-left p-2.5">Name</th>
-                    <th className="text-left p-2.5">Relationship</th>
-                    <th className="text-left p-2.5">CNIC</th>
-                    <th className="text-left p-2.5">DOB</th>
-                    <th className="text-left p-2.5">Nominee</th>
-                    <th className="p-2.5" />
+                    <th className="font-medium text-left p-2.5">Name</th>
+                    <th className="font-medium text-left p-2.5">Relationship</th>
+                    <th className="font-medium text-left p-2.5">CNIC</th>
+                    <th className="font-medium text-left p-2.5">DOB</th>
+                    <th className="font-medium text-left p-2.5">Nominee</th>
+                    <th className="font-medium p-2.5" />
                   </tr>
                 </thead>
                 <tbody>

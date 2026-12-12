@@ -215,10 +215,10 @@ export default async function IncomePage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-3">Insurance Company</th>
-                <th className="text-right px-4 py-3">Won Deals</th>
-                <th className="text-right px-4 py-3">Gross Premium</th>
-                <th className="text-right px-4 py-3">Tagged Business</th>
+                <th className="font-medium text-left px-4 py-3">Insurance Company</th>
+                <th className="font-medium text-right px-4 py-3">Won Deals</th>
+                <th className="font-medium text-right px-4 py-3">Gross Premium</th>
+                <th className="font-medium text-right px-4 py-3">Tagged Business</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

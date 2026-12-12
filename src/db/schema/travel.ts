@@ -65,6 +65,20 @@ export const travelPostings = pgTable("travel_postings", {
     .notNull(),
 });
 
+/**
+ * Private Admin/Management delivery tracking for a travel posting. Kept apart
+ * from `travel_postings` so a DO can never read or write the sent flag
+ * (migration 0005 owns the table, policies and trigger).
+ */
+export const travelPostingDeliveryStatus = pgTable("travel_posting_delivery_status", {
+  postingId: uuid("posting_id")
+    .primaryKey()
+    .references(() => travelPostings.id, { onDelete: "cascade" }),
+  sentStatus: text("sent_status").notNull().default("unsent"),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
 export const travelPostingRows = pgTable("travel_posting_rows", {
   id: uuid("id").primaryKey().defaultRandom(),
   postingId: uuid("posting_id")

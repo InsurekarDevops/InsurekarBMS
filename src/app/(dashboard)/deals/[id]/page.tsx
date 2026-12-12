@@ -10,6 +10,7 @@ import {
   dealStageRemarks,
   dealStages,
   deals,
+  emailHistory,
   insuranceCompanies,
   insuranceTypes,
   invoices,
@@ -18,11 +19,13 @@ import {
   tasks,
   teams,
   tickets,
+  travelPostingDeliveryStatus,
   travelPostingRows,
   travelPostings,
   travelTransfers,
 } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
+import { postingSentStatus } from "@/lib/travel-posting-status";
 import { DealDetailClient } from "@/components/deals/DealDetailClient";
 
 export const dynamic = "force-dynamic";
@@ -193,6 +196,16 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         .where(eq(travelPostingRows.postingId, travelPostingRow.id))
         .orderBy(asc(travelPostingRows.createdAt))
     : [];
+  // Delivery tracking is Admin/Management only, so it is not even queried for
+  // anyone else (the table's policies are the second line of defence).
+  const canTrackPosting =
+    scope.role === "admin" || scope.role === "management";
+  const postingStatusRow =
+    travelPostingRow && canTrackPosting
+      ? await db.query.travelPostingDeliveryStatus.findFirst({
+          where: eq(travelPostingDeliveryStatus.postingId, travelPostingRow.id),
+        })
+      : undefined;
   const policyItems = await db
     .select()
     .from(dealPolicies)
@@ -208,6 +221,12 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
     .from(dealStageRemarks)
     .where(eq(dealStageRemarks.dealId, deal.id))
     .orderBy(desc(dealStageRemarks.createdAt));
+  const emailRows = await db
+    .select()
+    .from(emailHistory)
+    .where(eq(emailHistory.dealId, deal.id))
+    .orderBy(desc(emailHistory.createdAt))
+    .limit(50);
   const transferRows = await db
     .select()
     .from(travelTransfers)
@@ -225,6 +244,9 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
     <DealDetailClient
       userRole={scope.role}
       travelPostingApprovalRequired={travelRowItems.some((r) => r.commissionApproval)}
+      travelPostingId={travelPostingRow?.id ?? null}
+      travelPostingSentStatus={postingSentStatus(postingStatusRow?.sentStatus)}
+      canManagePostingStatus={canTrackPosting}
       travelRows={travelRowItems.map((r) => ({
         id: r.id,
         travelAgent: r.travelAgent ?? "",
@@ -263,6 +285,15 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         remark: r.remark,
         createdByName: r.createdBy ? (profileMap.get(r.createdBy) ?? "User") : "User",
         createdAt: r.createdAt.toISOString(),
+      }))}
+      emailLog={emailRows.map((entry) => ({
+        id: entry.id,
+        recipient: entry.recipient,
+        subject: entry.subject,
+        body: entry.body,
+        status: entry.status,
+        sentByName: entry.sentBy ? (profileMap.get(entry.sentBy) ?? "User") : "System",
+        createdAt: entry.createdAt.toISOString(),
       }))}
       deal={{
         id: deal.id,

@@ -20,6 +20,7 @@ export default async function ClientsPage({
       clients={clientsPage.items}
       pagination={
         <TablePagination
+          key="pagination"
           total={clientsPage.totalCount}
           page={page}
           pageSize={pageSize}

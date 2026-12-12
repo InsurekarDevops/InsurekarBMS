@@ -142,13 +142,13 @@ export function TasksClient({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-3">Task</th>
-                <th className="text-left px-4 py-3">Timeline</th>
-                <th className="text-left px-4 py-3">Priority</th>
-                <th className="text-left px-4 py-3">Client</th>
-                <th className="text-left px-4 py-3">Created by</th>
-                <th className="text-left px-4 py-3">Status</th>
-                <th className="text-right px-4 py-3">Actions</th>
+                <th className="font-medium text-left px-4 py-3">Task</th>
+                <th className="font-medium text-left px-4 py-3">Timeline</th>
+                <th className="font-medium text-left px-4 py-3">Priority</th>
+                <th className="font-medium text-left px-4 py-3">Client</th>
+                <th className="font-medium text-left px-4 py-3">Created by</th>
+                <th className="font-medium text-left px-4 py-3">Status</th>
+                <th className="font-medium text-right px-4 py-3">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

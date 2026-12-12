@@ -58,6 +58,7 @@ export default async function DealsPage({
       }))}
       pagination={
         <TablePagination
+          key="pagination"
           total={dealsPage.totalCount}
           page={page}
           pageSize={pageSize}

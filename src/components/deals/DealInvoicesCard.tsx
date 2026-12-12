@@ -28,10 +28,10 @@ export function DealInvoicesCard({ invoices }: { invoices: DealInvoiceItem[] }) 
             <table className="w-full text-xs">
               <thead className="bg-muted/50">
                 <tr>
-                  <th className="text-left p-2">Invoice #</th>
-                  <th className="text-left p-2">Status</th>
-                  <th className="text-right p-2">Total Amount</th>
-                  <th className="text-right p-2">Issued</th>
+                  <th className="font-medium text-left p-2">Invoice #</th>
+                  <th className="font-medium text-left p-2">Status</th>
+                  <th className="font-medium text-right p-2">Total Amount</th>
+                  <th className="font-medium text-right p-2">Issued</th>
                 </tr>
               </thead>
               <tbody>
