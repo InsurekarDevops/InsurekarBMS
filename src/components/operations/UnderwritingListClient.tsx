@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { format } from "date-fns";
-import { Plus, Search, Filter } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,7 +14,21 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { UNDERWRITING_CLASSES, UNDERWRITING_CLASS_LABELS } from "@/lib/underwriting";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  UNDERWRITING_CLASSES,
+  UNDERWRITING_CLASS_LABELS,
+  UNDERWRITING_STATUS_LABELS,
+  UNDERWRITING_STATUS_STYLES,
+} from "@/lib/underwriting";
 import { UnderwritingChecklistSettings } from "./UnderwritingChecklistSettings";
 
 interface UnderwritingRequest {
@@ -45,6 +59,15 @@ interface UnderwritingListClientProps {
   canManageChecklist?: boolean;
 }
 
+const KPI_ROWS = [
+  { key: "total", label: "Total Requests" },
+  { key: "pending", label: "Pending" },
+  { key: "infoRequired", label: "Info Required" },
+  { key: "paymentPending", label: "Payment Pending" },
+  { key: "completed", label: "Completed" },
+  { key: "won", label: "Won" },
+] as const;
+
 export function UnderwritingListClient({
   initialRequests,
   kpis,
@@ -70,44 +93,12 @@ export function UnderwritingListClient({
   });
 
   const getStatusBadge = (status: string) => {
-    const variants: Record<string, { label: string; className: string }> = {
-      quotation_requested: {
-        label: "Quotation Requested",
-        className: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400",
-      },
-      quotation_received: {
-        label: "Quotation Received",
-        className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400",
-      },
-      information_required: {
-        label: "Info Required",
-        className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400",
-      },
-      payment_pending: {
-        label: "Payment Pending",
-        className: "bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-400",
-      },
-      completed: {
-        label: "Completed",
-        className: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-400",
-      },
-      won: {
-        label: "Won",
-        className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400",
-      },
-      policy_issued: {
-        label: "Policy Issued",
-        className: "bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400",
-      },
-    };
-
-    const config = variants[status] || {
-      label: status,
-      className: "bg-muted text-foreground",
-    };
     return (
-      <Badge variant="secondary" className={config.className}>
-        {config.label}
+      <Badge
+        variant="secondary"
+        className={UNDERWRITING_STATUS_STYLES[status] ?? "bg-muted text-foreground"}
+      >
+        {UNDERWRITING_STATUS_LABELS[status] ?? status}
       </Badge>
     );
   };
@@ -119,43 +110,17 @@ export function UnderwritingListClient({
   return (
     <div className="space-y-6">
       {/* KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Total Requests</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {kpis.total}
-          </div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Pending</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {kpis.pending}
-          </div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Info Required</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {kpis.infoRequired}
-          </div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Payment Pending</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {kpis.paymentPending}
-          </div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Completed</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {kpis.completed}
-          </div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Won</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">
-            {kpis.won}
-          </div>
-        </div>
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        {KPI_ROWS.map((entry) => (
+          <Card key={entry.key}>
+            <CardContent className="p-4">
+              <div className="text-xs text-muted-foreground">{entry.label}</div>
+              <div className="mt-1 text-xl font-semibold tabular-nums">
+                {kpis[entry.key]}
+              </div>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
       {/* Filters & New Button */}
@@ -209,60 +174,44 @@ export function UnderwritingListClient({
       </div>
 
       {/* Requests Table */}
-      <div className="rounded-lg border">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Request #
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Client
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Class
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Product
-                </th>
-                <th className="px-4 py-3 text-right text-sm font-medium">
-                  Est. Premium
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Status
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Agent
-                </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
-                  Date
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y">
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>Request #</TableHead>
+                <TableHead>Client</TableHead>
+                <TableHead>Class</TableHead>
+                <TableHead>Product</TableHead>
+                <TableHead className="text-right">Est. Premium</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Agent</TableHead>
+                <TableHead>Date</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {filteredRequests.length === 0 ? (
-                <tr>
-                  <td
+                <TableRow className="hover:bg-transparent">
+                  <TableCell
                     colSpan={8}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
+                    className="py-8 text-center text-muted-foreground"
                   >
                     No requests found
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ) : (
                 filteredRequests.map((req) => (
-                  <tr
+                  <TableRow
                     key={req.id}
-                    className="cursor-pointer hover:bg-muted/30"
+                    className="cursor-pointer"
                     onClick={() =>
                       router.push(`/operations/underwriting/${req.id}`)
                     }
                   >
-                    <td className="px-4 py-3 font-mono text-sm font-medium">
+                    <TableCell className="font-mono text-xs font-medium">
                       {req.requestNo || "—"}
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell>
                       <div className="font-medium">
                         {req.clientName || "—"}
                       </div>
@@ -271,14 +220,10 @@ export function UnderwritingListClient({
                           {req.clientCompany}
                         </div>
                       )}
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      {getClassLabel(req.insuranceClass)}
-                    </td>
-                    <td className="px-4 py-3 text-sm">
-                      {req.product || "—"}
-                    </td>
-                    <td className="px-4 py-3 text-right font-medium tabular-nums">
+                    </TableCell>
+                    <TableCell>{getClassLabel(req.insuranceClass)}</TableCell>
+                    <TableCell>{req.product || "—"}</TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
                       {req.estimatedPremium
                         ? parseFloat(req.estimatedPremium).toLocaleString(
                             "en-PK",
@@ -289,21 +234,19 @@ export function UnderwritingListClient({
                             }
                           )
                         : "—"}
-                    </td>
-                    <td className="px-4 py-3">{getStatusBadge(req.status)}</td>
-                    <td className="px-4 py-3 text-sm">
-                      {req.agentName || "—"}
-                    </td>
-                    <td className="px-4 py-3 text-sm tabular-nums">
+                    </TableCell>
+                    <TableCell>{getStatusBadge(req.status)}</TableCell>
+                    <TableCell>{req.agentName || "—"}</TableCell>
+                    <TableCell className="tabular-nums text-muted-foreground">
                       {format(new Date(req.requestDate), "dd MMM yyyy")}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { CheckCircle2, Eye, Plus, Receipt, Trash2, XCircle } from "lucide-react"
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -228,7 +229,8 @@ export function ReimbursementsClient({
         </Button>
       </div>
 
-      <div className="rounded-lg border">
+      <Card>
+        <CardContent className="p-0">
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
@@ -326,7 +328,8 @@ export function ReimbursementsClient({
             )}
           </TableBody>
         </Table>
-      </div>
+        </CardContent>
+      </Card>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         <DialogContent className="max-w-xl">

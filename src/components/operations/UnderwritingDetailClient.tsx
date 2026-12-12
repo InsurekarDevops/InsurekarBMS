@@ -29,6 +29,8 @@ import {
   REQUIREMENT_STATUS_LABELS,
   REQUIREMENT_STATUS_STYLES,
   UNDERWRITING_STATUSES,
+  UNDERWRITING_STATUS_LABELS,
+  UNDERWRITING_STATUS_STYLES,
   type UnderwritingStatus,
 } from "@/lib/underwriting";
 import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
@@ -195,44 +197,12 @@ export function UnderwritingDetailClient({
   };
 
   const getStatusBadge = (status: string) => {
-    const variants: Record<string, { label: string; className: string }> = {
-      quotation_requested: {
-        label: "Quotation Requested",
-        className: "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400",
-      },
-      quotation_received: {
-        label: "Quotation Received",
-        className: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400",
-      },
-      information_required: {
-        label: "Info Required",
-        className: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-400",
-      },
-      payment_pending: {
-        label: "Payment Pending",
-        className: "bg-purple-100 text-purple-700 dark:bg-purple-950/40 dark:text-purple-400",
-      },
-      completed: {
-        label: "Completed",
-        className: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-400",
-      },
-      won: {
-        label: "Won",
-        className: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400",
-      },
-      policy_issued: {
-        label: "Policy Issued",
-        className: "bg-green-100 text-green-700 dark:bg-green-950/40 dark:text-green-400",
-      },
-    };
-
-    const config = variants[status] || {
-      label: status,
-      className: "bg-muted text-foreground",
-    };
     return (
-      <Badge variant="secondary" className={config.className}>
-        {config.label}
+      <Badge
+        variant="secondary"
+        className={UNDERWRITING_STATUS_STYLES[status] ?? "bg-muted text-foreground"}
+      >
+        {UNDERWRITING_STATUS_LABELS[status] ?? status}
       </Badge>
     );
   };
