@@ -3,6 +3,13 @@
 import * as React from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -396,21 +403,24 @@ export function TravelBulkPolicies({
               </div>
               <div className="col-span-2 space-y-1.5">
                 <Label className="text-xs">Mode</Label>
-                <select
-                  value={transfer.transferMode}
-                  onChange={(e) =>
-                    handleUpdateTransfer(transfer.id, "transferMode", e.target.value)
+                <Select
+                  value={transfer.transferMode || "bank_transfer"}
+                  onValueChange={(v) =>
+                    handleUpdateTransfer(transfer.id, "transferMode", v)
                   }
                   disabled={disabled}
-                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
                 >
-                  <option value="">Select...</option>
-                  <option value="bank_transfer">Bank Transfer</option>
-                  <option value="cheque">Cheque</option>
-                  <option value="cash">Cash</option>
-                  <option value="online">Online</option>
-                  <option value="other">Other</option>
-                </select>
+                  <SelectTrigger className="h-8 w-full text-xs">
+                    <SelectValue placeholder="Select..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="bank_transfer">Bank Transfer</SelectItem>
+                    <SelectItem value="cheque">Cheque</SelectItem>
+                    <SelectItem value="cash">Cash</SelectItem>
+                    <SelectItem value="online">Online</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <div className="col-span-2 space-y-1.5">
                 <Label className="text-xs">Reference</Label>

@@ -397,17 +397,21 @@ export function DealTravelAndBulkPoliciesCard({
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <Input type="date" value={trDate} onChange={(e) => setTrDate(e.target.value)} />
-              <select
+              <Select
                 value={trMode}
-                onChange={(e) => setTrMode(e.target.value as TravelTransferMode)}
-                className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                onValueChange={(v) => setTrMode(v as TravelTransferMode)}
               >
-                <option value="bank_transfer">Bank Transfer</option>
-                <option value="cheque">Cheque</option>
-                <option value="cash">Cash</option>
-                <option value="online">Online</option>
-                <option value="other">Other</option>
-              </select>
+                <SelectTrigger className="h-9 w-full text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="bank_transfer">Bank Transfer</SelectItem>
+                  <SelectItem value="cheque">Cheque</SelectItem>
+                  <SelectItem value="cash">Cash</SelectItem>
+                  <SelectItem value="online">Online</SelectItem>
+                  <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
               <Input
                 placeholder="TID / Ref"
                 value={trRef}

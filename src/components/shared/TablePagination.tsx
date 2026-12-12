@@ -4,6 +4,13 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PAGE_SIZES, paginationMeta } from "@/lib/pagination";
 
 interface TablePaginationProps {
@@ -53,21 +60,24 @@ export function TablePagination({ total, page, pageSize, unit = "records" }: Tab
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <label className="flex items-center gap-2">
+        <div className="flex items-center gap-2">
           <span>Rows per page</span>
-          <select
-            aria-label="Rows per page"
-            value={meta.pageSize}
-            onChange={(e) => goto(1, Number(e.target.value))}
-            className="h-8 rounded-md border border-input bg-background px-2 text-xs focus:outline-none focus:ring-2 focus:ring-ring"
+          <Select
+            value={String(meta.pageSize)}
+            onValueChange={(v) => goto(1, Number(v))}
           >
-            {PAGE_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </label>
+            <SelectTrigger aria-label="Rows per page" className="h-8 w-[72px] text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PAGE_SIZES.map((size) => (
+                <SelectItem key={size} value={String(size)}>
+                  {size}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
 
         <span className="tabular-nums">
           Page {meta.page} of {meta.totalPages}
