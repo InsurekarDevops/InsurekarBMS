@@ -39,6 +39,7 @@ import {
   checkTravelPolicyConflict,
   validatePolicyNumberBatch,
 } from "@/lib/services/duplicate-detection.service";
+import { notifyUserSafe } from "@/lib/services/notifications.service";
 
 // Humans type "1,000", "PKR 1 000", "12.5%" etc. Strip presentation characters
 // before validating so a grouped amount is never rejected as invalid currency.
@@ -583,6 +584,21 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
     revalidatePath("/deals");
     revalidatePath("/dashboard");
     revalidateTag("dashboard", { expire: 0 });
+
+    // Bell: only when someone else owns the new deal.
+    if (created.assignedDoId && created.assignedDoId !== session.profileId) {
+      await notifyUserSafe({
+        userId: created.assignedDoId,
+        type: "deal_assigned",
+        title: "Deal assigned",
+        body: `${created.dealNumber} · ${created.dealType === "renewal" ? "Renewal" : "Fresh"}`,
+        href: `/deals/${created.id}`,
+        entityType: "deal",
+        entityId: created.id,
+        actorId: session.profileId,
+      });
+    }
+
     return { dealId: created.id, dealNumber: created.dealNumber };
   });
 }
@@ -1138,8 +1154,12 @@ const AssignDealOwnerSchema = z.object({
 
 export async function assignDealOwnerAction(input: z.infer<typeof AssignDealOwnerSchema>) {
   return safeActionHandler(async () => {
-    await assertAdmin();
+    const session = await assertAdmin();
     const { dealId, field, userId } = AssignDealOwnerSchema.parse(input);
+    const [deal] = await db
+      .select({ dealNumber: deals.dealNumber })
+      .from(deals)
+      .where(eq(deals.id, dealId));
     await db
       .update(deals)
       .set({
@@ -1147,6 +1167,20 @@ export async function assignDealOwnerAction(input: z.infer<typeof AssignDealOwne
         updatedAt: new Date(),
       })
       .where(eq(deals.id, dealId));
+
+    if (userId !== session.profileId) {
+      await notifyUserSafe({
+        userId,
+        type: "deal_assigned",
+        title: field === "assignedDoId" ? "Deal assigned" : "Deal team updated",
+        body: deal?.dealNumber ? `Deal ${deal.dealNumber}` : "A deal was assigned to you",
+        href: `/deals/${dealId}`,
+        entityType: "deal",
+        entityId: dealId,
+        actorId: session.profileId,
+      });
+    }
+
     revalidatePath("/leads/unassigned");
     revalidatePath("/deals");
     return { updated: true };

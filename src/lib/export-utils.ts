@@ -1,6 +1,10 @@
 "use client";
 
-import ExcelJS from "exceljs";
+// Browser build of ExcelJS. The package default (`dist/es5/index.js`) pulls in
+// `archiver` → Node's `fs`/`glob`, which Turbopack refuses to bundle for the
+// client and which took every page rendering `TableExportButton` down with a
+// 500. The pre-bundled browser artifact has no Node built-ins.
+import ExcelJS from "exceljs/dist/exceljs.min.js";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
@@ -137,7 +141,7 @@ export async function exportToBrandedPdf({
       body: summaryPairs.map((p) => [p.label, p.value]),
     });
     cursorY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY
-      ? ((doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6)
+      ? (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 6
       : cursorY + 20;
   }
 

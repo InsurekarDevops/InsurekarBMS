@@ -2,7 +2,7 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import { ACTIVITY_COOKIE_NAME, evaluateIdleState } from "@/lib/session-idle";
 
-const PUBLIC_PREFIXES = ["/sign-in", "/api/webhooks"];
+const PUBLIC_PREFIXES = ["/sign-in", "/api/webhooks", "/api/cron"];
 
 function isPublicPath(pathname: string): boolean {
   return PUBLIC_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -25,6 +25,10 @@ function isPublicPath(pathname: string): boolean {
  *
  * Add a rule here only when it removes work before the app boots. Anything that
  * decides *what data a user may see* belongs in rbac.ts.
+ *
+ * `/api/cron` is public because Vercel Cron authenticates with
+ * `Authorization: Bearer $CRON_SECRET`, not a user session. Every route under
+ * it validates that secret itself and answers 401/503 otherwise.
  */
 export default clerkMiddleware(async (auth, req) => {
   if (!isPublicPath(req.nextUrl.pathname)) {

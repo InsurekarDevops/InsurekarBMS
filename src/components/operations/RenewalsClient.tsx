@@ -1,9 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { ArrowDownUp } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
+import { SearchInput } from "@/components/shared/TableControls";
 import { TableExportButton } from "@/components/shared/TableExportButton";
 import { fmtDate, fmtPKR } from "@/lib/format";
 
@@ -18,12 +23,32 @@ export interface RenewalRow {
   dealType: string;
   isWon: boolean;
   isLost: boolean;
+  insuranceCompanyId: string | null;
+  assignedDoId: string | null;
 }
 
 type RenewalTab = "upcoming" | "due" | "completed" | "expired";
 
-export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
+interface RenewalsClientProps {
+  rows: RenewalRow[];
+  companyOptions: SearchableOption[];
+  ownerOptions: SearchableOption[];
+  showOwnerFilter: boolean;
+}
+
+export function RenewalsClient({
+  rows,
+  companyOptions,
+  ownerOptions,
+  showOwnerFilter,
+}: RenewalsClientProps) {
   const [tab, setTab] = useState<RenewalTab>("upcoming");
+  const [search, setSearch] = useState("");
+  const [companyId, setCompanyId] = useState("");
+  const [ownerId, setOwnerId] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -58,6 +83,29 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
 
   const activeRows = categorized[tab];
 
+  const filteredRows = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const filtered = activeRows.filter((row) => {
+      if (companyId && row.insuranceCompanyId !== companyId) return false;
+      if (ownerId && row.assignedDoId !== ownerId) return false;
+      if (from && (!row.policyEndDate || row.policyEndDate < from)) return false;
+      if (to && (!row.policyEndDate || row.policyEndDate > to)) return false;
+      if (!term) return true;
+      return (
+        row.dealNumber.toLowerCase().includes(term) ||
+        (row.policyNumber ?? "").toLowerCase().includes(term) ||
+        row.clientName.toLowerCase().includes(term) ||
+        row.companyName.toLowerCase().includes(term)
+      );
+    });
+
+    return [...filtered].sort((a, b) => {
+      const aDate = a.policyEndDate ?? "";
+      const bDate = b.policyEndDate ?? "";
+      return sortDir === "asc" ? aDate.localeCompare(bDate) : bDate.localeCompare(aDate);
+    });
+  }, [activeRows, companyId, ownerId, from, to, search, sortDir]);
+
   const getDaysLabel = (endDate: string | null) => {
     if (!endDate) return "—";
     const diffDays = Math.round((new Date(endDate).setHours(0, 0, 0, 0) - todayMs) / 86400_000);
@@ -75,27 +123,77 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
             Track upcoming, due, expired and completed policy renewals.
           </p>
         </div>
-        <TableExportButton
-          title={`Renewals — ${tab.charAt(0).toUpperCase()}${tab.slice(1)}`}
-          filename={`renewals-${tab}`}
-          columns={[
-            { key: "policy", header: "Policy / Deal #" },
-            { key: "client", header: "Client" },
-            { key: "company", header: "Company" },
-            { key: "premium", header: "Premium (PKR)" },
-            { key: "endDate", header: "Policy End" },
-            { key: "status", header: "Status" },
-          ]}
-          rows={activeRows.map((r) => ({
-            policy: r.policyNumber || r.dealNumber,
-            client: r.clientName,
-            company: r.companyName,
-            premium: Number(r.grossPremium || 0),
-            endDate: r.policyEndDate ?? "—",
-            status: tab === "completed" ? "Won" : getDaysLabel(r.policyEndDate),
-          }))}
-          dateKey="endDate"
+        <div className="flex items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => setSortDir((prev) => (prev === "asc" ? "desc" : "asc"))}
+            title="Toggle policy end date order"
+          >
+            <ArrowDownUp className="mr-1.5 h-3.5 w-3.5" />
+            End date {sortDir === "asc" ? "↑" : "↓"}
+          </Button>
+          <TableExportButton
+            title={`Renewals — ${tab.charAt(0).toUpperCase()}${tab.slice(1)}`}
+            filename={`renewals-${tab}`}
+            columns={[
+              { key: "policy", header: "Policy / Deal #" },
+              { key: "client", header: "Client" },
+              { key: "company", header: "Company" },
+              { key: "premium", header: "Premium (PKR)" },
+              { key: "endDate", header: "Policy End" },
+              { key: "status", header: "Status" },
+            ]}
+            rows={filteredRows.map((r) => ({
+              policy: r.policyNumber || r.dealNumber,
+              client: r.clientName,
+              company: r.companyName,
+              premium: Number(r.grossPremium || 0),
+              endDate: r.policyEndDate ?? "—",
+              status: tab === "completed" ? "Won" : getDaysLabel(r.policyEndDate),
+            }))}
+            dateKey="endDate"
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Search policy, deal, client or company..."
         />
+        <SearchableSelect
+          options={companyOptions}
+          value={companyId}
+          onValueChange={setCompanyId}
+          placeholder="All insurance companies"
+          searchPlaceholder="Search companies..."
+        />
+        {showOwnerFilter ? (
+          <SearchableSelect
+            options={ownerOptions}
+            value={ownerId}
+            onValueChange={setOwnerId}
+            placeholder="All owners (DO)"
+            searchPlaceholder="Search DOs..."
+          />
+        ) : null}
+        <div className="flex items-center gap-2">
+          <Input
+            type="date"
+            value={from}
+            onChange={(event) => setFrom(event.target.value)}
+            aria-label="Policy end date from"
+          />
+          <span className="text-xs text-muted-foreground">to</span>
+          <Input
+            type="date"
+            value={to}
+            onChange={(event) => setTo(event.target.value)}
+            aria-label="Policy end date to"
+          />
+        </div>
       </div>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as RenewalTab)}>
@@ -121,7 +219,7 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {activeRows.map((d) => (
+              {filteredRows.map((d) => (
                 <tr key={d.id} className="hover:bg-muted/30">
                   <td className="px-4 py-3 font-medium whitespace-nowrap">
                     {d.policyNumber || d.dealNumber}
@@ -145,10 +243,10 @@ export function RenewalsClient({ rows }: { rows: RenewalRow[] }) {
                   </td>
                 </tr>
               ))}
-              {activeRows.length === 0 && (
+              {filteredRows.length === 0 && (
                 <tr>
                   <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
-                    No policies in this category.
+                    No policies match this view.
                   </td>
                 </tr>
               )}

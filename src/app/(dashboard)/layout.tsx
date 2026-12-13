@@ -16,6 +16,7 @@ const PERM_KEYS = [
   "accounts.installments",
   "operations.invoice_issue",
   "operations.payments",
+  "renewals.reminders",
 ] as const;
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {

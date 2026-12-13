@@ -24,6 +24,8 @@ import {
 } from "@/components/dashboard/DashboardCharts";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableExportButton } from "@/components/shared/TableExportButton";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
+import type { NotificationItem } from "@/lib/notifications";
 import {
   Briefcase,
   CheckCircle2,
@@ -81,6 +83,8 @@ interface DashboardClientProps {
   renewalReminders?: RenewalReminderRow[];
   /** Open tickets past their SLA due time; Management-only alert. */
   slaDelayedCount?: number;
+  initialNotifications?: NotificationItem[];
+  initialUnreadCount?: number;
 }
 
 type FilterMode = "all" | "my_personal" | "team_do_rollup" | "specific_do";
@@ -128,6 +132,8 @@ export function DashboardClient({
   defaultBasePercentage,
   renewalReminders = [],
   slaDelayedCount = 0,
+  initialNotifications = [],
+  initialUnreadCount = 0,
 }: DashboardClientProps) {
   const router = useRouter();
   const [slaAlertDismissed, setSlaAlertDismissed] = useState(false);
@@ -520,6 +526,10 @@ export function DashboardClient({
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <NotificationBell
+            initialItems={initialNotifications}
+            initialUnread={initialUnreadCount}
+          />
           <TableExportButton
             title="Dashboard Deals"
             filename="dashboard-deals"

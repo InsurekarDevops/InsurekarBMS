@@ -15,6 +15,7 @@ import {
   LogOut,
   Shield,
   RefreshCw,
+  BellRing,
   BarChart3,
   KanbanSquare,
   DollarSign,
@@ -108,6 +109,12 @@ const groups: NavGroup[] = [
     icon: RefreshCw,
     items: [
       { to: "/renewals", label: "Renewals", icon: RefreshCw },
+      {
+        to: "/renewals/reminders",
+        label: "Renewal Reminders",
+        icon: BellRing,
+        perm: "renewals.reminders",
+      },
       {
         to: "/income",
         label: "Income",

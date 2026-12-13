@@ -125,6 +125,14 @@ export const PERMISSION_GROUPS: PermGroup[] = [
       },
       { key: "deals.tasks", label: "Tasks", module: "deals" },
       { key: "deals.renewals", label: "Renewals", module: "renewals" },
+      {
+        key: "renewals.reminders",
+        label: "Renewal Reminders",
+        module: "renewals",
+        // DO/TL must be able to add and reschedule their own reminders out of
+        // the box; deletion stays role-gated in the server action.
+        defaultLevel: "edit",
+      },
       { key: "leads.unassigned", label: "Unassigned Leads", module: "leads" },
     ],
   },

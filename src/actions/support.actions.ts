@@ -14,6 +14,10 @@ import {
   TICKET_PRIORITIES,
 } from "@/lib/service-desk";
 import { getSlaHoursForPriority } from "@/lib/services/ticket-sla.service";
+import {
+  notifyUserSafe,
+  resolveCreatorAndLeadIdsBatch,
+} from "@/lib/services/notifications.service";
 
 const TaskDateSchema = z
   .string()
@@ -67,6 +71,20 @@ export async function createTaskAction(input: z.infer<typeof CreateTaskSchema>) 
         createdBy: session.profileId,
       })
       .returning({ id: tasks.id });
+
+    const assigneeId = parsed.assignedTo || session.profileId;
+    if (assigneeId !== session.profileId) {
+      await notifyUserSafe({
+        userId: assigneeId,
+        type: "task_assigned",
+        title: "Task assigned",
+        body: parsed.title,
+        href: "/tasks",
+        entityType: "task",
+        entityId: created.id,
+        actorId: session.profileId,
+      });
+    }
 
     revalidatePath("/tasks");
     return created;
@@ -122,6 +140,25 @@ export async function createTicketAction(input: z.infer<typeof CreateTicketSchem
         createdBy: session.profileId,
       })
       .returning({ id: tickets.id, ticketNumber: tickets.ticketNumber });
+
+    if (session.teamId) {
+      const [recipients] = await resolveCreatorAndLeadIdsBatch([
+        { createdBy: session.profileId, teamId: session.teamId },
+      ]);
+      const leadId = recipients?.find((id) => id !== session.profileId);
+      if (leadId) {
+        await notifyUserSafe({
+          userId: leadId,
+          type: "ticket_assigned",
+          title: "New ticket in your team",
+          body: `${created.ticketNumber} · ${parsed.subject}`,
+          href: `/tickets/${created.id}`,
+          entityType: "ticket",
+          entityId: created.id,
+          actorId: session.profileId,
+        });
+      }
+    }
 
     revalidatePath("/tickets");
     revalidatePath("/tickets/all");

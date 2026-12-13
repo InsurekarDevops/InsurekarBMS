@@ -7,6 +7,7 @@ export * from "./leads";
 export * from "./accounts";
 export * from "./operations";
 export * from "./support";
+export * from "./notifications";
 export * from "./travel";
 export * from "./hrms";
 export * from "./relations";
