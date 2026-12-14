@@ -35,6 +35,7 @@ import {
 } from "@/components/ui/table";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
+import { Field } from "@/components/shared/Field";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import {
   createDispatchRecordAction,
@@ -42,6 +43,7 @@ import {
   updateDispatchRecordAction,
 } from "@/actions/dispatch.actions";
 
+import { todayInKarachi } from "@/lib/notifications";
 export interface DispatchRow {
   id: string;
   recordKind: string;
@@ -99,7 +101,7 @@ const emptyForm = (): FormState => ({
   documentStatus: "dispatched",
   clientId: "",
   clientName: "",
-  dispatchDate: new Date().toISOString().slice(0, 10),
+  dispatchDate: todayInKarachi(),
   trackingNumber: "",
   documentType: "",
   description: "",
@@ -300,7 +302,9 @@ export function DispatchClient({
                     )}
                   </TableCell>
                   <TableCell className="tabular-nums">{row.trackingNumber ?? "—"}</TableCell>
-                  <TableCell className="text-muted-foreground">{row.dispatcherName ?? "—"}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {row.dispatcherName ?? "—"}
+                  </TableCell>
                   <TableCell className="text-muted-foreground">{row.receiverName ?? "—"}</TableCell>
                   <TableCell>
                     {row.chequeNumber ? (
@@ -525,26 +529,6 @@ export function DispatchClient({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  required,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label className="text-xs">
-        {label}
-        {required && <span className="text-destructive"> *</span>}
-      </Label>
-      {children}
     </div>
   );
 }

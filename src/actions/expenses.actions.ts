@@ -8,6 +8,7 @@ import { expenses } from "@/db/schema";
 import { assertPermission } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
+import { todayInKarachi } from "@/lib/notifications";
 const EXPENSES_PATH = "/operations/expenses";
 
 const MoneySchema = z
@@ -36,12 +37,15 @@ const CreateExpenseSchema = z.object({
     .regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid payment date.")
     .optional()
     .nullable(),
-  expenseDate: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid expense date."),
+  expenseDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid expense date."),
   remarks: z.string().trim().max(500).optional().nullable(),
 });
 
 function expenseCode() {
-  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const stamp = todayInKarachi().replace(/-/g, "");
   return `EXP-${stamp}-${crypto.randomUUID().slice(0, 4).toUpperCase()}`;
 }
 

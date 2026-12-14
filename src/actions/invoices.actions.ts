@@ -9,6 +9,7 @@ import { assertManagementOrAdmin, getServerVisibilityScope } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import Decimal from "decimal.js";
 
+import { todayInKarachi } from "@/lib/notifications";
 const ApproveInvoiceSchema = z.object({
   invoiceId: z.string().uuid("Validation: Invalid invoice ID"),
 });
@@ -141,7 +142,7 @@ const CreateInvoiceSchema = z.object({
 });
 
 function documentNumber(prefix: string) {
-  const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const stamp = todayInKarachi().replace(/-/g, "");
   return `${prefix}-${stamp}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
 }
 
@@ -208,7 +209,7 @@ export async function createInvoiceAction(input: z.infer<typeof CreateInvoiceSch
           receivableId: receivable.id,
           dealId: deal.id,
           clientId: deal.clientId,
-          issueDate: new Date().toISOString().slice(0, 10),
+          issueDate: todayInKarachi(),
           dueDate: parsed.dueDate,
           totalAmount: amount,
           notes: parsed.notes || null,

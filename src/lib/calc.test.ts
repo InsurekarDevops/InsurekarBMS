@@ -28,6 +28,9 @@ describe("calculateDealFinancials", () => {
   it("Test Case 2 — tagged premium below 100%", () => {
     const f = calculateDealFinancials({
       gross_premium: 1_000_000,
+      // 17 significant digits are intentional: this is the percentage the
+      // legacy sheet stored for the case under test.
+      // eslint-disable-next-line no-loss-of-precision
       commission_percentage: 12.048192771084337, // → 100,000 total income
       marketing_budget_percentage: 0,
       loading: 0,

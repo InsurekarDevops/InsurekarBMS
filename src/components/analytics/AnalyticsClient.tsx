@@ -17,7 +17,7 @@ import {
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { fmtPKR } from "@/lib/format";
+import { fmtPKR, formatCompactAmount } from "@/lib/format";
 
 export interface AnalyticsBarPoint {
   name: string;
@@ -54,10 +54,7 @@ const CHART_COLORS = [
 ];
 
 function fmtCompact(val: number): string {
-  if (val === 0) return "0";
-  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
-  if (val >= 1_000) return `${(val / 1_000).toFixed(0)}K`;
-  return String(Math.round(val));
+  return formatCompactAmount(val);
 }
 
 function HorizontalBarSection({
@@ -92,7 +89,7 @@ function HorizontalBarSection({
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis
                   type="number"
-                  tickFormatter={fmtCompact}
+                  tickFormatter={(v: number) => formatCompactAmount(v)}
                   tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
                   axisLine={{ stroke: "var(--border)" }}
                 />
@@ -108,8 +105,8 @@ function HorizontalBarSection({
                   contentStyle={{
                     borderRadius: "8px",
                     border: "1px solid var(--border)",
-                      background: "var(--popover)",
-                      color: "var(--popover-foreground)",
+                    background: "var(--popover)",
+                    color: "var(--popover-foreground)",
                     fontSize: "12px",
                   }}
                 />
@@ -164,15 +161,10 @@ function PieSection({
                     cy="50%"
                     outerRadius={96}
                     paddingAngle={2}
-                    label={({ value, pct }) =>
-                      pct >= 4 ? `${valueFormatter(value)}` : ""
-                    }
+                    label={({ value, pct }) => (pct >= 4 ? `${valueFormatter(value)}` : "")}
                   >
                     {data.map((_, idx) => (
-                      <Cell
-                        key={idx}
-                        fill={CHART_COLORS[idx % CHART_COLORS.length]}
-                      />
+                      <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
                     ))}
                   </Pie>
                   <Tooltip
@@ -199,8 +191,7 @@ function PieSection({
                     <span
                       className="h-3 w-3 shrink-0 rounded-full"
                       style={{
-                        backgroundColor:
-                          CHART_COLORS[idx % CHART_COLORS.length],
+                        backgroundColor: CHART_COLORS[idx % CHART_COLORS.length],
                       }}
                     />
                     <span className="truncate font-medium">{item.name}</span>
@@ -235,8 +226,7 @@ export function AnalyticsClient({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Analytics</h1>
         <p className="text-sm text-muted-foreground">
-          Sales, revenue, team, company and renewal analytics across{" "}
-          {totalDeals} authorized deals.
+          Sales, revenue, team, company and renewal analytics across {totalDeals} authorized deals.
         </p>
       </div>
 

@@ -16,7 +16,8 @@ import {
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
-import { fmtPKR } from "@/lib/format";
+import { KPI } from "@/components/shared/KpiStat";
+import { fmtPKR, formatCompactAxis } from "@/lib/format";
 
 export interface ReviewDealRow {
   id: string;
@@ -44,27 +45,10 @@ const CHART_COLORS = {
   lost: "#e11d48",
 };
 
-function fmtAxis(value: number): string {
-  if (value === 0) return "0";
-  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
-  if (value >= 1_000) return `${(value / 1_000).toFixed(0)}K`;
-  return String(value);
-}
+const fmtAxis = (value: number) => formatCompactAxis(value);
 
 function monthKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-}
-
-function KPI({ label, value, sub }: { label: string; value: string; sub: string }) {
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="text-[11px] uppercase text-muted-foreground tracking-wide">{label}</div>
-        <div className="text-lg font-semibold mt-1 tabular-nums">{value}</div>
-        <div className="text-[11px] text-muted-foreground mt-0.5">{sub}</div>
-      </CardContent>
-    </Card>
-  );
 }
 
 function sumGross(rows: ReviewDealRow[]): Decimal {
@@ -312,8 +296,8 @@ export function ReviewClient({
                           contentStyle={{
                             borderRadius: "8px",
                             border: "1px solid var(--border)",
-                      background: "var(--popover)",
-                      color: "var(--popover-foreground)",
+                            background: "var(--popover)",
+                            color: "var(--popover-foreground)",
                             fontSize: "12px",
                           }}
                         />
@@ -353,12 +337,14 @@ export function ReviewClient({
                         contentStyle={{
                           borderRadius: "8px",
                           border: "1px solid var(--border)",
-                      background: "var(--popover)",
-                      color: "var(--popover-foreground)",
+                          background: "var(--popover)",
+                          color: "var(--popover-foreground)",
                           fontSize: "12px",
                         }}
                       />
-                      <Legend wrapperStyle={{ fontSize: "12px", color: "var(--muted-foreground)" }} />
+                      <Legend
+                        wrapperStyle={{ fontSize: "12px", color: "var(--muted-foreground)" }}
+                      />
                       <Bar
                         dataKey="total"
                         name="Non-Lost Business"

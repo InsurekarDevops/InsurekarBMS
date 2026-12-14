@@ -30,6 +30,7 @@ import {
 } from "@/components/shared/TableControls";
 import { Download, Eye, Plus } from "lucide-react";
 
+import { todayInKarachi } from "@/lib/notifications";
 export interface DealListItem {
   id: string;
   dealNumber: string;
@@ -176,7 +177,7 @@ export function DealsClient({
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `insurekar-deals-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `insurekar-deals-${todayInKarachi()}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -368,6 +369,7 @@ export function DealsClient({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
+                                aria-label="Delete deal"
                                 className="h-8 w-8 text-destructive hover:text-destructive"
                                 disabled={isDeleting}
                                 onClick={() => {

@@ -3,16 +3,13 @@ import { and, eq, isNotNull, isNull, lt, lte, or } from "drizzle-orm";
 import { db } from "@/db";
 import { profiles } from "@/db/schema";
 import { isEmailConfigured, sendEmail } from "@/lib/email";
+import { todayInKarachi } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
 const DAY_MS = 86_400_000;
 const ALERT_WINDOW_DAYS = 30;
 const COOLDOWN_DAYS = 30;
-
-function isoDate(time: number) {
-  return new Date(time).toISOString().slice(0, 10);
-}
 
 /**
  * Daily Vercel Cron: emails employees (and HR) whose CNIC expires within 30
@@ -31,7 +28,7 @@ export async function GET(request: Request) {
   }
 
   const now = Date.now();
-  const windowEnd = isoDate(now + ALERT_WINDOW_DAYS * DAY_MS);
+  const windowEnd = todayInKarachi(new Date(now + ALERT_WINDOW_DAYS * DAY_MS));
   const cooldownStart = new Date(now - COOLDOWN_DAYS * DAY_MS);
 
   const due = await db

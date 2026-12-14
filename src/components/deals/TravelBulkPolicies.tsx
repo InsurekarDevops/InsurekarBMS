@@ -322,6 +322,7 @@ export function TravelBulkPolicies({
                         <Button
                           type="button"
                           size="icon"
+                          aria-label="Remove policy"
                           variant="ghost"
                           onClick={() => handleRemovePolicy(policy.id)}
                           disabled={disabled}
@@ -405,9 +406,7 @@ export function TravelBulkPolicies({
                 <Label className="text-xs">Mode</Label>
                 <Select
                   value={transfer.transferMode || "bank_transfer"}
-                  onValueChange={(v) =>
-                    handleUpdateTransfer(transfer.id, "transferMode", v)
-                  }
+                  onValueChange={(v) => handleUpdateTransfer(transfer.id, "transferMode", v)}
                   disabled={disabled}
                 >
                   <SelectTrigger className="h-8 w-full text-xs">
@@ -459,6 +458,7 @@ export function TravelBulkPolicies({
                 <Button
                   type="button"
                   size="icon"
+                  aria-label="Remove transfer"
                   variant="ghost"
                   onClick={() => handleRemoveTransfer(transfer.id)}
                   disabled={disabled}

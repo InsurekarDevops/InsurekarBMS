@@ -58,6 +58,7 @@ import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import type { UserRole } from "@/lib/rbac";
 
+import { todayInKarachi } from "@/lib/notifications";
 const MONTH_NAMES = [
   "Jan",
   "Feb",
@@ -309,9 +310,7 @@ export function DealDetailClient({
   const [stageId, setStageId] = useState(deal.stageId ?? "");
   const [stageBusy, setStageBusy] = useState(false);
   const [wonDialogStageId, setWonDialogStageId] = useState<string | null>(null);
-  const [wonDateInput, setWonDateInput] = useState(
-    deal.wonDate ?? new Date().toISOString().slice(0, 10),
-  );
+  const [wonDateInput, setWonDateInput] = useState(deal.wonDate ?? todayInKarachi());
   const [wonPayMode, setWonPayMode] = useState(deal.paymentMode ?? "");
   const [wonTxnRef, setWonTxnRef] = useState(deal.transactionReference ?? "");
   const [wonRemarks, setWonRemarks] = useState(deal.paymentRemarks ?? "");
@@ -938,7 +937,7 @@ export function DealDetailClient({
                   ...prev,
                   {
                     label: `Instalment ${prev.length + 1}`,
-                    dueDate: new Date().toISOString().slice(0, 10),
+                    dueDate: todayInKarachi(),
                     amount: "0",
                     paidDate: "",
                     paidAmount: "0",
@@ -1796,7 +1795,7 @@ function AddTaskDialog({
 }) {
   const [title, setTitle] = useState("");
   const [priority, setPriority] = useState<"low" | "medium" | "high" | "urgent">("medium");
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(() => todayInKarachi());
   const [dueDate, setDueDate] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
   const [description, setDescription] = useState("");
@@ -1830,7 +1829,7 @@ function AddTaskDialog({
     toast.success("Task added.");
     setTitle("");
     setDescription("");
-    setStartDate(new Date().toISOString().slice(0, 10));
+    setStartDate(todayInKarachi());
     setDueDate("");
     onOpenChange(false);
     onCreated();

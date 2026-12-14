@@ -41,6 +41,7 @@ import {
 } from "@/lib/services/duplicate-detection.service";
 import { notifyUserSafe } from "@/lib/services/notifications.service";
 
+import { todayInKarachi } from "@/lib/notifications";
 // Humans type "1,000", "PKR 1 000", "12.5%" etc. Strip presentation characters
 // before validating so a grouped amount is never rejected as invalid currency.
 const MoneyStringSchema = z.preprocess(
@@ -438,9 +439,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             transactionReference: parsed.transactionReference ?? null,
             paymentRemarks: parsed.paymentRemarks ?? null,
             wonDate: targetStage.isWon
-              ? (parsed.paymentReceiveDate ??
-                parsed.policyStartDate ??
-                new Date().toISOString().slice(0, 10))
+              ? (parsed.paymentReceiveDate ?? parsed.policyStartDate ?? todayInKarachi())
               : null,
 
             notes: parsed.notes ?? null,
@@ -775,7 +774,7 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
 
     if (targetStage?.isWon) {
       const canSeeFinancials = scope.role === "admin" || scope.role === "management";
-      const wonDate = parsed.wonDate || existing.wonDate || new Date().toISOString().slice(0, 10);
+      const wonDate = parsed.wonDate || existing.wonDate || todayInKarachi();
       const mode = parsed.paymentMode ?? existing.paymentMode;
       const ref = parsed.transactionReference ?? existing.transactionReference;
       if (!mode || !ref) {
@@ -1097,8 +1096,7 @@ export async function saveDealInstallmentsAction(
           );
           const isPaid = row.paymentStatus === "paid" || paidAmtDec.gte(amt);
           const effectivePaidDate =
-            row.paidDate ||
-            (isPaid ? (prev?.paidDate ?? new Date().toISOString().slice(0, 10)) : null);
+            row.paidDate || (isPaid ? (prev?.paidDate ?? todayInKarachi()) : null);
           const derived = deriveTaggedPeriod(effectivePaidDate);
           const normalizedStatus = isPaid
             ? "paid"

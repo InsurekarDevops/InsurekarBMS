@@ -17,10 +17,12 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { DateField } from "@/components/shared/DateField";
+import { KPI } from "@/components/shared/KpiStat";
 import { Settings2 } from "lucide-react";
 import { toast } from "sonner";
 import { updateB2BCommissionAction } from "@/actions/b2b.actions";
 
+import { todayInKarachi } from "@/lib/notifications";
 interface Deal {
   id: string;
   dealNumber: string;
@@ -201,9 +203,7 @@ function ProcessDialog({ deal }: { deal: Deal }) {
   const [deduct, setDeduct] = React.useState(!!deal.b2bTaxDeduct);
   const [rate, setRate] = React.useState(String(parseFloat(deal.b2bTaxRate || "0")));
   const [transferred, setTransferred] = React.useState(deal.b2bTransferStatus === "transferred");
-  const [date, setDate] = React.useState(
-    deal.b2bTransferDate ?? new Date().toISOString().slice(0, 10),
-  );
+  const [date, setDate] = React.useState(deal.b2bTransferDate ?? todayInKarachi());
   const [busy, setBusy] = React.useState(false);
 
   const gross = parseFloat(deal.b2bCommission || "0");
@@ -299,20 +299,5 @@ function Row({ k, v, bold }: { k: string; v: string; bold?: boolean }) {
       <span className="text-muted-foreground">{k}</span>
       <span className={`tabular-nums ${bold ? "font-semibold" : ""}`}>{v}</span>
     </div>
-  );
-}
-
-function KPI({ label, value, tone }: { label: string; value: string; tone?: "danger" }) {
-  return (
-    <Card>
-      <CardContent className="p-4">
-        <div className="text-[11px] uppercase text-muted-foreground tracking-wide">{label}</div>
-        <div
-          className={`text-lg font-semibold mt-1 tabular-nums ${tone === "danger" ? "text-destructive" : ""}`}
-        >
-          {value}
-        </div>
-      </CardContent>
-    </Card>
   );
 }

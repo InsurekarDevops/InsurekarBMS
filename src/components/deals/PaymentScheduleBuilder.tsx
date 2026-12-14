@@ -154,6 +154,7 @@ export function PaymentScheduleBuilder({
                   <Button
                     type="button"
                     size="icon"
+                    aria-label="Remove instalment"
                     variant="ghost"
                     onClick={() => handleRemoveCustom(i)}
                     disabled={disabled}

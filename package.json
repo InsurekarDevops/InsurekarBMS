@@ -10,7 +10,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint .",
+    "lint": "eslint . --cache --cache-location .eslintcache",
     "format": "prettier --write .",
     "test": "vitest run",
     "db:migrate": "node scripts/db/migrate.mjs",

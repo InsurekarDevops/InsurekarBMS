@@ -29,6 +29,7 @@ import {
 import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
 import type { TravelTransferMode } from "@/components/deals/TravelBulkPolicies";
 
+import { todayInKarachi } from "@/lib/notifications";
 export interface TravelRowItem {
   id: string;
   travelAgent: string;
@@ -99,7 +100,7 @@ export function DealTravelAndBulkPoliciesCard({
   const [bulkGross, setBulkGross] = useState("");
   const [bulkNet, setBulkNet] = useState("");
 
-  const [trDate, setTrDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [trDate, setTrDate] = useState(() => todayInKarachi());
   const [trMode, setTrMode] = useState<TravelTransferMode>("bank_transfer");
   const [trRef, setTrRef] = useState("");
   const [trAmount, setTrAmount] = useState("");
@@ -321,7 +322,12 @@ export function DealTravelAndBulkPoliciesCard({
                   value={travelRemarks}
                   onChange={(e) => setTravelRemarks(e.target.value)}
                 />
-                <Button size="icon" disabled={isPending} onClick={handleAddTravelRow}>
+                <Button
+                  size="icon"
+                  aria-label="Add travel row"
+                  disabled={isPending}
+                  onClick={handleAddTravelRow}
+                >
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
@@ -358,6 +364,7 @@ export function DealTravelAndBulkPoliciesCard({
                         <td className="p-2 text-right">
                           <Button
                             size="icon"
+                            aria-label="Delete travel row"
                             variant="ghost"
                             className="h-6 w-6"
                             disabled={isPending}
@@ -397,10 +404,7 @@ export function DealTravelAndBulkPoliciesCard({
           <CardContent className="space-y-3">
             <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
               <Input type="date" value={trDate} onChange={(e) => setTrDate(e.target.value)} />
-              <Select
-                value={trMode}
-                onValueChange={(v) => setTrMode(v as TravelTransferMode)}
-              >
+              <Select value={trMode} onValueChange={(v) => setTrMode(v as TravelTransferMode)}>
                 <SelectTrigger className="h-9 w-full text-sm">
                   <SelectValue />
                 </SelectTrigger>
@@ -430,6 +434,7 @@ export function DealTravelAndBulkPoliciesCard({
                 />
                 <Button
                   size="icon"
+                  aria-label="Add travel transfer"
                   disabled={isPending}
                   onClick={() =>
                     startTransition(async () => {
@@ -481,6 +486,7 @@ export function DealTravelAndBulkPoliciesCard({
                         <td className="p-2 text-right">
                           <Button
                             size="icon"
+                            aria-label="Delete travel transfer"
                             variant="ghost"
                             className="h-6 w-6"
                             disabled={isPending}
@@ -540,7 +546,12 @@ export function DealTravelAndBulkPoliciesCard({
                   value={bulkNet}
                   onChange={(e) => setBulkNet(sanitizeMoneyInput(e.target.value))}
                 />
-                <Button size="icon" disabled={isPending} onClick={handleAddPolicy}>
+                <Button
+                  size="icon"
+                  aria-label="Add policy"
+                  disabled={isPending}
+                  onClick={handleAddPolicy}
+                >
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
@@ -570,6 +581,7 @@ export function DealTravelAndBulkPoliciesCard({
                         <td className="p-2 text-right">
                           <Button
                             size="icon"
+                            aria-label="Delete policy"
                             variant="ghost"
                             className="h-6 w-6"
                             disabled={isPending}

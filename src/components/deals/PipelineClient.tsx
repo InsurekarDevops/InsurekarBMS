@@ -18,6 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtDate, fmtPKR } from "@/lib/format";
 
+import { todayInKarachi } from "@/lib/notifications";
 export interface PipelineStage {
   id: string;
   name: string;
@@ -124,7 +125,7 @@ export function PipelineClient({
     deal: PipelineDeal;
     stage: PipelineStage;
   } | null>(null);
-  const [wonDate, setWonDate] = useState<string>(new Date().toISOString().slice(0, 10));
+  const [wonDate, setWonDate] = useState<string>(todayInKarachi());
   const [wonPayMode, setWonPayMode] = useState<string>("Bank Transfer");
   const [wonRef, setWonRef] = useState<string>("");
   const [wonRemarks, setWonRemarks] = useState<string>("");
@@ -153,7 +154,7 @@ export function PipelineClient({
     const looksLost = targetStage.isLost ?? /lost|declined/i.test(targetStage.name);
 
     if (looksWon) {
-      setWonDate(new Date().toISOString().slice(0, 10));
+      setWonDate(todayInKarachi());
       setWonPayMode("Bank Transfer");
       setWonRef("");
       setWonRemarks("");
@@ -229,10 +230,7 @@ export function PipelineClient({
     ];
   }, [deals, clientMap]);
 
-  const stageOptions = useMemo(
-    () => stages.map((s) => ({ value: s.id, label: s.name })),
-    [stages],
-  );
+  const stageOptions = useMemo(() => stages.map((s) => ({ value: s.id, label: s.name })), [stages]);
 
   const filteredDeals = useMemo(() => {
     return deals.filter((d) => {
@@ -252,9 +250,7 @@ export function PipelineClient({
 
   const visibleStages = useMemo(() => {
     const hasStageFilter = selectedStageIds.length > 0;
-    const base = hasStageFilter
-      ? stages.filter((s) => selectedStageIds.includes(s.id))
-      : stages;
+    const base = hasStageFilter ? stages.filter((s) => selectedStageIds.includes(s.id)) : stages;
     if (showEmptyStages || hasStageFilter) return base;
     const nonEmpty = base.filter((s) => filteredDeals.some((d) => d.stageId === s.id));
     return nonEmpty.length > 0 ? nonEmpty : base;

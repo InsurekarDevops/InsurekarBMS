@@ -13,6 +13,7 @@ import {
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
+import { todayInKarachi } from "@/lib/notifications";
 const MoneyStringSchema = z
   .string()
   .regex(/^\d+(\.\d{1,4})?$/, "Validation: Invalid currency format");
@@ -149,7 +150,7 @@ export async function createUnderwritingRequestAction(
 
     // Generate request number
     const requestNo = `UW-${Date.now().toString().slice(-8)}`;
-    const requestDate = new Date().toISOString().split("T")[0];
+    const requestDate = todayInKarachi();
 
     // Auto-assign to current user or specified agent
     const agentId = parsed.agentId || session.profileId;
@@ -259,11 +260,11 @@ export async function getUnderwritingRequests(filters?: {
 
     // Add filters
     const conditions = whereClause ? [whereClause] : [];
-    
+
     if (filters?.insuranceClass) {
       conditions.push(eq(underwritingRequests.insuranceClass, filters.insuranceClass));
     }
-    
+
     if (filters?.status) {
       conditions.push(eq(underwritingRequests.status, filters.status));
     }
@@ -297,7 +298,7 @@ export async function getUnderwritingRequests(filters?: {
           (r) =>
             r.requestNo?.toLowerCase().includes(filters.search!.toLowerCase()) ||
             r.clientName?.toLowerCase().includes(filters.search!.toLowerCase()) ||
-            r.product?.toLowerCase().includes(filters.search!.toLowerCase())
+            r.product?.toLowerCase().includes(filters.search!.toLowerCase()),
         )
       : requests;
 
@@ -325,7 +326,10 @@ export async function getUnderwritingRequestById(requestId: string) {
 
     // Scope check
     if (!scope.all) {
-      if (scope.role === "team_lead" && (!request.teamId || !scope.ledTeamIds.includes(request.teamId))) {
+      if (
+        scope.role === "team_lead" &&
+        (!request.teamId || !scope.ledTeamIds.includes(request.teamId))
+      ) {
         throw new Error("Forbidden: Access denied.");
       } else if (scope.role === "do" && request.agentId !== scope.profileId) {
         throw new Error("Forbidden: Access denied.");

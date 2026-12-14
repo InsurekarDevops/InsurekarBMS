@@ -534,6 +534,7 @@ export function EmployeeProfileClient({
                           {canManage && (
                             <Button
                               size="icon"
+                              aria-label="Delete document"
                               variant="ghost"
                               className="h-7 w-7 text-destructive"
                               disabled={isPending}
@@ -701,6 +702,7 @@ export function EmployeeProfileClient({
                         {canManage && (
                           <Button
                             size="icon"
+                            aria-label="Remove dependent"
                             variant="ghost"
                             className="h-6 w-6 text-destructive"
                             disabled={isPending}

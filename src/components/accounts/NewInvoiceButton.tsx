@@ -19,6 +19,7 @@ import {
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { createInvoiceAction } from "@/actions/invoices.actions";
 
+import { todayInKarachi } from "@/lib/notifications";
 export interface InvoiceDealOption {
   id: string;
   dealNumber: string;
@@ -32,7 +33,7 @@ export function NewInvoiceButton({ deals }: { deals: InvoiceDealOption[] }) {
   const [isPending, startTransition] = useTransition();
   const [dealId, setDealId] = useState("");
   const [amount, setAmount] = useState("");
-  const [dueDate, setDueDate] = useState(new Date().toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState(todayInKarachi());
   const [notes, setNotes] = useState("");
 
   const options = deals.map((deal) => ({

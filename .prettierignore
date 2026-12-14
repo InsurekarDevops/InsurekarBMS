@@ -2,6 +2,10 @@ node_modules
 dist
 .output
 .vinxi
+.next
+# Frozen reference copies of the old app — never reformat them.
+Lovable BMS
+Previous version
 pnpm-lock.yaml
 package-lock.json
 bun.lock

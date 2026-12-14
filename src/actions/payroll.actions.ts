@@ -10,6 +10,7 @@ import { assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import { applyAdvanceDeduction } from "@/lib/services/payroll-and-travel.service";
 
+import { todayInKarachi } from "@/lib/notifications";
 const UpdateSalaryProfileSchema = z.object({
   profileId: z.string().uuid(),
   monthlySalary: z.string().default("0"),
@@ -56,7 +57,7 @@ export async function updateEmployeeSalaryProfileAction(
         profileId: parsed.profileId,
         previousSalary: prevSalary.toFixed(2),
         newSalary: newSalary.toFixed(2),
-        effectiveDate: new Date().toISOString().slice(0, 10),
+        effectiveDate: todayInKarachi(),
         reason: parsed.revisionReason || "Salary updated",
         changedBy: session.profileId,
       });
@@ -262,7 +263,7 @@ export async function markPayrollPaidAction(input: {
     await db.insert(expenses).values({
       expenseCode: `SAL-${run.periodYear}${String(run.periodMonth).padStart(2, "0")}-${run.id.slice(0, 6).toUpperCase()}`,
       amount: run.netSalary,
-      expenseDate: now.toISOString().slice(0, 10),
+      expenseDate: todayInKarachi(now),
       remarks: `Salary ${run.periodYear}-${String(run.periodMonth).padStart(2, "0")} (${input.paymentMode || "IBFT"}${input.transactionReference ? ` · Ref: ${input.transactionReference}` : ""})`,
     });
 
@@ -294,7 +295,7 @@ export async function addSalaryAdvanceAction(input: z.infer<typeof AddAdvanceSch
       remainingBalance: amt.toFixed(2),
       status: "active",
       reason: parsed.reason || null,
-      issuedDate: new Date().toISOString().slice(0, 10),
+      issuedDate: todayInKarachi(),
       createdBy: session.profileId,
     });
 

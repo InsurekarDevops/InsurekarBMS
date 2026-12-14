@@ -51,7 +51,7 @@ import {
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { NotificationBell } from "@/components/layout/NotificationBell";
+import { NotificationBell } from "@/components/notifications/NotificationBell";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/lib/theme";
 import insureSLogo from "@/assets/logo.png";
@@ -467,11 +467,7 @@ export function NextAppShell({
             <span className="truncate font-semibold">Insurekar</span>
           </Link>
           <div className="ml-auto flex items-center gap-1">
-            <NotificationBell
-              profileId={session.profileId}
-              variant="header"
-              className="h-9 w-9 shrink-0"
-            />
+            <NotificationBell variant="header" className="h-9 w-9 shrink-0" />
             <Button
               variant="ghost"
               size="icon"
@@ -579,7 +575,6 @@ function SidebarBody({
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <NotificationBell
-              profileId={session.profileId}
               variant="sidebar"
               className="h-7 w-7 text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent/60"
             />

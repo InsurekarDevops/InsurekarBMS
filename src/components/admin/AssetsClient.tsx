@@ -27,6 +27,7 @@ import {
 } from "@/actions/assets.actions";
 import { fmtDate, fmtPKR } from "@/lib/format";
 
+import { todayInKarachi } from "@/lib/notifications";
 export interface AssetItem {
   id: string;
   name: string;
@@ -131,7 +132,7 @@ export function AssetsClient({
   const [imeiNumber, setImeiNumber] = useState("");
   const [chassisNumber, setChassisNumber] = useState("");
   const [registrationNumber, setRegistrationNumber] = useState("");
-  const [purchaseDate, setPurchaseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [purchaseDate, setPurchaseDate] = useState(todayInKarachi());
   const [purchaseCost, setPurchaseCost] = useState("");
   const [salvageValue, setSalvageValue] = useState("0");
   const [usefulLifeYears, setUsefulLifeYears] = useState("5");

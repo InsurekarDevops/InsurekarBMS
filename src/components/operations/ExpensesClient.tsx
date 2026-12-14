@@ -29,9 +29,11 @@ import { EmptyState } from "@/components/shared/EmptyState";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { TableExportButton } from "@/components/shared/TableExportButton";
+import { Field } from "@/components/shared/Field";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import { createCompanyExpenseAction } from "@/actions/expenses.actions";
 
+import { todayInKarachi } from "@/lib/notifications";
 export interface ExpenseRow {
   id: string;
   expenseCode: string;
@@ -75,7 +77,7 @@ export function ExpensesClient({
     invoiceNumber: "",
     paymentMethod: "",
     paymentDate: "",
-    expenseDate: new Date().toISOString().slice(0, 10),
+    expenseDate: todayInKarachi(),
     remarks: "",
   });
 
@@ -129,7 +131,7 @@ export function ExpensesClient({
         invoiceNumber: "",
         paymentMethod: "",
         paymentDate: "",
-        expenseDate: new Date().toISOString().slice(0, 10),
+        expenseDate: todayInKarachi(),
         remarks: "",
       });
       router.refresh();
@@ -339,26 +341,6 @@ export function ExpensesClient({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  required,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label className="text-xs">
-        {label}
-        {required && <span className="text-destructive"> *</span>}
-      </Label>
-      {children}
     </div>
   );
 }

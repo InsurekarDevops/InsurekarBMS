@@ -5,6 +5,8 @@
  * both server actions and client components.
  */
 
+import { todayInKarachi } from "@/lib/notifications";
+
 /** Mirrors the PostgreSQL `ticket_department` enum. */
 export const TICKET_DEPARTMENTS = ["operations", "accounts", "technology", "sales"] as const;
 
@@ -118,10 +120,10 @@ export function buildTicketNumber(
   now: Date = new Date(),
   random: () => number = Math.random,
 ): string {
-  const pad = (value: number) => String(value).padStart(2, "0");
-  const datePart = `${String(now.getUTCFullYear()).slice(-2)}${pad(
-    now.getUTCMonth() + 1,
-  )}${pad(now.getUTCDate())}`;
+  // Business day in Pakistan, not the server's UTC day: a ticket opened at
+  // 02:00 PKT must not be stamped with yesterday's date.
+  const [year, month, day] = todayInKarachi(now).split("-");
+  const datePart = `${year.slice(-2)}${month}${day}`;
 
   const roll = Math.min(
     Math.max(Math.floor(random() * TICKET_NUMBER_RANDOM_SPACE), 0),

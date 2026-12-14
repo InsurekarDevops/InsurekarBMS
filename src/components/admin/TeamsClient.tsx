@@ -8,21 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  SearchableSelect,
-  type SearchableOption,
-} from "@/components/shared/SearchableSelect";
-import {
-  createTeamAction,
-  deleteTeamAction,
-  updateTeamLeadAction,
-} from "@/actions/admin.actions";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
+import { createTeamAction, deleteTeamAction, updateTeamLeadAction } from "@/actions/admin.actions";
 
 export interface TeamCardItem {
   id: string;
@@ -91,18 +79,16 @@ export function TeamsClient({
                 <div>
                   <CardTitle className="text-base">{t.name}</CardTitle>
                   {t.location && (
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      {t.location}
-                    </p>
+                    <p className="text-xs text-muted-foreground mt-0.5">{t.location}</p>
                   )}
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">
-                    {t.members.length}{" "}
-                    {t.members.length === 1 ? "member" : "members"}
+                    {t.members.length} {t.members.length === 1 ? "member" : "members"}
                   </span>
                   <Button
                     size="icon"
+                    aria-label="Delete team"
                     variant="ghost"
                     className="h-7 w-7 text-rose-600"
                     onClick={async () => {
@@ -121,14 +107,9 @@ export function TeamsClient({
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="space-y-1">
-                <Label className="text-xs text-muted-foreground">
-                  Team Lead
-                </Label>
+                <Label className="text-xs text-muted-foreground">Team Lead</Label>
                 <SearchableSelect
-                  options={[
-                    { value: "", label: "Assign a team lead" },
-                    ...staffOptions,
-                  ]}
+                  options={[{ value: "", label: "Assign a team lead" }, ...staffOptions]}
                   value={t.leadId ?? ""}
                   onValueChange={async (val) => {
                     const res = await updateTeamLeadAction({
@@ -147,22 +128,13 @@ export function TeamsClient({
               <div className="space-y-1">
                 <Label className="text-xs text-muted-foreground">Members</Label>
                 {t.members.length === 0 ? (
-                  <p className="text-xs italic text-muted-foreground">
-                    No members yet
-                  </p>
+                  <p className="text-xs italic text-muted-foreground">No members yet</p>
                 ) : (
                   <div className="space-y-1 text-xs">
                     {t.members.map((m) => (
-                      <div
-                        key={m.id}
-                        className="flex items-center justify-between py-0.5"
-                      >
-                        <span className="font-medium text-foreground">
-                          {m.fullName}
-                        </span>
-                        <span className="text-muted-foreground">
-                          {m.designation || "Member"}
-                        </span>
+                      <div key={m.id} className="flex items-center justify-between py-0.5">
+                        <span className="font-medium text-foreground">{m.fullName}</span>
+                        <span className="text-muted-foreground">{m.designation || "Member"}</span>
                       </div>
                     ))}
                   </div>
@@ -181,39 +153,23 @@ export function TeamsClient({
           <form onSubmit={handleCreate} className="space-y-4">
             <div className="space-y-1.5">
               <Label htmlFor="tm-name">Team Name *</Label>
-              <Input
-                id="tm-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-              />
+              <Input id="tm-name" value={name} onChange={(e) => setName(e.target.value)} required />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="tm-loc">Location</Label>
-              <Input
-                id="tm-loc"
-                value={location}
-                onChange={(e) => setLocation(e.target.value)}
-              />
+              <Input id="tm-loc" value={location} onChange={(e) => setLocation(e.target.value)} />
             </div>
             <div className="space-y-1.5">
               <Label>Team Lead</Label>
               <SearchableSelect
-                options={[
-                  { value: "", label: "Select lead (optional)" },
-                  ...staffOptions,
-                ]}
+                options={[{ value: "", label: "Select lead (optional)" }, ...staffOptions]}
                 value={leadId}
                 onValueChange={setLeadId}
                 placeholder="Select lead (optional)"
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setOpen(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setOpen(false)}>
                 Cancel
               </Button>
               <Button type="submit" disabled={busy}>

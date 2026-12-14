@@ -1,69 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
   formatRelativeTime,
-  readStateKey,
-  sortNotifications,
-  summarizeNotifications,
-  unreadNotifications,
-  type AppNotification,
+  isNotificationType,
+  notificationTypeHref,
+  notificationTypeLabel,
+  todayInKarachi,
 } from "./notifications";
 
-function item(overrides: Partial<AppNotification>): AppNotification {
-  return {
-    id: "x",
-    kind: "task",
-    priority: "normal",
-    title: "Title",
-    description: null,
-    href: "/tasks",
-    occurredAt: "2026-01-01T00:00:00.000Z",
-    ...overrides,
-  };
-}
-
-describe("sortNotifications", () => {
-  it("puts urgent before high before normal", () => {
-    const sorted = sortNotifications([
-      item({ id: "n", priority: "normal" }),
-      item({ id: "u", priority: "urgent" }),
-      item({ id: "h", priority: "high" }),
-    ]);
-    expect(sorted.map((i) => i.id)).toEqual(["u", "h", "n"]);
-  });
-
-  it("orders newest first within a priority and does not mutate input", () => {
-    const input = [
-      item({ id: "old", occurredAt: "2026-01-01T00:00:00.000Z" }),
-      item({ id: "new", occurredAt: "2026-03-01T00:00:00.000Z" }),
-    ];
-    expect(sortNotifications(input).map((i) => i.id)).toEqual(["new", "old"]);
-    expect(input.map((i) => i.id)).toEqual(["old", "new"]);
+describe("notification catalog", () => {
+  it("recognises known types and falls back for unknown ones", () => {
+    expect(isNotificationType("renewal_reminder")).toBe(true);
+    expect(isNotificationType("nope")).toBe(false);
+    expect(notificationTypeLabel("renewal_reminder")).toBe("Renewal reminder");
+    expect(notificationTypeLabel("nope")).toBe("Notification");
+    expect(notificationTypeHref("renewal_reminder")).toBe("/renewals/reminders");
+    expect(notificationTypeHref("nope")).toBe("/dashboard");
   });
 });
 
-describe("unreadNotifications / summarizeNotifications", () => {
-  const items = [
-    item({ id: "a", kind: "sla" }),
-    item({ id: "b", kind: "renewal" }),
-    item({ id: "c", kind: "renewal" }),
-  ];
-
-  it("filters read ids", () => {
-    expect(unreadNotifications(items, new Set(["a"])).map((i) => i.id)).toEqual(["b", "c"]);
-  });
-
-  it("counts unread per kind", () => {
-    const summary = summarizeNotifications(items, new Set(["a"]));
-    expect(summary.total).toBe(3);
-    expect(summary.unread).toBe(2);
-    expect(summary.byKind.renewal).toBe(2);
-    expect(summary.byKind.sla).toBe(0);
-  });
-});
-
-describe("readStateKey", () => {
-  it("is scoped per user", () => {
-    expect(readStateKey("abc")).toBe("ib-notif-read:abc");
+describe("todayInKarachi", () => {
+  it("returns the Pakistan calendar date, not the UTC one", () => {
+    // 2026-06-01T20:30Z is already 2026-06-02 01:30 in Karachi (UTC+5).
+    expect(todayInKarachi(new Date("2026-06-01T20:30:00.000Z"))).toBe("2026-06-02");
+    // 2026-06-01T18:59Z is still 2026-06-01 23:59 in Karachi.
+    expect(todayInKarachi(new Date("2026-06-01T18:59:00.000Z"))).toBe("2026-06-01");
   });
 });
 

@@ -46,6 +46,29 @@ export function achievementPercent(
   return new Decimal(achieved ?? 0).div(targetAmount).times(100).toDecimalPlaces(2).toNumber();
 }
 
+/**
+ * Compact magnitude for charts and KPI chips: `1_250_000` -> `"1.3M"`.
+ *
+ * `emptyZero` is for tooltips, where a zero series reads better as a blank
+ * cell than as "0". Chart callbacks pass extra arguments (name, index, …), so
+ * always call this through a one-argument arrow — `formatter={formatCompactAmount}`
+ * would receive the series name as `emptyZero`.
+ */
+export function formatCompactAmount(value: number, emptyZero = false): string {
+  if (value === 0) return emptyZero ? "" : "0";
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(0)}K`;
+  return String(Math.round(value));
+}
+
+/** Axis ticks: same scale words, but sub-1000 values are not rounded. */
+export function formatCompactAxis(value: number): string {
+  if (value === 0) return "0";
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(0)}K`;
+  return String(value);
+}
+
 export const fmtDate = (d: string | Date | null | undefined) => {
   if (!d) return "—";
   const dt = typeof d === "string" ? new Date(d) : d;

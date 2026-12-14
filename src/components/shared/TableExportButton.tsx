@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { todayInKarachi } from "@/lib/notifications";
 import {
   Select,
   SelectContent,
@@ -19,11 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  exportToBrandedPdf,
-  exportToStyledExcel,
-  type ExportColumn,
-} from "@/lib/export-utils";
+import { exportToBrandedPdf, exportToStyledExcel, type ExportColumn } from "@/lib/export-utils";
 
 interface TableExportButtonProps {
   title: string;
@@ -42,7 +39,7 @@ export function TableExportButton({
 }: TableExportButtonProps) {
   const [open, setOpen] = useState(false);
   const [period, setPeriod] = useState<"all" | "month" | "range">("all");
-  const [month, setMonth] = useState(() => new Date().toISOString().slice(0, 7));
+  const [month, setMonth] = useState(() => todayInKarachi().slice(0, 7));
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [busy, setBusy] = useState(false);
@@ -90,12 +87,7 @@ export function TableExportButton({
 
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={() => setOpen(true)}
-      >
+      <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
         <Download className="mr-1.5 h-3.5 w-3.5" />
         Export
       </Button>
@@ -128,11 +120,7 @@ export function TableExportButton({
                 {period === "month" && (
                   <div className="space-y-1.5">
                     <Label>Month</Label>
-                    <Input
-                      type="month"
-                      value={month}
-                      onChange={(e) => setMonth(e.target.value)}
-                    />
+                    <Input type="month" value={month} onChange={(e) => setMonth(e.target.value)} />
                   </div>
                 )}
 
@@ -160,12 +148,7 @@ export function TableExportButton({
             )}
           </div>
           <DialogFooter className="gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy}
-              onClick={handlePdf}
-            >
+            <Button type="button" variant="outline" disabled={busy} onClick={handlePdf}>
               <FileText className="mr-1.5 h-4 w-4" />
               Download PDF
             </Button>

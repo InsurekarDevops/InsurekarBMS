@@ -11,26 +11,16 @@ import {
   YAxis,
 } from "recharts";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { fmtPKR } from "@/lib/format";
+import { fmtPKR, formatCompactAmount, formatCompactAxis } from "@/lib/format";
 
 export interface IncomePoint {
   name: string;
   value: number;
 }
 
-function fmtCompact(val: number): string {
-  if (val === 0) return "";
-  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
-  if (val >= 1_000) return `${(val / 1_000).toFixed(0)}K`;
-  return String(Math.round(val));
-}
+const fmtCompact = (val: number) => formatCompactAmount(val, true);
 
-function fmtAxis(val: number): string {
-  if (val === 0) return "0";
-  if (val >= 1_000_000) return `${(val / 1_000_000).toFixed(1)}M`;
-  if (val >= 1_000) return `${(val / 1_000).toFixed(0)}K`;
-  return String(val);
-}
+const fmtAxis = (val: number) => formatCompactAxis(val);
 
 export function IncomeCharts({
   monthlyRevenue,
@@ -55,15 +45,9 @@ export function IncomeCharts({
           ) : (
             <div className="h-[260px] w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart
-                  data={monthlyRevenue}
-                  margin={{ top: 22, right: 12, left: 4, bottom: 4 }}
-                >
+                <BarChart data={monthlyRevenue} margin={{ top: 22, right: 12, left: 4, bottom: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
-                  <XAxis
-                    dataKey="name"
-                    tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-                  />
+                  <XAxis dataKey="name" tick={{ fontSize: 11, fill: "var(--muted-foreground)" }} />
                   <YAxis
                     tickFormatter={fmtAxis}
                     tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
@@ -96,9 +80,7 @@ export function IncomeCharts({
 
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-base font-semibold">
-            Company-wise Income
-          </CardTitle>
+          <CardTitle className="text-base font-semibold">Company-wise Income</CardTitle>
         </CardHeader>
         <CardContent>
           {companyIncome.length === 0 ? (

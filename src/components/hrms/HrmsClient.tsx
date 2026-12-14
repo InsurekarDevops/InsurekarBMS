@@ -61,6 +61,7 @@ import {
   X,
 } from "lucide-react";
 
+import { todayInKarachi } from "@/lib/notifications";
 export type HrmsSection =
   | "employees"
   | "expenses"
@@ -448,7 +449,7 @@ export function HrmsClient({
   const [uploadingReceiptId, setUploadingReceiptId] = React.useState<string | null>(null);
 
   const [attEmpId, setAttEmpId] = React.useState(currentUserId || employees[0]?.id || "");
-  const [attDate, setAttDate] = React.useState(new Date().toISOString().slice(0, 10));
+  const [attDate, setAttDate] = React.useState(todayInKarachi());
   const [attTime, setAttTime] = React.useState(new Date().toTimeString().slice(0, 5));
   const [attStatus, setAttStatus] = React.useState<"present" | "absent" | "leave" | "half_day">(
     "present",
@@ -719,7 +720,7 @@ export function HrmsClient({
             onClick={() => {
               if (section === "attendance") {
                 const now = new Date();
-                const today = now.toISOString().slice(0, 10);
+                const today = todayInKarachi(now);
                 if (
                   !canCorrectAttendance &&
                   attendance.some(
@@ -979,7 +980,7 @@ export function HrmsClient({
             const url = URL.createObjectURL(blob);
             const a = document.createElement("a");
             a.href = url;
-            a.download = `expense-summary-report-${new Date().toISOString().slice(0, 10)}.csv`;
+            a.download = `expense-summary-report-${todayInKarachi()}.csv`;
             a.click();
             URL.revokeObjectURL(url);
           };
@@ -1250,7 +1251,7 @@ export function HrmsClient({
           const daysInMonth = new Date(yearNum, monthIdx + 1, 0).getDate();
           const pad2 = (n: number) => String(n).padStart(2, "0");
           const monthPrefix = `${yearNum}-${pad2(monthIdx + 1)}-`;
-          const todayIso = new Date().toISOString().slice(0, 10);
+          const todayIso = todayInKarachi();
           const yearOptions = Array.from(
             new Set([
               String(new Date().getFullYear()),
@@ -3285,7 +3286,7 @@ export function HrmsClient({
                   <Input
                     type="date"
                     value={attDate}
-                    max={new Date().toISOString().slice(0, 10)}
+                    max={todayInKarachi()}
                     disabled={attLockedForCaller || isSelfServiceAttendance}
                     onChange={(e) => setAttDate(e.target.value)}
                     className="h-10"

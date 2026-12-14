@@ -47,8 +47,10 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TableExportButton } from "@/components/shared/TableExportButton";
+import { Field } from "@/components/shared/Field";
 import { fmtDate, fmtPKR } from "@/lib/format";
-import { parseRefundSheet, type ParsedRow } from "@/lib/refunds";import { uploadDocumentToR2 } from "@/lib/r2-client";
+import { parseRefundSheet, type ParsedRow } from "@/lib/refunds";
+import { uploadDocumentToR2 } from "@/lib/r2-client";
 import {
   createRefundAction,
   deleteRefundAction,
@@ -60,6 +62,7 @@ import {
   updateRefundStatusAction,
 } from "@/actions/refunds.actions";
 
+import { todayInKarachi } from "@/lib/notifications";
 export interface RefundDocument {
   id: string;
   documentType: string;
@@ -174,7 +177,13 @@ export function RefundsClient({
     const paid = rows.filter((row) => row.status === "paid");
     const refunded = rows.reduce((sum, row) => sum + Number(row.refunded || 0), 0);
     const premium = rows.reduce((sum, row) => sum + Number(row.premium || 0), 0);
-    return { count: rows.length, paid: paid.length, pending: rows.length - paid.length, refunded, premium };
+    return {
+      count: rows.length,
+      paid: paid.length,
+      pending: rows.length - paid.length,
+      refunded,
+      premium,
+    };
   }, [rows]);
 
   const refresh = () => router.refresh();
@@ -231,7 +240,7 @@ export function RefundsClient({
     setStatusForm({
       status: row.status === "paid" ? "not_paid" : "paid",
       refunded: row.refunded,
-      date: row.refundProcessDate ?? new Date().toISOString().slice(0, 10),
+      date: row.refundProcessDate ?? todayInKarachi(),
     });
   };
 
@@ -344,7 +353,10 @@ export function RefundsClient({
       const workbook = XLSX.read(buffer, { type: "array" });
       const sheet = workbook.Sheets[workbook.SheetNames[0]];
       const aoa = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, blankrows: false });
-      const parsed = parseRefundSheet(aoa, rows.map((row) => row.policyNo));
+      const parsed = parseRefundSheet(
+        aoa,
+        rows.map((row) => row.policyNo),
+      );
       if (parsed.length === 0) {
         setImportError("No usable rows found in this sheet.");
         return;
@@ -501,8 +513,12 @@ export function RefundsClient({
                     )}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{row.doName ?? "—"}</TableCell>
-                  <TableCell className="text-right tabular-nums">{fmtPKR(Number(row.premium))}</TableCell>
-                  <TableCell className="text-right tabular-nums">{fmtPKR(Number(row.refunded))}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {fmtPKR(Number(row.premium))}
+                  </TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {fmtPKR(Number(row.refunded))}
+                  </TableCell>
                   <TableCell className="tabular-nums">
                     {row.refundProcessDate ? fmtDate(row.refundProcessDate) : "—"}
                   </TableCell>
@@ -904,7 +920,9 @@ export function RefundsClient({
                               Ready
                             </Badge>
                           ) : (
-                            <span className="text-xs text-destructive">{row.errors.join("; ")}</span>
+                            <span className="text-xs text-destructive">
+                              {row.errors.join("; ")}
+                            </span>
                           )}
                         </TableCell>
                       </TableRow>
@@ -955,26 +973,6 @@ export function RefundsClient({
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
-  );
-}
-
-function Field({
-  label,
-  required,
-  children,
-}: {
-  label: string;
-  required?: boolean;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="space-y-1.5">
-      <Label className="text-xs">
-        {label}
-        {required && <span className="text-destructive"> *</span>}
-      </Label>
-      {children}
     </div>
   );
 }

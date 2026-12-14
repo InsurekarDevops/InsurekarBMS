@@ -229,7 +229,8 @@ export function DocumentPreviewDialog({
         <div className="flex-1 min-h-0 bg-muted/30 overflow-auto">
           {kind === "image" ? (
             <div className="min-h-full w-full flex items-center justify-center p-6">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
+              {/* Raw <img> on purpose: these are short-lived signed URLs from R2,
+                  so next/image optimisation cannot fetch them. */}
               <img
                 src={previewUrl}
                 alt={fileName}

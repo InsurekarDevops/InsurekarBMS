@@ -37,6 +37,7 @@ import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
 import { toast } from "sonner";
 import { ArrowLeft, Save } from "lucide-react";
 
+import { todayInKarachi } from "@/lib/notifications";
 interface NewDealClientProps {
   role: "admin" | "management" | "team_lead" | "do";
   currentUserId: string;
@@ -603,7 +604,7 @@ export function NewDealClient({
                       const d = new Date(val);
                       d.setFullYear(d.getFullYear() + 1);
                       d.setDate(d.getDate() - 1);
-                      setPolicyEndDate(d.toISOString().slice(0, 10));
+                      setPolicyEndDate(todayInKarachi(d));
                     }
                   }}
                 />
@@ -971,7 +972,7 @@ export function NewDealClient({
                   }
                   onScheduleTypeChange={(t) => setPaymentSchedule(t)}
                   totalAmount={netPremium}
-                  policyStartDate={policyStartDate || new Date().toISOString().slice(0, 10)}
+                  policyStartDate={policyStartDate || todayInKarachi()}
                   customInstallments={customInstallments}
                   onCustomInstallmentsChange={setCustomInstallments}
                 />

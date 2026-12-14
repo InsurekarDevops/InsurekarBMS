@@ -33,6 +33,7 @@ import {
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
+import { todayInKarachi } from "@/lib/notifications";
 const MoneySchema = z
   .string()
   .trim()
@@ -458,7 +459,7 @@ export async function advanceExpenseStatusAction(input: {
         parsed.adjustedAmount && Number(parsed.adjustedAmount) > 0
           ? new Decimal(parsed.adjustedAmount).toFixed(2)
           : new Decimal(expense.amount).toFixed(2);
-      const today = new Date().toISOString().slice(0, 10);
+      const today = todayInKarachi();
       const owner = await db.query.profiles.findFirst({
         where: eq(profiles.id, expense.profileId),
         columns: { fullName: true, email: true },
@@ -952,7 +953,7 @@ export async function markAttendanceAction(input: {
       .parse(input);
 
     const targetProfileId = parsed.profileId ?? session.profileId;
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = todayInKarachi();
 
     // Attendance role matrix:
     //   admin       - mark anyone (today or past), correct and delete
@@ -1208,7 +1209,7 @@ export async function updateAssetRequestStatusAction(input: {
         .where(eq(assetRequests.id, parsed.requestId));
 
       if (parsed.status === "fulfilled") {
-        const today = new Date().toISOString().slice(0, 10);
+        const today = todayInKarachi();
         const [created] = await tx
           .insert(assets)
           .values({
@@ -1300,7 +1301,7 @@ export async function allotAssetRequestAction(input: {
       throw new Error("Validation: Only pending or approved requests can be allotted.");
     }
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayInKarachi();
 
     const assetId = await db.transaction(async (tx) => {
       let resolvedAssetId = parsed.assetId ?? null;
