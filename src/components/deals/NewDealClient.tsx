@@ -962,22 +962,30 @@ export function NewDealClient({
             </Card>
           )}
 
-          {paymentSchedule === "Custom" && (
-            <Card>
-              <CardContent className="pt-6">
-                <PaymentScheduleBuilder
-                  scheduleType={
-                    paymentSchedule as
-                      "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom"
-                  }
-                  onScheduleTypeChange={(t) => setPaymentSchedule(t)}
-                  totalAmount={netPremium}
-                  policyStartDate={policyStartDate || todayInKarachi()}
-                  customInstallments={customInstallments}
-                  onCustomInstallmentsChange={setCustomInstallments}
-                />
-              </CardContent>
-            </Card>
+          {paymentSchedule && paymentSchedule !== "Annually" && (
+            <PaymentScheduleBuilder
+              scheduleType={
+                paymentSchedule as
+                  | "Monthly"
+                  | "Quarterly"
+                  | "Bi-Annually"
+                  | "Annually"
+                  | "Custom"
+              }
+              onScheduleTypeChange={(t) => {
+                setPaymentSchedule(t);
+                if (t === "Custom" && customInstallments.length === 0) {
+                  setCustomInstallments([
+                    { dueDate: policyStartDate || todayInKarachi(), amount: "" },
+                    { dueDate: "", amount: "" },
+                  ]);
+                }
+              }}
+              totalAmount={netPremium || grossPremium}
+              policyStartDate={policyStartDate || todayInKarachi()}
+              customInstallments={customInstallments}
+              onCustomInstallmentsChange={setCustomInstallments}
+            />
           )}
 
           {(paymentDestination === "company" || isWonStage) && (

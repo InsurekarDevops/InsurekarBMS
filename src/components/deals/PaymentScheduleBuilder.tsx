@@ -221,6 +221,61 @@ export function PaymentScheduleBuilder({
             )}
           </div>
         )}
+
+        {!isCustom && scheduleType !== "Annually" && (() => {
+          const count =
+            scheduleType === "Monthly"
+              ? 12
+              : scheduleType === "Quarterly"
+                ? 4
+                : scheduleType === "Bi-Annually"
+                  ? 2
+                  : 1;
+          const labels =
+            count === 12
+              ? Array.from({ length: 12 }, (_, idx) => `Month ${idx + 1}`)
+              : count === 4
+                ? ["1st Quarter", "2nd Quarter", "3rd Quarter", "4th Quarter"]
+                : ["1st Half", "2nd Half"];
+          const monthStep = 12 / count;
+          const baseStart = new Date((policyStartDate || new Date().toISOString().slice(0, 10)) + "T00:00:00");
+          const per = Math.floor((totalExpected / count) * 100) / 100;
+          const rem = Math.round((totalExpected - per * (count - 1)) * 100) / 100;
+          return (
+            <div className="rounded-lg border overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-muted/50 text-muted-foreground border-b">
+                  <tr>
+                    <th className="text-left py-2 px-3 font-medium">Instalment</th>
+                    <th className="text-left py-2 px-3 font-medium">Due Date</th>
+                    <th className="text-right py-2 px-3 font-medium">Amount Due (PKR)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {labels.map((label, idx) => {
+                    const d = new Date(baseStart);
+                    d.setMonth(d.getMonth() + Math.round(idx * monthStep));
+                    const amt = idx === count - 1 ? rem : per;
+                    return (
+                      <tr key={label}>
+                        <td className="py-2 px-3 font-medium">{label}</td>
+                        <td className="py-2 px-3 text-muted-foreground tabular-nums">
+                          {Number.isNaN(d.getTime()) ? "—" : d.toISOString().slice(0, 10)}
+                        </td>
+                        <td className="py-2 px-3 text-right font-semibold tabular-nums">
+                          {amt.toLocaleString("en-PK", {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
       </CardContent>
     </Card>
   );
