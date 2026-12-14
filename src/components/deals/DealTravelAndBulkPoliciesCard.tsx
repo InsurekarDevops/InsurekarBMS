@@ -355,7 +355,7 @@ export function DealTravelAndBulkPoliciesCard({
                         <td className="p-2 text-right">
                           {r.commissionPercentage}%
                           {r.commissionApproval && (
-                            <Badge variant="destructive" className="ml-1 text-[10px]">
+                            <Badge variant="destructive" className="ml-1 text-xs">
                               &gt;45%
                             </Badge>
                           )}

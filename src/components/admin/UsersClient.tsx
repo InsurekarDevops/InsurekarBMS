@@ -227,7 +227,7 @@ export function UsersClient({
                   <td className="px-4 py-3 font-medium whitespace-nowrap">
                     <span>{u.fullName}</span>
                     {u.isLocked && (
-                      <Badge variant="destructive" className="ml-2 text-[10px] px-1.5 py-0">
+                      <Badge variant="destructive" className="ml-2 text-xs px-1.5 py-0">
                         LOCKED
                       </Badge>
                     )}
@@ -293,7 +293,7 @@ export function UsersClient({
                         return (
                           <div className="flex items-center gap-1.5">
                             <span className="inline-block h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                            <Badge variant="outline" className="text-[11px] font-medium border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400">
+                            <Badge variant="outline" className="text-xs font-medium border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400">
                               Online ({diffSec < 60 ? `${diffSec}s` : `${Math.floor(diffSec / 60)}m`} ago)
                             </Badge>
                           </div>
@@ -315,7 +315,7 @@ export function UsersClient({
                         </span>
                       );
                     })() : (
-                      <Badge variant="outline" className="text-[11px] font-normal text-muted-foreground">
+                      <Badge variant="outline" className="text-xs font-normal text-muted-foreground">
                         Never
                       </Badge>
                     )}

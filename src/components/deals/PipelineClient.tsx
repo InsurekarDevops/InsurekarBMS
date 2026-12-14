@@ -315,10 +315,10 @@ export function PipelineClient({
         <Link href={`/deals/${d.id}`} className="block space-y-1.5">
           {/* Line 1: Deal # + Fresh/Renewal pill */}
           <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-[11px] text-muted-foreground">{d.dealNumber}</span>
+            <span className="font-mono text-xs text-muted-foreground">{d.dealNumber}</span>
             <Badge
               variant="secondary"
-              className={`text-[10px] px-1.5 py-0 ${
+              className={`text-xs px-1.5 py-0 ${
                 isRenewal
                   ? "bg-amber-50 text-amber-700 border-amber-200 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-400"
                   : "bg-sky-50 text-sky-700 border-sky-200 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-400"
@@ -333,7 +333,7 @@ export function PipelineClient({
             <div className="text-sm font-medium text-foreground truncate">
               {client?.companyName || client?.fullName || "—"}
             </div>
-            <div className="text-[11px] text-muted-foreground truncate">
+            <div className="text-xs text-muted-foreground truncate">
               {d.assignedDoName || "Unassigned"} · {city}
               {client?.phone ? ` · ${client.phone}` : ""}
             </div>
@@ -350,7 +350,7 @@ export function PipelineClient({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6 px-2 text-[11px] text-muted-foreground hover:text-foreground"
+            className="h-6 px-2 text-xs text-muted-foreground hover:text-foreground"
             onClick={() => {
               setActiveDeal(d);
               setRemarkText("");
@@ -360,7 +360,7 @@ export function PipelineClient({
             Remarks ({dealRemarks.length})
           </Button>
           {client?.designation && (
-            <span className="text-[10px] text-muted-foreground truncate max-w-[110px]">
+            <span className="text-xs text-muted-foreground truncate max-w-[110px]">
               {client.designation}
             </span>
           )}
@@ -633,19 +633,19 @@ export function PipelineClient({
                         <td className="py-2.5 px-3 font-medium">{s.name}</td>
                         <td className="py-2.5 px-3 text-right tabular-nums">
                           <div className="font-semibold">{fmtPKR(freshAmt)}</div>
-                          <div className="text-[11px] text-muted-foreground">
+                          <div className="text-xs text-muted-foreground">
                             {fresh.length} deals
                           </div>
                         </td>
                         <td className="py-2.5 px-3 text-right tabular-nums">
                           <div className="font-semibold">{fmtPKR(renAmt)}</div>
-                          <div className="text-[11px] text-muted-foreground">
+                          <div className="text-xs text-muted-foreground">
                             {renewal.length} deals
                           </div>
                         </td>
                         <td className="py-2.5 px-3 text-right tabular-nums">
                           <div className="font-semibold text-primary">{fmtPKR(totAmt)}</div>
-                          <div className="text-[11px] text-muted-foreground">
+                          <div className="text-xs text-muted-foreground">
                             {stDeals.length} deals
                           </div>
                         </td>
@@ -674,7 +674,7 @@ export function PipelineClient({
                     <span className="text-sm font-medium">{s.name}</span>
                     <div className="text-right tabular-nums">
                       <div className="text-sm font-semibold">{fmtPKR(amt)}</div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {stDeals.length} deals
                       </div>
                     </div>

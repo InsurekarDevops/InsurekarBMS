@@ -155,7 +155,7 @@ export function ActivityClient({ logs, teams, users }: ActivityClientProps) {
                     <td className="p-3">{log.targetUserName}</td>
                     <td className="p-3 text-muted-foreground">{log.teamName}</td>
                     <td className="p-3">
-                      <Badge variant="outline" className="text-[11px]">
+                      <Badge variant="outline" className="text-xs">
                         {log.changeType}
                       </Badge>
                     </td>

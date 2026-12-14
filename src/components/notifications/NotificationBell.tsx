@@ -144,7 +144,7 @@ export function NotificationBell({
             <span
               aria-hidden="true"
               className={cn(
-                "absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-semibold leading-none",
+                "absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-xs font-semibold leading-none",
                 isInline
                   ? "-right-1.5 -top-1.5 h-4 min-w-4 bg-rose-600 text-white"
                   : "bg-destructive text-destructive-foreground",
@@ -166,7 +166,7 @@ export function NotificationBell({
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold">Notifications</span>
             {unread > 0 && (
-              <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+              <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-semibold text-primary">
                 {unread} new
               </span>
             )}
@@ -240,11 +240,11 @@ export function NotificationBell({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
                           <span className="truncate font-medium">{item.title}</span>
-                          <span className="shrink-0 text-[11px] text-muted-foreground">
+                          <span className="shrink-0 text-xs text-muted-foreground">
                             {formatRelativeTime(item.createdAt)}
                           </span>
                         </div>
-                        <div className="mt-0.5 text-[11px] uppercase tracking-wide text-muted-foreground">
+                        <div className="mt-0.5 text-xs uppercase tracking-wide text-muted-foreground">
                           {notificationTypeLabel(item.type)}
                         </div>
                         {item.body && (

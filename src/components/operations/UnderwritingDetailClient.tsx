@@ -324,7 +324,7 @@ export function UnderwritingDetailClient({
                       <div className="flex items-center gap-2 text-sm font-medium">
                         <span className="truncate">{requirement.label}</span>
                         {requirement.mandatory && (
-                          <Badge variant="secondary" className="text-[10px]">
+                          <Badge variant="secondary" className="text-xs">
                             Required
                           </Badge>
                         )}

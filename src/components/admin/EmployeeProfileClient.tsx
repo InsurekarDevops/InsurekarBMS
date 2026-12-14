@@ -502,13 +502,13 @@ export function EmployeeProfileClient({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <div className="text-sm font-medium">{slot}</div>
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         {slotDoc
                           ? `${(slotDoc.fileSizeBytes / 1024).toFixed(0)} KB · ${fmtDate(slotDoc.createdAt)}`
                           : "Not uploaded yet"}
                       </div>
                     </div>
-                    <Badge variant={slotDoc ? "default" : "outline"} className="text-[10px]">
+                    <Badge variant={slotDoc ? "default" : "outline"} className="text-xs">
                       {slotDoc ? "Uploaded" : "Pending"}
                     </Badge>
                   </div>
@@ -566,7 +566,7 @@ export function EmployeeProfileClient({
                   {/* Upload progress % */}
                   {isUploadingThis && (
                     <div className="space-y-1">
-                      <div className="flex justify-between text-[11px] font-medium text-primary">
+                      <div className="flex justify-between text-xs font-medium text-primary">
                         <span>Uploading...</span>
                         <span>{uploadPercent}%</span>
                       </div>

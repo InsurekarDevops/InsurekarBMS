@@ -846,7 +846,7 @@ export function NewDealClient({
                     onChange={(e) => setGrossPremium(sanitizeMoneyInput(e.target.value))}
                   />
                   {isStandardBulk && (
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Summed from the bulk policy rows above.
                     </p>
                   )}
@@ -865,7 +865,7 @@ export function NewDealClient({
                     onChange={(e) => setNetPremium(sanitizeMoneyInput(e.target.value))}
                   />
                   {isStandardBulk && (
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       Summed from the bulk policy rows above.
                     </p>
                   )}
@@ -875,7 +875,7 @@ export function NewDealClient({
                   <Label htmlFor="commPct">
                     Commission %{" "}
                     {lockedCommissionRate !== null && (
-                      <span className="text-[11px] font-normal text-blue-600 dark:text-blue-400">
+                      <span className="text-xs font-normal text-blue-600 dark:text-blue-400">
                         (Locked from Master Data)
                       </span>
                     )}

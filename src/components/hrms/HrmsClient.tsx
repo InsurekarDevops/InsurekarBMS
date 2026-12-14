@@ -374,10 +374,10 @@ function StatusChip({ value }: { value: string }) {
       ? "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-400"
       : isWarning
         ? "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-400"
-        : "border-border bg-muted text-foreground dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300";
+        : "border-border bg-muted text-foreground dark:border-border dark:bg-muted/60 dark:text-muted-foreground";
 
   return (
-    <Badge variant="outline" className={`text-[11px] font-medium capitalize ${tone}`}>
+    <Badge variant="outline" className={`text-xs font-medium capitalize ${tone}`}>
       {clean}
     </Badge>
   );
@@ -853,7 +853,7 @@ export function HrmsClient({
                             <tr key={e.id} className="hover:bg-muted/30 transition-colors">
                               <td className="py-3.5 px-4">
                                 <div className="font-semibold text-foreground">{e.fullName}</div>
-                                <div className="text-[11px] text-muted-foreground mt-0.5">
+                                <div className="text-xs text-muted-foreground mt-0.5">
                                   {e.designation || e.email}
                                   {e.phone ? ` · ${e.phone}` : ""}
                                 </div>
@@ -867,7 +867,7 @@ export function HrmsClient({
                               <td className="py-3.5 px-4 tabular-nums">
                                 <div>{e.cnicNumber || "—"}</div>
                                 {e.cnicExpiryDate && (
-                                  <div className="text-[11px] text-muted-foreground mt-0.5">
+                                  <div className="text-xs text-muted-foreground mt-0.5">
                                     Exp: {fmtDate(e.cnicExpiryDate)}
                                   </div>
                                 )}
@@ -883,7 +883,7 @@ export function HrmsClient({
                                       .join(", ")}
                               </td>
                               <td className="py-3.5 px-4 text-right tabular-nums">
-                                <Badge variant="outline" className="text-[11px]">
+                                <Badge variant="outline" className="text-xs">
                                   {e.docCount} files
                                 </Badge>
                               </td>
@@ -1072,13 +1072,13 @@ export function HrmsClient({
                             <td className="py-3.5 px-4">
                               <div className="font-medium">{ex.projectTag}</div>
                               {ex.expenseCategoryId && (
-                                <div className="text-[11px] text-muted-foreground">
+                                <div className="text-xs text-muted-foreground">
                                   {expenseCategories.find((c) => c.id === ex.expenseCategoryId)
                                     ?.name ?? "Expense head"}
                                 </div>
                               )}
                               {ex.description && (
-                                <div className="text-[11px] text-muted-foreground truncate max-w-xs">
+                                <div className="text-xs text-muted-foreground truncate max-w-xs">
                                   {ex.description}
                                 </div>
                               )}
@@ -1087,13 +1087,13 @@ export function HrmsClient({
                                   href={`/api/hrms/expense-receipt?id=${ex.id}`}
                                   target="_blank"
                                   rel="noreferrer"
-                                  className="mt-1 inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
+                                  className="mt-1 inline-flex items-center gap-1 text-xs text-primary hover:underline"
                                 >
                                   <FileText className="h-3 w-3" />
                                   {ex.receiptName ?? "Receipt"}
                                 </a>
                               ) : ex.status === "submitted" ? (
-                                <label className="mt-1 inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer">
+                                <label className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer">
                                   <Receipt className="h-3 w-3" />
                                   {uploadingReceiptId === ex.id ? "Uploading…" : "Attach receipt"}
                                   <input
@@ -1114,7 +1114,7 @@ export function HrmsClient({
                             </td>
                             <td className="py-3.5 px-4">
                               <StatusChip value={ex.status} />
-                              <div className="mt-1 space-y-0.5 text-[10px] text-muted-foreground">
+                              <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
                                 {ex.lineManagerApprovedAt && (
                                   <div>
                                     LM: {ex.lineManagerApprovedByName ?? "—"} ·{" "}
@@ -1509,7 +1509,7 @@ export function HrmsClient({
                       </Button>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
                     <span className="text-muted-foreground">
                       {MONTH_LABELS[monthIdx]} {yearNum}:
                     </span>
@@ -1559,7 +1559,7 @@ export function HrmsClient({
                           <tr key={emp.id} className="hover:bg-muted/20">
                             <td className="sticky left-0 z-10 bg-card py-1.5 px-3">
                               <div className="font-semibold whitespace-nowrap">{emp.fullName}</div>
-                              <div className="text-[10px] text-muted-foreground">
+                              <div className="text-xs text-muted-foreground">
                                 {emp.designation || "—"}
                               </div>
                             </td>
@@ -1601,7 +1601,7 @@ export function HrmsClient({
                                     disabled={isFuture || isLocked || !canMarkCell}
                                     onClick={() => openMark(emp.id, dateStr)}
                                     title={cellTitle}
-                                    className={`mx-auto flex h-9 w-9 flex-col items-center justify-center rounded-md border text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${cellTone(
+                                    className={`mx-auto flex h-9 w-9 flex-col items-center justify-center rounded-md border text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${cellTone(
                                       rec?.status,
                                     )}`}
                                   >
@@ -2104,7 +2104,7 @@ export function HrmsClient({
                                 </td>
                                 <td className="py-3.5 px-4 text-right tabular-nums text-rose-600 dark:text-rose-400">
                                   {fmtPKR(Number(slip.absentDeduction))}
-                                  <span className="block text-[10px] text-muted-foreground">
+                                  <span className="block text-xs text-muted-foreground">
                                     {slip.absentDays} day(s) · {slip.workingDays} working
                                   </span>
                                 </td>
@@ -2133,7 +2133,7 @@ export function HrmsClient({
                                       Adjust
                                     </Button>
                                   ) : (
-                                    <span className="text-[11px] text-muted-foreground">
+                                    <span className="text-xs text-muted-foreground">
                                       Locked
                                     </span>
                                   )}
@@ -2567,7 +2567,7 @@ export function HrmsClient({
                                     .filter(Boolean);
                                   if (labels.length === 0) return null;
                                   return (
-                                    <p className="text-[11px] text-muted-foreground/80 truncate mt-0.5">
+                                    <p className="text-xs text-muted-foreground/80 truncate mt-0.5">
                                       OKRs: {labels.join(", ")}
                                     </p>
                                   );
@@ -2601,7 +2601,7 @@ export function HrmsClient({
                                       Finalize
                                     </Button>
                                   ) : (
-                                    <span className="text-[11px] text-muted-foreground">
+                                    <span className="text-xs text-muted-foreground">
                                       Locked
                                     </span>
                                   )}
@@ -2655,7 +2655,7 @@ export function HrmsClient({
                               <td className="py-3.5 px-4 font-semibold">
                                 {a.employeeName}
                                 {a.department && (
-                                  <span className="block text-[11px] font-normal text-muted-foreground">
+                                  <span className="block text-xs font-normal text-muted-foreground">
                                     {a.department}
                                   </span>
                                 )}
@@ -2831,7 +2831,7 @@ export function HrmsClient({
                               </td>
                               <td className="py-3.5 px-4">
                                 <div>{qr.subject}</div>
-                                <div className="text-[10px] text-muted-foreground capitalize">
+                                <div className="text-xs text-muted-foreground capitalize">
                                   {qr.category}
                                   {qr.reopenedCount > 0 && ` · reopened ${qr.reopenedCount}×`}
                                   {qr.resolutionCategory && ` · ${qr.resolutionCategory}`}
@@ -3689,7 +3689,7 @@ export function HrmsClient({
                       </div>
                       <div className="grid grid-cols-3 gap-2">
                         <div className="space-y-1">
-                          <Label className="text-[10px] text-muted-foreground">Weight %</Label>
+                          <Label className="text-xs text-muted-foreground">Weight %</Label>
                           <Input
                             type="text"
                             inputMode="decimal"
@@ -3707,7 +3707,7 @@ export function HrmsClient({
                           />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-[10px] text-muted-foreground">Self %</Label>
+                          <Label className="text-xs text-muted-foreground">Self %</Label>
                           <Input
                             type="text"
                             inputMode="decimal"
@@ -3728,7 +3728,7 @@ export function HrmsClient({
                           />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-[10px] text-muted-foreground">Manager %</Label>
+                          <Label className="text-xs text-muted-foreground">Manager %</Label>
                           <Input
                             type="text"
                             inputMode="decimal"
@@ -3838,7 +3838,7 @@ export function HrmsClient({
                       />
                       <div className="grid grid-cols-2 gap-2">
                         <div className="space-y-1">
-                          <Label className="text-[10px] text-muted-foreground">Target</Label>
+                          <Label className="text-xs text-muted-foreground">Target</Label>
                           <Input
                             type="text"
                             inputMode="decimal"
@@ -3856,7 +3856,7 @@ export function HrmsClient({
                           />
                         </div>
                         <div className="space-y-1">
-                          <Label className="text-[10px] text-muted-foreground">Actual</Label>
+                          <Label className="text-xs text-muted-foreground">Actual</Label>
                           <Input
                             type="text"
                             inputMode="decimal"
@@ -4347,7 +4347,7 @@ export function HrmsClient({
                 .filter((m) => m.queryId === threadTarget)
                 .map((m) => (
                   <div key={m.id} className="rounded-md border bg-muted/30 p-3">
-                    <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                    <div className="flex items-center justify-between text-xs text-muted-foreground">
                       <span className="font-medium">{m.authorName}</span>
                       <span>{fmtDateTime(m.createdAt)}</span>
                     </div>

@@ -324,7 +324,7 @@ export function PayrollClient({
                         <tr key={r.id} className="border-b last:border-0">
                           <td className="p-3">
                             <div className="font-medium">{r.employeeName}</div>
-                            <div className="text-[11px] text-muted-foreground">
+                            <div className="text-xs text-muted-foreground">
                               {r.bankName || "No bank"} {r.iban ? `· ${r.iban}` : ""}
                             </div>
                           </td>
@@ -450,7 +450,7 @@ export function PayrollClient({
                     <tr key={e.id} className="border-b last:border-0">
                       <td className="p-3">
                         <div className="font-medium">{e.fullName || e.email}</div>
-                        <div className="text-[11px] text-muted-foreground">
+                        <div className="text-xs text-muted-foreground">
                           {e.designation || "—"}
                         </div>
                       </td>

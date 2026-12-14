@@ -606,7 +606,7 @@ export function DashboardClient({
             {renewalReminders.slice(0, 6).map((r) => (
               <li key={r.id} className="flex items-center justify-between gap-3">
                 <span className="flex min-w-0 items-center gap-2">
-                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
+                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
                     {r.kind}
                   </span>
                   <Link href={r.href} className="truncate hover:underline">
@@ -748,7 +748,7 @@ export function DashboardClient({
                       ? "bg-emerald-50/80 border-emerald-100 dark:bg-emerald-950/40 dark:border-emerald-800/60"
                       : st.isLost
                         ? "bg-rose-50/80 border-rose-100 dark:bg-rose-950/40 dark:border-rose-800/60"
-                        : "bg-muted/70 border-border dark:bg-slate-800/60 dark:border-slate-700/70";
+                        : "bg-muted/70 border-border dark:bg-muted/60 dark:border-border";
                     const textClass = st.isWon
                       ? "text-emerald-700 dark:text-emerald-400"
                       : st.isLost
@@ -768,13 +768,13 @@ export function DashboardClient({
                         }
                         className={`text-left rounded-md border p-2.5 cursor-pointer hover:ring-1 hover:ring-primary/40 transition-shadow ${bgClass}`}
                       >
-                        <p className="text-[11px] font-medium text-muted-foreground leading-tight break-words">
+                        <p className="text-xs font-medium text-muted-foreground leading-tight break-words">
                           {st.name}
                         </p>
                         <p className={`mt-1 text-sm font-bold tabular-nums ${textClass}`}>
                           {fmtPKR(st.amount)}
                         </p>
-                        <p className="text-[11px] text-muted-foreground">{st.count} deals</p>
+                        <p className="text-xs text-muted-foreground">{st.count} deals</p>
                       </button>
                     );
                   })}
@@ -791,13 +791,13 @@ export function DashboardClient({
                     }
                     className="text-left rounded-md border border-amber-100 bg-amber-50/80 dark:border-amber-800/60 dark:bg-amber-950/40 p-2.5 cursor-pointer hover:ring-1 hover:ring-amber-400 transition-shadow"
                   >
-                    <p className="text-[11px] font-medium text-muted-foreground leading-tight break-words">
+                    <p className="text-xs font-medium text-muted-foreground leading-tight break-words">
                       Outstanding Premium
                     </p>
                     <p className="mt-1 text-sm font-bold tabular-nums text-amber-700 dark:text-amber-400">
                       {fmtPKR(row.outstandingAmount)}
                     </p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {row.outstandingCount} deals due
                     </p>
                   </button>
@@ -819,7 +819,7 @@ export function DashboardClient({
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       {kpi.label}
                     </p>
                     <p className="mt-1.5 text-lg font-bold tabular-nums">{kpi.value}</p>

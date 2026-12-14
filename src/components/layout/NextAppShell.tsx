@@ -569,7 +569,7 @@ function SidebarBody({
         <div className="px-2 py-1.5 flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="text-xs font-medium truncate">{session.fullName || session.email}</div>
-            <div className="text-[11px] uppercase tracking-wider text-sidebar-foreground/60">
+            <div className="text-xs uppercase tracking-wider text-sidebar-foreground/60">
               {session.role.replace("_", " ")}
             </div>
           </div>

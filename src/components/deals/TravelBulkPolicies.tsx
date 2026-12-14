@@ -305,7 +305,7 @@ export function TravelBulkPolicies({
                           {needsApproval && (
                             <Badge
                               variant="outline"
-                              className="text-[10px] bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950 dark:text-amber-400"
+                              className="text-xs bg-amber-50 text-amber-700 border-amber-300 dark:bg-amber-950 dark:text-amber-400"
                             >
                               Needs Approval
                             </Badge>

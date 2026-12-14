@@ -204,7 +204,7 @@ function PdfPageCanvas({
     <canvas
       ref={canvasRef}
       aria-label={`Page ${pageNumber}`}
-      className="bg-white rounded shadow-sm border border-border/60 max-w-full"
+      className="bg-card rounded shadow-sm border border-border/60 max-w-full"
     />
   );
 }
