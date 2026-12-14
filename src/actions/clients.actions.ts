@@ -111,16 +111,33 @@ export async function deleteClientAction(clientId: string) {
     await assertAdmin();
     const id = z.string().uuid("Validation: Invalid client ID").parse(clientId);
 
-    const linkedDeals = await db.execute(
-      sql`SELECT id FROM public.deals WHERE client_id = ${id} AND deleted_at IS NULL LIMIT 1`,
-    );
-    if (Array.isArray(linkedDeals) && linkedDeals.length > 0) {
-      throw new Error(
-        "Validation: Cannot delete this client because active deals are linked to them.",
-      );
+    const [linked] = (await db.execute(sql`
+      SELECT
+        EXISTS(SELECT 1 FROM public.deals WHERE client_id = ${id} AND deleted_at IS NULL) AS has_deals,
+        EXISTS(SELECT 1 FROM public.tasks WHERE client_id = ${id}) AS has_tasks,
+        EXISTS(SELECT 1 FROM public.tickets WHERE client_id = ${id}) AS has_tickets,
+        EXISTS(SELECT 1 FROM public.renewal_reminders WHERE client_id = ${id} AND deleted_at IS NULL) AS has_reminders
+    `)) as Array<{
+      has_deals?: boolean;
+      has_tasks?: boolean;
+      has_tickets?: boolean;
+      has_reminders?: boolean;
+    }>;
+
+    if (linked?.has_deals || linked?.has_tasks || linked?.has_tickets || linked?.has_reminders) {
+      throw new Error("Validation: Client has linked records and cannot be deleted.");
     }
 
-    await db.delete(clients).where(eq(clients.id, id));
+    try {
+      await db.delete(clients).where(eq(clients.id, id));
+    } catch (err: unknown) {
+      const e = err as { code?: string; cause?: { code?: string } };
+      if (e?.code === "23503" || e?.cause?.code === "23503") {
+        throw new Error("Validation: Client has linked records and cannot be deleted.");
+      }
+      throw err;
+    }
+
     revalidatePath("/clients");
     revalidatePath("/dashboard");
     return { deleted: true, id };

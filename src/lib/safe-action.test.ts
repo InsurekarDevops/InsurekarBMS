@@ -40,4 +40,27 @@ describe("safeActionHandler error surfacing", () => {
     expect(result.error).toContain("unexpected error occurred");
     expect(result.error).toContain("Ref:");
   });
+
+  it("surfaces specific messages for Drizzle-wrapped Postgres FK errors and ZodErrors", async () => {
+    const fkErr = Object.assign(new Error("Failed query: delete from clients"), {
+      cause: {
+        code: "23503",
+        table_name: "deals",
+        detail: 'Key (id)=(123) is still referenced from table "deals".',
+      },
+    });
+    const fkRes = await safeActionHandler(async () => {
+      throw fkErr;
+    });
+    expect(fkRes.error).toBe("Cannot delete: record is still linked to deals.");
+
+    const zodErr = Object.assign(new Error("ZodError"), {
+      name: "ZodError",
+      issues: [{ message: "Validation: Client phone is required" }],
+    });
+    const zodRes = await safeActionHandler(async () => {
+      throw zodErr;
+    });
+    expect(zodRes.error).toBe("Validation: Client phone is required");
+  });
 });

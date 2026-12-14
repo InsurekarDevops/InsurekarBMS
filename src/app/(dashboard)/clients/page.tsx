@@ -18,6 +18,7 @@ export default async function ClientsPage({
   return (
     <ClientsClient
       clients={clientsPage.items}
+      isAdmin={scope.role === "admin"}
       pagination={
         <TablePagination
           key="pagination"

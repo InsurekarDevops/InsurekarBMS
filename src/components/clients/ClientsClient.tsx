@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { TableExportButton } from "@/components/shared/TableExportButton";
@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { createClientAction } from "@/actions/clients.actions";
+import { createClientAction, deleteClientAction } from "@/actions/clients.actions";
 import {
   Table,
   TableBody,
@@ -41,9 +41,11 @@ type SortKey = "name" | "createdAt";
 
 export function ClientsClient({
   clients,
+  isAdmin = false,
   pagination,
 }: {
   clients: ClientListItem[];
+  isAdmin?: boolean;
   /** Server-rendered pagination footer (page links + rows-per-page). */
   pagination?: React.ReactNode;
 }) {
@@ -76,6 +78,20 @@ export function ClientsClient({
     () => clients.filter((c) => c.clientType === "individual").length,
     [clients],
   );
+
+  const handleDeleteClient = async (c: ClientListItem) => {
+    const label = c.companyName || c.fullName || "this client";
+    if (!confirm(`Delete ${label}? This cannot be undone.`)) return;
+    setBusy(true);
+    const res = await deleteClientAction(c.id);
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(`Client "${label}" deleted.`);
+    router.refresh();
+  };
 
   const resetForm = () => {
     setCompanyName("");
@@ -387,6 +403,7 @@ export function ClientsClient({
                   direction={sortDir}
                   onSort={() => toggleSort("createdAt")}
                 />
+                {isAdmin && <TableHead className="text-right">Actions</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -409,11 +426,25 @@ export function ClientsClient({
                   <TableCell className="text-muted-foreground whitespace-nowrap">
                     {fmtDate(c.createdAt)}
                   </TableCell>
+                  {isAdmin && (
+                    <TableCell className="text-right">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        disabled={busy}
+                        title="Delete client"
+                        aria-label={`Delete ${c.companyName || c.fullName || "client"}`}
+                        onClick={() => handleDeleteClient(c)}
+                      >
+                        <Trash2 className="h-4 w-4 text-rose-500" />
+                      </Button>
+                    </TableCell>
+                  )}
                 </TableRow>
               ))}
               {filtered.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
+                  <TableCell colSpan={isAdmin ? 8 : 7} className="text-center py-12 text-muted-foreground">
                     No clients found.
                   </TableCell>
                 </TableRow>

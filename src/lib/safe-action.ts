@@ -10,6 +10,46 @@ export type ActionResult<T> = {
  * log full diagnostics server-side with a correlation ref, and return
  * sanitized, user-friendly domain error messages.
  */
+function extractPgError(err: unknown): {
+  code?: string;
+  detail?: string;
+  tableName?: string;
+  columnName?: string;
+} {
+  let cur: unknown = err;
+  for (let i = 0; i < 5 && cur && typeof cur === "object"; i++) {
+    const obj = cur as {
+      code?: unknown;
+      detail?: unknown;
+      table_name?: unknown;
+      table?: unknown;
+      column_name?: unknown;
+      column?: unknown;
+      cause?: unknown;
+    };
+    if (typeof obj.code === "string") {
+      return {
+        code: obj.code,
+        detail: typeof obj.detail === "string" ? obj.detail : undefined,
+        tableName:
+          typeof obj.table_name === "string"
+            ? obj.table_name
+            : typeof obj.table === "string"
+              ? obj.table
+              : undefined,
+        columnName:
+          typeof obj.column_name === "string"
+            ? obj.column_name
+            : typeof obj.column === "string"
+              ? obj.column
+              : undefined,
+      };
+    }
+    cur = obj.cause;
+  }
+  return {};
+}
+
 export async function safeActionHandler<T>(action: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     const data = await action();
@@ -18,18 +58,44 @@ export async function safeActionHandler<T>(action: () => Promise<T>): Promise<Ac
     const errorId = crypto.randomUUID();
     console.error(`[Internal Error ${errorId}]:`, err);
 
-    const pgErr = err as { code?: string; message?: string };
+    const zodErr = err as { name?: string; issues?: Array<{ message?: string; path?: unknown[] }> };
+    if (zodErr?.name === "ZodError" && Array.isArray(zodErr.issues) && zodErr.issues.length > 0) {
+      const first = zodErr.issues[0];
+      return { error: first?.message || "Validation: Please check the submitted fields." };
+    }
 
-    if (pgErr?.code === "23505") {
-      return { error: "A record with this information already exists." };
+    const pgErr = extractPgError(err);
+
+    if (pgErr.code === "23505") {
+      return { error: "Duplicate record: an entry with this value already exists." };
     }
-    if (pgErr?.code === "42501") {
-      return { error: "You do not have permission to perform this action." };
+    if (pgErr.code === "42501") {
+      return { error: "Forbidden: You do not have permission to perform this action." };
     }
-    if (pgErr?.code === "23503") {
+    if (pgErr.code === "23503") {
+      if (pgErr.detail?.includes("is still referenced from table")) {
+        const refTable = pgErr.tableName ? pgErr.tableName.replace(/_/g, " ") : "other records";
+        return {
+          error: `Cannot delete: record is still linked to ${refTable}.`,
+        };
+      }
       return {
-        error: "The referenced item (e.g. client, team, or user) no longer exists.",
+        error: "Referenced record (client, team, or user) no longer exists.",
       };
+    }
+    if (pgErr.code === "23502") {
+      return {
+        error: `Validation: Missing required field (${pgErr.columnName ?? "required value"}).`,
+      };
+    }
+    if (pgErr.code === "23514") {
+      return { error: "Validation: Value violates a database rule or constraint." };
+    }
+    if (pgErr.code === "22P02") {
+      return { error: "Validation: Invalid ID or input format." };
+    }
+    if (pgErr.code === "42P01") {
+      return { error: "Database schema update pending: a required table is missing." };
     }
 
     // Domain errors are safe to show verbatim. Match case-insensitively so
