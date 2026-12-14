@@ -5,7 +5,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { clients } from "@/db/schema";
-import { getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import { assertAdmin, getServerVisibilityScope, requireSession } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
 const CreateClientSchema = z.object({
@@ -103,5 +103,26 @@ export async function updateClientDeltaAction(input: z.infer<typeof UpdateClient
 
     revalidatePath("/clients");
     return { updated: true, client: updated };
+  });
+}
+
+export async function deleteClientAction(clientId: string) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const id = z.string().uuid("Validation: Invalid client ID").parse(clientId);
+
+    const linkedDeals = await db.execute(
+      sql`SELECT id FROM public.deals WHERE client_id = ${id} AND deleted_at IS NULL LIMIT 1`,
+    );
+    if (Array.isArray(linkedDeals) && linkedDeals.length > 0) {
+      throw new Error(
+        "Validation: Cannot delete this client because active deals are linked to them.",
+      );
+    }
+
+    await db.delete(clients).where(eq(clients.id, id));
+    revalidatePath("/clients");
+    revalidatePath("/dashboard");
+    return { deleted: true, id };
   });
 }
