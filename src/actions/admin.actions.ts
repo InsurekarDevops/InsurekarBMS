@@ -201,7 +201,13 @@ export async function deleteTeamAction(teamId: string) {
   return safeActionHandler(async () => {
     await assertAdmin();
     const id = z.string().uuid().parse(teamId);
-    await db.delete(teams).where(eq(teams.id, id));
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`UPDATE public.tax_records SET team_id = NULL WHERE team_id = ${id}`);
+      await tx.execute(sql`UPDATE public.deals SET team_id = NULL WHERE team_id = ${id}`);
+      await tx.execute(sql`UPDATE public.profiles SET team_id = NULL WHERE team_id = ${id}`);
+      await tx.execute(sql`UPDATE public.referral_leads SET assigned_team_id = NULL WHERE assigned_team_id = ${id}`);
+      await tx.delete(teams).where(eq(teams.id, id));
+    });
     revalidatePath("/teams");
     return { deleted: true };
   });
