@@ -75,6 +75,9 @@ function gateDriver(client: PatchableClient) {
   client.unsafe = ((...args: Parameters<typeof originalUnsafe>) => {
     const pending = originalUnsafe(...args) as unknown as PromiseLike<unknown> & {
       values?: (...valueArgs: unknown[]) => Promise<unknown>;
+      execute?: (...execArgs: unknown[]) => Promise<unknown>;
+      raw?: (...rawArgs: unknown[]) => Promise<unknown>;
+      simple?: (...simpleArgs: unknown[]) => Promise<unknown>;
     };
     const settle = () => limitQuery(() => Promise.resolve(pending));
 
@@ -83,6 +86,19 @@ function gateDriver(client: PatchableClient) {
       values: (...valueArgs: unknown[]) =>
         pending.values
           ? limitQuery(() => pending.values!(...valueArgs))
+          : (settle() as Promise<unknown>),
+      // `drizzle-orm` postgres-js driver calls `unsafe(...).execute()`
+      execute: (...execArgs: unknown[]) =>
+        pending.execute
+          ? limitQuery(() => pending.execute!(...execArgs))
+          : (settle() as Promise<unknown>),
+      raw: (...rawArgs: unknown[]) =>
+        pending.raw
+          ? limitQuery(() => pending.raw!(...rawArgs))
+          : (settle() as Promise<unknown>),
+      simple: (...simpleArgs: unknown[]) =>
+        pending.simple
+          ? limitQuery(() => pending.simple!(...simpleArgs))
           : (settle() as Promise<unknown>),
       // `db.execute(...)` awaits the pending query directly
       then: (
