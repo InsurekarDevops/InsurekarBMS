@@ -307,28 +307,24 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       }
     }
 
-    // 6. Payment schedule validation uses the same base the generator splits (net).
+    // 6. Payment schedule validation: accept totals matching Net Premium (default) or Gross Premium.
     if (parsed.paymentSchedule === "Custom") {
       if (!parsed.customInstallments || parsed.customInstallments.length === 0) {
         throw new Error("Validation: Add at least one custom instalment.");
       }
-      const sumValidation = validateCustomInstallmentSum(
+      const netMatch = validateCustomInstallmentSum(
         parsed.customInstallments,
         netPremium.toFixed(2),
       );
-      if (!sumValidation.valid) {
+      const grossMatch = validateCustomInstallmentSum(
+        parsed.customInstallments,
+        grossPremium.toFixed(2),
+      );
+      if (!netMatch.valid && !grossMatch.valid) {
         throw new Error(
-          `Custom Installment Sum Mismatch: Total differs by Rs ${sumValidation.difference}`,
+          `Custom Installment Sum Mismatch: Total differs by Rs ${netMatch.difference}`,
         );
       }
-    }
-
-    if (
-      parsed.paymentSchedule &&
-      parsed.paymentSchedule !== "Annually" &&
-      !parsed.policyStartDate
-    ) {
-      throw new Error("Validation: Policy start date is required for this payment schedule.");
     }
 
     // 5. Determine originating DO and supervisory Team Lead
@@ -448,11 +444,11 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
           })
           .returning();
 
-        // 8. Generate and create instalments (all schedules, including Annually).
-        if (parsed.paymentSchedule && parsed.policyStartDate) {
+        // 8. Generate and create instalments (all schedules, including Quarterly, Bi-Annually, Monthly, Annually, Custom).
+        if (parsed.paymentSchedule) {
           const schedule = generatePaymentSchedule({
             scheduleType: parsed.paymentSchedule,
-            policyStartDate: parsed.policyStartDate,
+            policyStartDate: parsed.policyStartDate || todayInKarachi(),
             totalAmount: netDec.toFixed(2),
             customInstallments: parsed.customInstallments,
           });
@@ -462,8 +458,14 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             installmentNumber: idx + 1,
             label: inst.label,
             amount: inst.amount,
+            grossPremium:
+              netDec.gt(0) && grossPremium.gt(0)
+                ? new Decimal(inst.amount).div(netDec).times(grossPremium).toFixed(2)
+                : inst.amount,
             netPremium: inst.amount,
             dueDate: inst.dueDate,
+            paidAmount: "0.00",
+            paymentStatus: "due" as const,
             collectionStatus: "due" as const,
           }));
 
@@ -1098,11 +1100,7 @@ export async function saveDealInstallmentsAction(
           const effectivePaidDate =
             row.paidDate || (isPaid ? (prev?.paidDate ?? todayInKarachi()) : null);
           const derived = deriveTaggedPeriod(effectivePaidDate);
-          const normalizedStatus = isPaid
-            ? "paid"
-            : row.paymentStatus === "due"
-              ? "pending"
-              : row.paymentStatus;
+          const normalizedStatus = isPaid ? "paid" : "due";
           return {
             dealId: parsed.dealId,
             installmentNumber: idx + 1,
