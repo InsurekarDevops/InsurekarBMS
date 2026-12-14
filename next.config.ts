@@ -33,6 +33,16 @@ const nextConfig: NextConfig = {
     unoptimized: true,
   },
   poweredByHeader: false,
+  async redirects() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "insurekar-bms.vercel.app" }],
+        destination: "https://bms.insurekar.pk/:path*",
+        permanent: true,
+      },
+    ];
+  },
   async headers() {
     return [
       {
