@@ -250,7 +250,7 @@ export default async function DashboardPage() {
         id: `deal-${d.id}`,
         kind: "Deal" as const,
         label: `${d.dealNumber} · ${d.insuranceCompanyName}`,
-        renewalDate: (d.renewalDate ?? d.policyEndDate)!.slice(0, 10),
+        renewalDate: toDateInput(d.renewalDate ?? d.policyEndDate),
         href: `/deals/${d.id}`,
       })),
   ].sort((a, b) => a.renewalDate.localeCompare(b.renewalDate));

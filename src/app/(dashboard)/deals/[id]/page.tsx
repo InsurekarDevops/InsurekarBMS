@@ -399,7 +399,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         title: t.title,
         assignedToName: t.assignedTo ? (profileMap.get(t.assignedTo) ?? "—") : "—",
         priority: t.priority,
-        dueDate: t.dueDate,
+        dueDate: toDateInput(t.dueDate) || null,
         status: t.status,
         createdAt: t.createdAt.toISOString(),
       }))}

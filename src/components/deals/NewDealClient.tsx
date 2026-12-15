@@ -981,7 +981,7 @@ export function NewDealClient({
                   ]);
                 }
               }}
-              totalAmount={netPremium || grossPremium}
+              totalAmount={grossPremium || netPremium}
               policyStartDate={policyStartDate || todayInKarachi()}
               customInstallments={customInstallments}
               onCustomInstallmentsChange={setCustomInstallments}

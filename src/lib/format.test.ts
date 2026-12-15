@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCompactAmount, formatCompactAxis } from "@/lib/format";
+import { formatCompactAmount, formatCompactAxis, toDateInput } from "@/lib/format";
 
 describe("formatCompactAmount", () => {
   it("keeps magnitudes under 1,000 as rounded integers", () => {
@@ -24,5 +24,30 @@ describe("formatCompactAxis", () => {
     expect(formatCompactAxis(0)).toBe("0");
     expect(formatCompactAxis(999.6)).toBe("999.6");
     expect(formatCompactAxis(2_500_000)).toBe("2.5M");
+  });
+});
+
+describe("toDateInput", () => {
+  it("formats a driver-returned Date as yyyy-MM-dd", () => {
+    // postgres.js hands `date` columns back as Date at UTC midnight.
+    expect(toDateInput(new Date("2026-12-03T00:00:00.000Z"))).toBe("2026-12-03");
+  });
+
+  it("passes ISO strings and timestamps through", () => {
+    expect(toDateInput("2026-12-03")).toBe("2026-12-03");
+    expect(toDateInput("2026-12-03T18:40:03.237Z")).toBe("2026-12-03");
+  });
+
+  it("returns an empty string for blank or unusable values", () => {
+    // "" and Invalid Date previously produced `new Date(x + "T00:00:00")`,
+    // which threw inside date-fns and took the whole route down.
+    expect(toDateInput(null)).toBe("");
+    expect(toDateInput(undefined)).toBe("");
+    expect(toDateInput("")).toBe("");
+    expect(toDateInput(new Date("nope"))).toBe("");
+  });
+
+  it("never shifts the calendar day near midnight", () => {
+    expect(toDateInput(new Date("2026-12-03T23:30:00.000Z"))).toBe("2026-12-03");
   });
 });

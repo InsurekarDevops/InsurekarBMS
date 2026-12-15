@@ -1000,6 +1000,14 @@ export function DealDetailClient({
             <SummaryBox label="Loading" value={fmtPKR(planSummary.loading.toNumber())} />
             <SummaryBox label="Total Income" value={fmtPKR(planSummary.totalIncome.toNumber())} />
           </div>
+
+          {rows.length > 0 && planSummary.grossAll.minus(incomeStats.gross).abs().gt("0.01") && (
+            <p className="text-xs text-destructive">
+              Instalments total {fmtPKR(planSummary.grossAll.toNumber())} but this deal&apos;s
+              Gross Premium is {fmtPKR(incomeStats.gross.toNumber())}. Adjust the amounts so the
+              plan adds up to the gross premium before saving.
+            </p>
+          )}
         </CardContent>
       </Card>
 

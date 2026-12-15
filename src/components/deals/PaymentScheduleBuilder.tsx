@@ -186,7 +186,7 @@ export function PaymentScheduleBuilder({
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-muted-foreground">Expected (Net Premium):</span>
+                  <span className="text-muted-foreground">Expected (Gross Premium):</span>
                   <span className="font-semibold tabular-nums">
                     PKR{" "}
                     {totalExpected.toLocaleString("en-PK", {

@@ -29,9 +29,11 @@ import {
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import {
+  allocateNetPremium,
   deriveTaggedPeriod,
   generatePaymentSchedule,
   validateCustomInstallmentSum,
+  validatePlanTotal,
   validateTravelTransferMatch,
 } from "@/lib/services/payment-schedule.service";
 import {
@@ -307,22 +309,20 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       }
     }
 
-    // 6. Payment schedule validation: accept totals matching Net Premium (default) or Gross Premium.
+    // 6. Payment schedule validation: the plan collects the Gross Premium
+    // (receivables and invoices are raised against gross too), so a custom
+    // schedule must add up to gross — matching net was the old, wrong rule.
     if (parsed.paymentSchedule === "Custom") {
       if (!parsed.customInstallments || parsed.customInstallments.length === 0) {
         throw new Error("Validation: Add at least one custom instalment.");
       }
-      const netMatch = validateCustomInstallmentSum(
-        parsed.customInstallments,
-        netPremium.toFixed(2),
-      );
       const grossMatch = validateCustomInstallmentSum(
         parsed.customInstallments,
         grossPremium.toFixed(2),
       );
-      if (!netMatch.valid && !grossMatch.valid) {
+      if (!grossMatch.valid) {
         throw new Error(
-          `Custom Installment Sum Mismatch: Total differs by Rs ${netMatch.difference}`,
+          `Custom Installment Sum Mismatch: Total differs from Gross Premium by Rs ${grossMatch.difference}`,
         );
       }
     }
@@ -445,24 +445,26 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
           .returning();
 
         // 8. Generate and create instalments (all schedules, including Quarterly, Bi-Annually, Monthly, Annually, Custom).
-        if (parsed.paymentSchedule) {
+        // The plan collects the Gross Premium; net premium travels alongside as
+        // each period's pro-rata share so Won/net rollups still reconcile.
+        if (parsed.paymentSchedule && grossPremium.gt(0)) {
           const schedule = generatePaymentSchedule({
             scheduleType: parsed.paymentSchedule,
             policyStartDate: parsed.policyStartDate || todayInKarachi(),
-            totalAmount: netDec.toFixed(2),
+            totalAmount: grossPremium.toFixed(2),
             customInstallments: parsed.customInstallments,
           });
+
+          const planAmounts = schedule.map((inst) => inst.amount);
+          const netShares = allocateNetPremium(planAmounts, netPremium.toFixed(2));
 
           const installmentValues = schedule.map((inst, idx) => ({
             dealId: deal.id,
             installmentNumber: idx + 1,
             label: inst.label,
             amount: inst.amount,
-            grossPremium:
-              netDec.gt(0) && grossPremium.gt(0)
-                ? new Decimal(inst.amount).div(netDec).times(grossPremium).toFixed(2)
-                : inst.amount,
-            netPremium: inst.amount,
+            grossPremium: inst.amount,
+            netPremium: netShares[idx] ?? "0.00",
             dueDate: inst.dueDate,
             paidAmount: "0.00",
             paymentStatus: "due" as const,
@@ -1084,6 +1086,21 @@ export async function saveDealInstallmentsAction(
       .where(eq(dealInstallments.dealId, parsed.dealId));
     const existingById = new Map(existingRows.map((r) => [r.id, r]));
 
+    // The plan collects the deal's Gross Premium — the same figure receivables
+    // and invoices are raised against. Saving a plan that does not add up to it
+    // used to quietly rewrite the premium (a 24,500 plan on an 820,000 deal), so
+    // the mismatch is now refused with the exact figures.
+    const planAmounts = parsed.installments.map((row) => new Decimal(row.amount).toFixed(2));
+    if (planAmounts.length > 0) {
+      const planCheck = validatePlanTotal(planAmounts, existingDeal.grossPremium ?? "0");
+      if (!planCheck.valid) {
+        throw new Error(
+          `Validation: Instalments total Rs ${planCheck.total} but this deal's Gross Premium is Rs ${existingDeal.grossPremium ?? "0"} (difference Rs ${planCheck.difference}). Adjust the instalment amounts so the plan adds up to the gross premium.`,
+        );
+      }
+    }
+    const netShares = allocateNetPremium(planAmounts, existingDeal.netPremium ?? "0");
+
     await db.transaction(async (tx) => {
       await tx.delete(dealInstallments).where(eq(dealInstallments.dealId, parsed.dealId));
 
@@ -1107,11 +1124,8 @@ export async function saveDealInstallmentsAction(
             label: row.label || `Instalment ${idx + 1}`,
             amount: amt,
             grossPremium: amt,
-            netPremium: paidAmtDec.gt(0)
-              ? paidAmtDec.toFixed(2)
-              : prev?.netPremium && new Decimal(prev.netPremium).gt(0)
-                ? prev.netPremium
-                : amt,
+            // Pro-rata share of the deal's net premium (never the paid amount).
+            netPremium: netShares[idx] ?? "0.00",
             loading: prev?.loading ?? "0",
             commission: prev?.commission ?? "0",
             commissionPercentage: prev?.commissionPercentage ?? existingDeal.commissionPercentage,

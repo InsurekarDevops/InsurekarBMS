@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import {
+  allocateNetPremium,
   deriveTaggedPeriod,
   generatePaymentSchedule,
   normalizeScheduleType,
+  validatePlanTotal,
 } from "./payment-schedule.service";
 
 describe("payment-schedule.service", () => {
@@ -50,5 +52,46 @@ describe("payment-schedule.service", () => {
       taggedMonth: null,
       taggedYear: null,
     });
+  });
+});
+
+describe("allocateNetPremium", () => {
+  it("splits net premium pro-rata to gross amounts and sums exactly", () => {
+    const shares = allocateNetPremium(["245000.00", "245000.00", "330000.00"], "750000");
+    const total = shares.reduce((sum, s) => sum + Number(s), 0);
+    expect(shares).toHaveLength(3);
+    expect(Number(total.toFixed(2))).toBe(750000);
+    expect(Number(shares[2])).toBeGreaterThan(Number(shares[0]));
+  });
+
+  it("keeps the remainder on the last row instead of losing paisa", () => {
+    const shares = allocateNetPremium(["100.00", "100.00", "100.00"], "100");
+    expect(shares.reduce((sum, s) => sum + Number(s), 0)).toBeCloseTo(100, 2);
+  });
+
+  it("returns zeros when there is nothing to allocate", () => {
+    expect(allocateNetPremium(["0.00", "0.00"], "750000")).toEqual(["0.00", "0.00"]);
+    expect(allocateNetPremium(["100.00"], "0")).toEqual(["0.00"]);
+    expect(allocateNetPremium([], "750000")).toEqual([]);
+  });
+});
+
+describe("validatePlanTotal", () => {
+  it("accepts a plan that matches the gross premium", () => {
+    expect(validatePlanTotal(["410000.00", "410000.00"], "820000")).toMatchObject({
+      valid: true,
+      total: "820000.00",
+      difference: "0.00",
+    });
+  });
+
+  it("tolerates one paisa of rounding", () => {
+    expect(validatePlanTotal(["819999.99"], "820000").valid).toBe(true);
+  });
+
+  it("rejects a net-based plan against a gross premium", () => {
+    const result = validatePlanTotal(["24500.00"], "820000");
+    expect(result.valid).toBe(false);
+    expect(result.difference).toBe("-795500.00");
   });
 });

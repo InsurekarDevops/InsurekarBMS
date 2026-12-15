@@ -124,6 +124,62 @@ export function validateCustomInstallmentSum(
 }
 
 /**
+ * Splits the deal's Net Premium across the instalments pro-rata to each
+ * instalment's gross amount.
+ *
+ * Collection is gross-based: `amount` is the premium that falls due (it equals
+ * `gross_premium`). The net premium is still stored per instalment because the
+ * Won/net rollups read it, so it is distributed here instead of being copied
+ * from the payment amount. The rounding remainder lands on the last row, so the
+ * instalments always add up to the deal's net premium exactly.
+ */
+export function allocateNetPremium(amounts: string[], netPremium: string): string[] {
+  if (amounts.length === 0) return [];
+
+  const net = new Decimal(netPremium || 0);
+  const grossTotal = amounts.reduce(
+    (sum, amount) => sum.plus(new Decimal(amount || 0)),
+    new Decimal(0),
+  );
+  if (!net.greaterThan(0) || !grossTotal.greaterThan(0)) {
+    return amounts.map(() => "0.00");
+  }
+
+  let allocated = new Decimal(0);
+  return amounts.map((amount, index) => {
+    if (index === amounts.length - 1) return net.minus(allocated).toFixed(2);
+    const share = net
+      .times(new Decimal(amount || 0))
+      .div(grossTotal)
+      .toDecimalPlaces(2, Decimal.ROUND_DOWN);
+    allocated = allocated.plus(share);
+    return share.toFixed(2);
+  });
+}
+
+/**
+ * A saved plan must add up to the deal's Gross Premium — that is the premium
+ * being collected and the figure receivables/invoices are raised against.
+ * 1 paisa tolerance covers rounding on generated schedules.
+ */
+export function validatePlanTotal(
+  amounts: string[],
+  grossPremium: string,
+): { valid: boolean; total: string; difference: string } {
+  const total = amounts.reduce(
+    (sum, amount) => sum.plus(new Decimal(amount || 0)),
+    new Decimal(0),
+  );
+  const difference = total.minus(new Decimal(grossPremium || 0));
+
+  return {
+    valid: difference.abs().lessThanOrEqualTo(0.01),
+    total: total.toFixed(2),
+    difference: difference.toFixed(2),
+  };
+}
+
+/**
  * Validates travel bulk policy transfer matching.
  * Transfer total must match payable total (whole rupee comparison).
  */
