@@ -31,6 +31,12 @@ export interface CustomInstallment {
   paidDate?: string;
   paidAmount?: string;
   paymentStatus?: "due" | "paid";
+  grossPremium?: string;
+  netPremium?: string;
+  commissionPercentage?: string;
+  marketingBudgetPercentage?: string;
+  loading?: string;
+  b2bCommission?: string;
 }
 
 interface PaymentScheduleBuilderProps {
@@ -127,6 +133,7 @@ export function PaymentScheduleBuilder({
   disabled = false,
 }: PaymentScheduleBuilderProps) {
   const isCustom = scheduleType === "Custom";
+  const [expandedIdx, setExpandedIdx] = React.useState<number | null>(null);
 
   // Auto-populate period heads for Quarterly / Bi-Annually / Monthly when schedule changes
   React.useEffect(() => {
@@ -270,102 +277,203 @@ export function PaymentScheduleBuilder({
               </tr>
             </thead>
             <tbody>
-              {customInstallments.map((row, idx) => (
-                <tr key={idx} className="border-t">
-                  <td className="p-2 font-medium whitespace-nowrap">
-                    {row.label || `Instalment ${idx + 1}`}
-                  </td>
-                  <td className="p-2 min-w-[140px]">
-                    <DateField
-                      value={row.dueDate}
-                      onChange={(v) => handleUpdateRow(idx, { dueDate: v })}
-                      disabled={disabled}
-                    />
-                  </td>
-                  <td className="p-2 min-w-[115px]">
-                    <Input
-                      className="h-8 text-right tabular-nums"
-                      value={row.amount}
-                      onChange={(e) =>
-                        handleUpdateRow(idx, {
-                          amount: sanitizeMoneyInput(e.target.value),
-                        })
-                      }
-                      disabled={disabled}
-                    />
-                  </td>
-                  <td className="p-2 min-w-[140px]">
-                    <DateField
-                      value={row.paidDate || ""}
-                      onChange={(v) =>
-                        handleUpdateRow(idx, {
-                          paidDate: v,
-                          paymentStatus: v ? "paid" : row.paymentStatus,
-                          paidAmount:
-                            v && !(parseFloat(row.paidAmount || "0") > 0)
-                              ? row.amount
-                              : row.paidAmount,
-                        })
-                      }
-                      disabled={disabled}
-                      placeholder="Paid date"
-                    />
-                  </td>
-                  <td className="p-2 min-w-[115px]">
-                    <Input
-                      className="h-8 text-right tabular-nums"
-                      value={row.paidAmount || "0"}
-                      onChange={(e) => {
-                        const clean = sanitizeMoneyInput(e.target.value);
-                        const num = parseFloat(clean) || 0;
-                        handleUpdateRow(idx, {
-                          paidAmount: clean,
-                          paymentStatus: num > 0 ? "paid" : "due",
-                          paidDate:
-                            num > 0
-                              ? row.paidDate || new Date().toISOString().slice(0, 10)
-                              : "",
-                        });
-                      }}
-                      disabled={disabled}
-                    />
-                  </td>
-                  <td className="p-2 min-w-[100px]">
-                    <Select
-                      value={row.paymentStatus || "due"}
-                      onValueChange={(v) =>
-                        handleStatusChange(idx, v as "due" | "paid")
-                      }
-                      disabled={disabled}
-                    >
-                      <SelectTrigger className="h-8 text-xs">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="due">Due</SelectItem>
-                        <SelectItem value="paid">Paid</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </td>
-                  <td className="p-2 whitespace-nowrap text-muted-foreground">
-                    {formatTaggedMonth(row.paidDate, row.paymentStatus)}
-                  </td>
-                  {isCustom && (
-                    <td className="p-2 text-right">
-                      <Button
-                        type="button"
-                        size="icon"
-                        variant="ghost"
-                        className="h-7 w-7 text-destructive"
-                        disabled={disabled || customInstallments.length <= 1}
-                        onClick={() => handleRemoveRow(idx)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </td>
-                  )}
-                </tr>
-              ))}
+              {customInstallments.map((row, idx) => {
+                const isOpen = expandedIdx === idx;
+                return (
+                  <React.Fragment key={idx}>
+                    <tr className="border-t">
+                      <td className="p-2 font-medium whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedIdx(isOpen ? null : idx)}
+                          className="underline decoration-dotted underline-offset-4 hover:text-primary inline-flex items-center gap-1"
+                        >
+                          <span>{row.label || `Instalment ${idx + 1}`}</span>
+                          <span className="text-[10px]">{isOpen ? "▾" : "▸"}</span>
+                        </button>
+                      </td>
+                      <td className="p-2 min-w-[140px]">
+                        <DateField
+                          value={row.dueDate}
+                          onChange={(v) => handleUpdateRow(idx, { dueDate: v })}
+                          disabled={disabled}
+                        />
+                      </td>
+                      <td className="p-2 min-w-[115px]">
+                        <Input
+                          className="h-8 text-right tabular-nums"
+                          value={row.amount}
+                          onChange={(e) =>
+                            handleUpdateRow(idx, {
+                              amount: sanitizeMoneyInput(e.target.value),
+                            })
+                          }
+                          disabled={disabled}
+                        />
+                      </td>
+                      <td className="p-2 min-w-[140px]">
+                        <DateField
+                          value={row.paidDate || ""}
+                          onChange={(v) =>
+                            handleUpdateRow(idx, {
+                              paidDate: v,
+                              paymentStatus: v ? "paid" : row.paymentStatus,
+                              paidAmount:
+                                v && !(parseFloat(row.paidAmount || "0") > 0)
+                                  ? row.amount
+                                  : row.paidAmount,
+                            })
+                          }
+                          disabled={disabled}
+                          placeholder="Paid date"
+                        />
+                      </td>
+                      <td className="p-2 min-w-[115px]">
+                        <Input
+                          className="h-8 text-right tabular-nums"
+                          value={row.paidAmount || "0"}
+                          onChange={(e) => {
+                            const clean = sanitizeMoneyInput(e.target.value);
+                            const num = parseFloat(clean) || 0;
+                            handleUpdateRow(idx, {
+                              paidAmount: clean,
+                              paymentStatus: num > 0 ? "paid" : "due",
+                              paidDate:
+                                num > 0
+                                  ? row.paidDate || new Date().toISOString().slice(0, 10)
+                                  : "",
+                            });
+                          }}
+                          disabled={disabled}
+                        />
+                      </td>
+                      <td className="p-2 min-w-[100px]">
+                        <Select
+                          value={row.paymentStatus || "due"}
+                          onValueChange={(v) =>
+                            handleStatusChange(idx, v as "due" | "paid")
+                          }
+                          disabled={disabled}
+                        >
+                          <SelectTrigger className="h-8 text-xs">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="due">Due</SelectItem>
+                            <SelectItem value="paid">Paid</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className="p-2 whitespace-nowrap text-muted-foreground">
+                        {formatTaggedMonth(row.paidDate, row.paymentStatus)}
+                      </td>
+                      {isCustom && (
+                        <td className="p-2 text-right">
+                          <Button
+                            type="button"
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-destructive"
+                            disabled={disabled || customInstallments.length <= 1}
+                            onClick={() => handleRemoveRow(idx)}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </td>
+                      )}
+                    </tr>
+                    {isOpen && (
+                      <tr className="border-t bg-muted/20">
+                        <td colSpan={isCustom ? 8 : 7} className="p-3">
+                          <div className="text-xs font-medium mb-2">
+                            {row.label || `Instalment ${idx + 1}`} — Premium &amp; Commission
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                            <div className="space-y-1">
+                              <Label className="text-[11px]">Gross Premium</Label>
+                              <Input
+                                className="h-8 text-right tabular-nums"
+                                value={row.grossPremium ?? row.amount}
+                                onChange={(e) =>
+                                  handleUpdateRow(idx, {
+                                    grossPremium: sanitizeMoneyInput(e.target.value),
+                                  })
+                                }
+                                disabled={disabled}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px]">Net Premium</Label>
+                              <Input
+                                className="h-8 text-right tabular-nums"
+                                value={row.netPremium ?? ""}
+                                onChange={(e) =>
+                                  handleUpdateRow(idx, {
+                                    netPremium: sanitizeMoneyInput(e.target.value),
+                                  })
+                                }
+                                disabled={disabled}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px]">Commission %</Label>
+                              <Input
+                                className="h-8 text-right tabular-nums"
+                                value={row.commissionPercentage ?? ""}
+                                onChange={(e) =>
+                                  handleUpdateRow(idx, {
+                                    commissionPercentage: sanitizeMoneyInput(e.target.value),
+                                  })
+                                }
+                                disabled={disabled}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px]">Marketing Budget %</Label>
+                              <Input
+                                className="h-8 text-right tabular-nums"
+                                value={row.marketingBudgetPercentage ?? ""}
+                                onChange={(e) =>
+                                  handleUpdateRow(idx, {
+                                    marketingBudgetPercentage: sanitizeMoneyInput(e.target.value),
+                                  })
+                                }
+                                disabled={disabled}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px]">Loading (PKR)</Label>
+                              <Input
+                                className="h-8 text-right tabular-nums"
+                                value={row.loading ?? ""}
+                                onChange={(e) =>
+                                  handleUpdateRow(idx, {
+                                    loading: sanitizeMoneyInput(e.target.value),
+                                  })
+                                }
+                                disabled={disabled}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-[11px]">B2B Commission</Label>
+                              <Input
+                                className="h-8 text-right tabular-nums"
+                                value={row.b2bCommission ?? ""}
+                                onChange={(e) =>
+                                  handleUpdateRow(idx, {
+                                    b2bCommission: sanitizeMoneyInput(e.target.value),
+                                  })
+                                }
+                                disabled={disabled}
+                              />
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </tbody>
           </table>
         </div>

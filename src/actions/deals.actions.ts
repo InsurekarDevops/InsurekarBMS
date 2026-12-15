@@ -76,6 +76,12 @@ const CustomInstallmentSchema = z.object({
     .or(z.literal("")),
   paidAmount: MoneyStringSchema.optional(),
   paymentStatus: z.enum(["due", "paid"]).optional(),
+  grossPremium: MoneyStringSchema.optional().or(z.literal("")),
+  netPremium: MoneyStringSchema.optional().or(z.literal("")),
+  commissionPercentage: MoneyStringSchema.optional().or(z.literal("")),
+  marketingBudgetPercentage: MoneyStringSchema.optional().or(z.literal("")),
+  loading: MoneyStringSchema.optional().or(z.literal("")),
+  b2bCommission: MoneyStringSchema.optional().or(z.literal("")),
 });
 
 const TravelPolicySchema = z.object({
@@ -500,10 +506,20 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               amount: supplied?.amount
                 ? new Decimal(supplied.amount).toFixed(2)
                 : inst.amount,
-              grossPremium: supplied?.amount
-                ? new Decimal(supplied.amount).toFixed(2)
-                : inst.amount,
-              netPremium: netShares[idx] ?? "0.00",
+              grossPremium: supplied?.grossPremium
+                ? new Decimal(supplied.grossPremium).toFixed(2)
+                : supplied?.amount
+                  ? new Decimal(supplied.amount).toFixed(2)
+                  : inst.amount,
+              netPremium: supplied?.netPremium
+                ? new Decimal(supplied.netPremium).toFixed(2)
+                : (netShares[idx] ?? "0.00"),
+              loading: supplied?.loading
+                ? new Decimal(supplied.loading).toFixed(2)
+                : "0.00",
+              b2bCommission: supplied?.b2bCommission
+                ? new Decimal(supplied.b2bCommission).toFixed(2)
+                : "0.00",
               dueDate: supplied?.dueDate || inst.dueDate,
               paidDate: paidDateVal,
               paidAmount: paidAmtVal,
