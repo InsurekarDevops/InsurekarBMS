@@ -20,6 +20,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import { SearchInput } from "@/components/shared/TableControls";
 import { TableExportButton } from "@/components/shared/TableExportButton";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { fmtDate } from "@/lib/format";
 import {
   bucketForReminder,
@@ -102,6 +103,7 @@ export function RenewalRemindersClient({
   const [editing, setEditing] = useState<RenewalReminderListRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<RenewalReminderListRow | null>(null);
 
   const [form, setForm] = useState({ clientId: "", reminderDate: "", remarks: "" });
 
@@ -207,9 +209,14 @@ export function RenewalRemindersClient({
     router.refresh();
   };
 
-  const handleDelete = (row: RenewalReminderListRow) => {
-    if (!window.confirm(`Delete the reminder for ${row.clientName}?`)) return;
-    void runRowAction(row, () => deleteRenewalReminderAction(row.id), "Reminder deleted.");
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    await runRowAction(
+      deleteTarget,
+      () => deleteRenewalReminderAction(deleteTarget.id),
+      "Reminder deleted.",
+    );
+    setDeleteTarget(null);
   };
 
   return (
@@ -400,7 +407,7 @@ export function RenewalRemindersClient({
                               variant="ghost"
                               size="sm"
                               disabled={rowBusy}
-                              onClick={() => handleDelete(row)}
+                              onClick={() => setDeleteTarget(row)}
                               title="Delete reminder"
                             >
                               <Trash2 className="h-3.5 w-3.5 text-rose-600" />
@@ -477,6 +484,24 @@ export function RenewalRemindersClient({
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(next) => !next && setDeleteTarget(null)}
+        title="Delete reminder?"
+        description={
+          <>
+            The reminder for{" "}
+            <span className="font-medium text-foreground">
+              {deleteTarget?.clientName ?? "this client"}
+            </span>{" "}
+            stops appearing in the dashboard bell. Completed history is kept.
+          </>
+        }
+        confirmLabel="Delete reminder"
+        destructive
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

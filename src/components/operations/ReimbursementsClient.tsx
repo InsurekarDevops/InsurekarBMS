@@ -37,6 +37,7 @@ import {
 import { DateField } from "@/components/shared/DateField";
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import {
   createReimbursementAction,
@@ -99,6 +100,7 @@ export function ReimbursementsClient({
   const [paying, setPaying] = useState<ReimbursementRow | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<string>("bank_transfer");
   const [paymentReference, setPaymentReference] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<ReimbursementRow | null>(null);
 
   const canSubmit = useMemo(
     () => description.trim().length >= 5 && Number(amount) > 0,
@@ -199,17 +201,17 @@ export function ReimbursementsClient({
     });
   };
 
-  const remove = (row: ReimbursementRow) => {
-    if (!window.confirm(`Delete reimbursement ${row.requestCode}?`)) return;
-    startTransition(async () => {
-      const result = await deleteReimbursementAction({ id: row.id });
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
-      toast.success("Reimbursement deleted.");
-      router.refresh();
-    });
+  const remove = async () => {
+    if (!deleteTarget) return;
+    const row = deleteTarget;
+    const result = await deleteReimbursementAction({ id: row.id });
+    if (result.error) {
+      toast.error(result.error);
+      return;
+    }
+    toast.success("Reimbursement deleted.");
+    setDeleteTarget(null);
+    router.refresh();
   };
 
   return (
@@ -308,7 +310,7 @@ export function ReimbursementsClient({
                         size="icon"
                         variant="ghost"
                         className="h-8 w-8 text-muted-foreground hover:text-destructive"
-                        onClick={() => remove(row)}
+                        onClick={() => setDeleteTarget(row)}
                         disabled={isPending}
                         title="Delete claim"
                       >
@@ -550,6 +552,25 @@ export function ReimbursementsClient({
           </span>
         </div>
       )}
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(next) => !next && setDeleteTarget(null)}
+        title="Delete reimbursement?"
+        description={
+          <>
+            Claim{" "}
+            <span className="font-medium text-foreground">
+              {deleteTarget?.requestCode ?? "this claim"}
+            </span>{" "}
+            is removed from the reimbursement ledger. Paid claims should be reviewed through
+            Accounts instead.
+          </>
+        }
+        confirmLabel="Delete claim"
+        destructive
+        onConfirm={remove}
+      />
     </div>
   );
 }

@@ -63,6 +63,10 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
         basePercentage: deals.basePercentage,
         taggedPremium: deals.taggedPremium,
         commissionPercentage: deals.commissionPercentage,
+        marketingBudgetPercentage: deals.marketingBudgetPercentage,
+        loading: deals.loading,
+        b2bCommission: deals.b2bCommission,
+        totalIncome: deals.totalIncome,
         stageId: deals.stageId,
         insuranceCompanyId: deals.insuranceCompanyId,
         policyEndDate: deals.policyEndDate,
@@ -189,6 +193,10 @@ export default async function DashboardPage() {
     basePercentage: d.basePercentage,
     taggedPremium: d.taggedPremium,
     commissionPercentage: d.commissionPercentage,
+    marketingBudgetPercentage: d.marketingBudgetPercentage,
+    loading: d.loading,
+    b2bCommission: d.b2bCommission,
+    totalIncome: d.totalIncome,
     stageId: d.stageId,
     insuranceCompanyName: d.insuranceCompanyId
       ? (insurerMap.get(d.insuranceCompanyId) ?? "Unassigned")

@@ -7,6 +7,7 @@ import {
   deriveTaggedPeriod,
   generatePaymentSchedule,
   normalizeScheduleType,
+  splitEvenly,
   validatePlanTotal,
 } from "./payment-schedule.service";
 
@@ -93,5 +94,27 @@ describe("validatePlanTotal", () => {
     const result = validatePlanTotal(["24500.00"], "820000");
     expect(result.valid).toBe(false);
     expect(result.difference).toBe("-795500.00");
+  });
+});
+
+describe("splitEvenly", () => {
+  it("splits the underwritten premium into equal periods", () => {
+    expect(splitEvenly("400000", 4)).toEqual([
+      "100000.00",
+      "100000.00",
+      "100000.00",
+      "100000.00",
+    ]);
+    expect(splitEvenly("300000", 2)).toEqual(["150000.00", "150000.00"]);
+  });
+
+  it("keeps the remainder on the last period", () => {
+    const shares = splitEvenly("100.01", 4);
+    expect(shares.reduce((sum, s) => sum + Number(s), 0)).toBeCloseTo(100.01, 2);
+    expect(shares[3]).toBe("25.01");
+  });
+
+  it("returns nothing for zero periods", () => {
+    expect(splitEvenly("1000", 0)).toEqual([]);
   });
 });

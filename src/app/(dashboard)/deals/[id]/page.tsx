@@ -26,6 +26,7 @@ import {
 } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import { toDateInput } from "@/lib/format";
+import { readDealCorrectionValues } from "@/lib/deal-correction";
 import { postingSentStatus } from "@/lib/travel-posting-status";
 import { DealDetailClient } from "@/components/deals/DealDetailClient";
 
@@ -190,49 +191,61 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
   const travelPostingRow = await db.query.travelPostings.findFirst({
     where: eq(travelPostings.dealId, deal.id),
   });
-  const travelRowItems = travelPostingRow
-    ? await db
-        .select()
-        .from(travelPostingRows)
-        .where(eq(travelPostingRows.postingId, travelPostingRow.id))
-        .orderBy(asc(travelPostingRows.createdAt))
-    : [];
-  // Delivery tracking is Admin/Management only, so it is not even queried for
-  // anyone else (the table's policies are the second line of defence).
   const canTrackPosting =
     scope.role === "admin" || scope.role === "management";
-  const postingStatusRow =
+
+  // These six reads are independent, so they run together instead of stacking
+  // six round-trips. The travel sub-reads depend on the posting id and follow.
+  const [
+    travelRowItems,
+    postingStatusRow,
+    policyItems,
+    invoiceItems,
+    remarkRows,
+    emailRows,
+    transferRows,
+  ] = await Promise.all([
+    travelPostingRow
+      ? db
+          .select()
+          .from(travelPostingRows)
+          .where(eq(travelPostingRows.postingId, travelPostingRow.id))
+          .orderBy(asc(travelPostingRows.createdAt))
+      : Promise.resolve([] as (typeof travelPostingRows.$inferSelect)[]),
+    // Delivery tracking is Admin/Management only, so it is not even queried for
+    // anyone else (the table's policies are the second line of defence).
     travelPostingRow && canTrackPosting
-      ? await db.query.travelPostingDeliveryStatus.findFirst({
+      ? db.query.travelPostingDeliveryStatus.findFirst({
           where: eq(travelPostingDeliveryStatus.postingId, travelPostingRow.id),
         })
-      : undefined;
-  const policyItems = await db
-    .select()
-    .from(dealPolicies)
-    .where(eq(dealPolicies.dealId, deal.id))
-    .orderBy(asc(dealPolicies.createdAt));
-  const invoiceItems = await db
-    .select()
-    .from(invoices)
-    .where(eq(invoices.dealId, deal.id))
-    .orderBy(desc(invoices.createdAt));
-  const remarkRows = await db
-    .select()
-    .from(dealStageRemarks)
-    .where(eq(dealStageRemarks.dealId, deal.id))
-    .orderBy(desc(dealStageRemarks.createdAt));
-  const emailRows = await db
-    .select()
-    .from(emailHistory)
-    .where(eq(emailHistory.dealId, deal.id))
-    .orderBy(desc(emailHistory.createdAt))
-    .limit(50);
-  const transferRows = await db
-    .select()
-    .from(travelTransfers)
-    .where(and(eq(travelTransfers.dealId, deal.id), isNull(travelTransfers.deletedAt)))
-    .orderBy(asc(travelTransfers.transferDate));
+      : Promise.resolve(undefined),
+    db
+      .select()
+      .from(dealPolicies)
+      .where(eq(dealPolicies.dealId, deal.id))
+      .orderBy(asc(dealPolicies.createdAt)),
+    db
+      .select()
+      .from(invoices)
+      .where(eq(invoices.dealId, deal.id))
+      .orderBy(desc(invoices.createdAt)),
+    db
+      .select()
+      .from(dealStageRemarks)
+      .where(eq(dealStageRemarks.dealId, deal.id))
+      .orderBy(desc(dealStageRemarks.createdAt)),
+    db
+      .select()
+      .from(emailHistory)
+      .where(eq(emailHistory.dealId, deal.id))
+      .orderBy(desc(emailHistory.createdAt))
+      .limit(50),
+    db
+      .select()
+      .from(travelTransfers)
+      .where(and(eq(travelTransfers.dealId, deal.id), isNull(travelTransfers.deletedAt)))
+      .orderBy(asc(travelTransfers.transferDate)),
+  ]);
 
   const stageMap = new Map(stages.map((s) => [s.id, s.name]));
   const companyMap = new Map(companies.map((c) => [c.id, c.name]));
@@ -244,6 +257,11 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
   return (
     <DealDetailClient
       userRole={scope.role}
+      correctionValues={
+        scope.role === "admin" || scope.role === "management"
+          ? readDealCorrectionValues(deal as unknown as Record<string, unknown>)
+          : undefined
+      }
       travelPostingApprovalRequired={travelRowItems.some((r) => r.commissionApproval)}
       travelPostingId={travelPostingRow?.id ?? null}
       travelPostingSentStatus={postingSentStatus(postingStatusRow?.sentStatus)}
@@ -326,6 +344,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         paymentSchedule: deal.paymentSchedule,
         grossPremium: deal.grossPremium,
         netPremium: deal.netPremium,
+        underwrittenPremium: deal.underwrittenPremium,
         basePercentage: deal.basePercentage,
         taggedPremium: deal.taggedPremium,
         commissionPercentage: deal.commissionPercentage,

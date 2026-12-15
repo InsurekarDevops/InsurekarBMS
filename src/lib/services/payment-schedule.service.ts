@@ -158,6 +158,20 @@ export function allocateNetPremium(amounts: string[], netPremium: string): strin
 }
 
 /**
+ * Splits an amount into equal periods, keeping the rounding remainder on the
+ * last one (the underwritten premium is split evenly across a Quarterly /
+ * Bi-Annually plan).
+ */
+export function splitEvenly(total: string | number, periods: number): string[] {
+  if (periods <= 0) return [];
+  const amount = new Decimal(total || 0);
+  const per = amount.div(periods).toDecimalPlaces(2, Decimal.ROUND_DOWN);
+  const shares = Array.from({ length: periods }, () => per);
+  shares[periods - 1] = shares[periods - 1].plus(amount.minus(per.times(periods)));
+  return shares.map((share) => share.toFixed(2));
+}
+
+/**
  * A saved plan must add up to the deal's Gross Premium — that is the premium
  * being collected and the figure receivables/invoices are raised against.
  * 1 paisa tolerance covers rounding on generated schedules.

@@ -37,8 +37,8 @@ export default async function AccountsDashboardPage() {
   ] = await Promise.all([
     db
       .select({
-        paid: sql<string>`coalesce(sum(case when ${dealInstallments.paymentStatus} = 'paid' then coalesce(${dealInstallments.paidAmount}, ${dealInstallments.amount}, 0) else 0 end), 0)::text`,
-        pending: sql<string>`coalesce(sum(case when ${dealInstallments.paymentStatus} is distinct from 'paid' then coalesce(${dealInstallments.amount}, ${dealInstallments.grossPremium}, 0) else 0 end), 0)::text`,
+        paid: sql<string>`coalesce(sum(case when coalesce(${dealInstallments.paidAmount}, 0) > 0 then least(${dealInstallments.paidAmount}, ${dealInstallments.amount}) when ${dealInstallments.paymentStatus} = 'paid' then ${dealInstallments.amount} else 0 end), 0)::text`,
+        pending: sql<string>`coalesce(sum(greatest(${dealInstallments.amount} - (case when coalesce(${dealInstallments.paidAmount}, 0) > 0 then least(${dealInstallments.paidAmount}, ${dealInstallments.amount}) when ${dealInstallments.paymentStatus} = 'paid' then ${dealInstallments.amount} else 0 end), 0)), 0)::text`,
       })
       .from(dealInstallments),
     db

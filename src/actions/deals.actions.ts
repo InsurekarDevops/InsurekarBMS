@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath, revalidateTag } from "next/cache";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, isNull, or, sql } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { db, withScopedTransaction } from "@/db";
@@ -19,6 +19,7 @@ import {
   travelPostingRows,
   travelTransfers,
   emailHistory,
+  receivables,
 } from "@/db/schema";
 import {
   assertAdmin,
@@ -32,10 +33,17 @@ import {
   allocateNetPremium,
   deriveTaggedPeriod,
   generatePaymentSchedule,
+  splitEvenly,
   validateCustomInstallmentSum,
   validatePlanTotal,
   validateTravelTransferMatch,
 } from "@/lib/services/payment-schedule.service";
+import { installmentPaymentState } from "@/lib/installments";
+import {
+  getDealCorrectionField,
+  isCorrectableDealField,
+} from "@/lib/deal-correction";
+import { toDateInput } from "@/lib/format";
 import {
   checkDealPolicyConflict,
   checkTravelPolicyConflict,
@@ -530,8 +538,12 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
                 premium: premium.toFixed(2),
                 commissionPercentage: commPct.toFixed(4),
                 payableCompany: premium.minus(commission).toFixed(2),
-                payableOwn: premium.minus(commission).toFixed(2),
-                payableInsurance: commission.toFixed(2),
+                // payable_own / payable_insurance are manual overrides only: NULL
+                // means "use the computed payable" (premium − commission) and the
+                // posting trigger falls back to that. Writing the commission into
+                // payable_insurance recorded an override nobody asked for.
+                payableOwn: null,
+                payableInsurance: null,
                 companyId: parsed.insuranceCompanyId ?? null,
                 commissionApproval: commPct.gt(45),
               };
@@ -788,8 +800,30 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
       }
 
       const gross = parsed.grossPremium ?? existing.grossPremium ?? "0";
-      if (canSeeFinancials && !new Decimal(gross).gt(0)) {
+      const effectiveGross = new Decimal(gross);
+      // Applies to every role: a Won deal with no premium cannot be invoiced,
+      // received or reported, so a DO moving the stage must be stopped too.
+      if (!effectiveGross.gt(0)) {
         throw new Error("Validation: Gross Premium must be greater than zero to mark a deal Won.");
+      }
+
+      // The plan must collect exactly the premium being won. A plan left at an
+      // old (or net-based) figure is refused here rather than producing invoices
+      // and receivables that disagree with the instalments.
+      const planRows = await db
+        .select({ amount: dealInstallments.amount })
+        .from(dealInstallments)
+        .where(eq(dealInstallments.dealId, parsed.dealId));
+      if (planRows.length > 0) {
+        const planCheck = validatePlanTotal(
+          planRows.map((r) => r.amount),
+          effectiveGross.toFixed(2),
+        );
+        if (!planCheck.valid) {
+          throw new Error(
+            `Validation: The instalment plan totals Rs ${planCheck.total} but this deal's Gross Premium is Rs ${effectiveGross.toFixed(2)} (difference Rs ${planCheck.difference}). Rebalance the plan before marking the deal Won.`,
+          );
+        }
       }
 
       patch.wonDate = wonDate;
@@ -954,6 +988,41 @@ export async function softDeleteDealAction(input: z.infer<typeof SoftDeleteDealS
   });
 }
 
+const BulkSoftDeleteDealsSchema = z.object({
+  dealIds: z.array(z.string().uuid("Validation: Invalid deal ID")).min(1).max(200),
+  reason: z.string().trim().max(200).optional().nullable(),
+});
+
+/**
+ * Bulk soft delete in one statement.
+ *
+ * The bulk bar used to call `softDeleteDealAction` once per selected row, so
+ * deleting 20 deals meant 20 sequential round-trips with a frozen-looking pill.
+ */
+export async function softDeleteDealsAction(input: z.infer<typeof BulkSoftDeleteDealsSchema>) {
+  return safeActionHandler(async () => {
+    const session = await assertManagementOrAdmin();
+    const { dealIds, reason } = BulkSoftDeleteDealsSchema.parse(input);
+
+    const deleted = await db
+      .update(deals)
+      .set({
+        deletedAt: new Date(),
+        deletedBy: session.profileId,
+        deleteReason: reason || "Bulk deleted from deals list",
+        updatedAt: new Date(),
+      })
+      .where(and(inArray(deals.id, dealIds), isNull(deals.deletedAt)))
+      .returning({ id: deals.id });
+
+    revalidatePath("/deals");
+    revalidatePath("/dashboard");
+    revalidateTag("dashboard", { expire: 0 });
+    revalidatePath("/pipeline");
+    return { deletedCount: deleted.length, requested: dealIds.length };
+  });
+}
+
 const UpdateDealDetailsSchema = z.object({
   dealId: z.string().uuid("Validation: Invalid deal ID"),
   clientId: z.string().uuid().optional().nullable(),
@@ -1007,6 +1076,43 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
     const loading = new Decimal(parsed.loading);
     const b2bComm = new Decimal(parsed.b2bCommission);
 
+    // A premium change must not silently diverge from the payment plan or the
+    // receivable already raised against the old figure.
+    const premiumChanged =
+      !new Decimal(existing.grossPremium ?? "0").eq(gross) ||
+      !new Decimal(existing.netPremium ?? "0").eq(net);
+
+    let receivableRow: { id: string; paidAmount: string } | undefined;
+    if (premiumChanged) {
+      const planRows = await db
+        .select({ amount: dealInstallments.amount })
+        .from(dealInstallments)
+        .where(eq(dealInstallments.dealId, parsed.dealId));
+      if (planRows.length > 0) {
+        const planCheck = validatePlanTotal(
+          planRows.map((r) => r.amount),
+          gross.toFixed(2),
+        );
+        if (!planCheck.valid) {
+          throw new Error(
+            `Validation: The instalment plan totals Rs ${planCheck.total} but the new Gross Premium is Rs ${gross.toFixed(2)} (difference Rs ${planCheck.difference}). Rebalance the instalment plan before changing the premium.`,
+          );
+        }
+      }
+
+      const [row] = await db
+        .select({ id: receivables.id, paidAmount: receivables.paidAmount })
+        .from(receivables)
+        .where(eq(receivables.dealId, parsed.dealId))
+        .limit(1);
+      receivableRow = row;
+      if (row && new Decimal(row.paidAmount ?? "0").gt(gross)) {
+        throw new Error(
+          `Validation: Rs ${row.paidAmount} has already been received against this deal, so the Gross Premium cannot be set to Rs ${gross.toFixed(2)}. Settle the difference through Accounts first.`,
+        );
+      }
+    }
+
     // Commission/marketing tax, total income, income % and tagged premium are
     // PostgreSQL GENERATED ALWAYS columns. Writing to them raises
     // "column ... can only be updated to DEFAULT", so let the database
@@ -1042,11 +1148,135 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
       .where(whereClause)
       .returning();
 
+    // Keep the deal's receivable in step with the corrected premium. Invoices
+    // already issued are documents and are not rewritten here.
+    if (receivableRow) {
+      const paid = new Decimal(receivableRow.paidAmount ?? "0");
+      const outstanding = Decimal.max(0, gross.minus(paid));
+      await db
+        .update(receivables)
+        .set({
+          grossPremium: gross.toFixed(2),
+          netPremium: net.toFixed(2),
+          totalAmount: gross.toFixed(2),
+          outstandingAmount: outstanding.toFixed(2),
+          status: outstanding.lte(0) ? "paid" : paid.gt(0) ? "partial" : "open",
+        })
+        .where(eq(receivables.id, receivableRow.id));
+    }
+
     revalidatePath(`/deals/${parsed.dealId}`);
     revalidatePath("/deals");
     revalidatePath("/dashboard");
     revalidateTag("dashboard", { expire: 0 });
+    revalidatePath("/accounts");
     return updated;
+  });
+}
+
+/**
+ * Corrects the deal columns the normal edit form does not own (settlement, B2B
+ * and underwriting metadata). The allowed keys come from
+ * `src/lib/deal-correction.ts`, which is derived from the live schema catalog
+ * and excludes generated, audit and trigger-owned columns — so a crafted
+ * request cannot reach `gross_premium`, `b2b_tax_amount` or `deal_number`.
+ */
+export async function updateDealCorrectionAction(input: {
+  dealId: string;
+  values: Record<string, string | null>;
+}) {
+  return safeActionHandler(async () => {
+    await assertManagementOrAdmin();
+    const dealId = z.string().uuid("Validation: Invalid deal ID").parse(input.dealId);
+    const scope = await getServerVisibilityScope();
+    const whereClause = buildDealScopeWhere(scope, dealId);
+
+    const existing = await db.query.deals.findFirst({ where: whereClause });
+    if (!existing) {
+      throw new Error("Forbidden: Deal not found or access denied.");
+    }
+
+    const patch: Record<string, unknown> = {};
+    // `values` arrives keyed by database column name; Drizzle writes by the
+    // schema's property name, so map one to the other through the table.
+    const propertyByColumn = new Map(
+      Object.entries(getTableColumns(deals)).map(([property, column]) => [column.name, property]),
+    );
+    for (const [key, raw] of Object.entries(input.values ?? {})) {
+      if (!isCorrectableDealField(key)) continue;
+      const field = getDealCorrectionField(key);
+      const property = propertyByColumn.get(key);
+      if (!field || !property) continue;
+      const value = raw === null || raw === undefined ? "" : String(raw).trim();
+
+      if (value === "") {
+        // Only clearing is allowed for free-text/date/reference/number fields;
+        // a select keeps its current value instead of becoming NULL.
+        if (field.type === "text" || field.type === "date" || field.type === "reference" || field.type === "number") {
+          patch[property] = null;
+        }
+        continue;
+      }
+
+      if (field.type === "date") {
+        const normalized = toDateInput(value);
+        if (!normalized) throw new Error(`Validation: ${field.label} is not a valid date.`);
+        patch[property] = normalized;
+        continue;
+      }
+
+      if (field.type === "number") {
+        if (!/^-?\d+(\.\d{1,4})?$/.test(value)) {
+          throw new Error(`Validation: ${field.label} must be a number.`);
+        }
+        const decimals = field.decimals ?? 2;
+        const amount = new Decimal(value);
+        patch[property] =
+          field.key === "payment_year" ? amount.toNumber() : amount.toFixed(decimals);
+        continue;
+      }
+
+      if (field.type === "select") {
+        const options = field.options ?? [];
+        if (!options.some((option) => option.value === value)) {
+          throw new Error(`Validation: ${field.label} has an unsupported value.`);
+        }
+        patch[property] = field.key === "b2b_tax_deduct" ? value === "true" : value;
+        continue;
+      }
+
+      if (value.length > 500) {
+        throw new Error(`Validation: ${field.label} is too long.`);
+      }
+      patch[property] = value;
+    }
+
+    if (Object.keys(patch).length === 0) {
+      return { updated: false, fields: 0 };
+    }
+
+    // A B2B taker change must keep the linked profile and typed name in step.
+    if (patch.b2bTakerId) {
+      const [profile] = await db
+        .select({ fullName: profiles.fullName, email: profiles.email })
+        .from(profiles)
+        .where(eq(profiles.id, String(patch.b2bTakerId)))
+        .limit(1);
+      if (profile) patch.b2bTakerName = profile.fullName || profile.email;
+    }
+
+    await db
+      .update(deals)
+      .set({ ...patch, updatedAt: new Date() })
+      .where(eq(deals.id, dealId));
+
+    revalidatePath(`/deals/${dealId}`);
+    revalidatePath("/deals");
+    revalidatePath("/dashboard");
+    revalidateTag("dashboard", { expire: 0 });
+    revalidatePath("/accounts/b2b");
+    revalidatePath("/accounts/installments");
+    return { updated: true, fields: Object.keys(patch).length };
   });
 }
 
@@ -1065,6 +1295,12 @@ const SaveInstalmentRowSchema = z.object({
 const SaveDealInstallmentsSchema = z.object({
   dealId: z.string().uuid("Validation: Invalid deal ID"),
   installments: z.array(SaveInstalmentRowSchema).max(60),
+  /**
+   * Underwritten premium for Quarterly / Bi-Annually plans. Admin/Management
+   * only (it is a financial figure); it is split evenly across the periods and
+   * stored on the deal as well.
+   */
+  underwrittenPremium: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Validation: Invalid underwritten premium").optional().nullable(),
 });
 
 export async function saveDealInstallmentsAction(
@@ -1101,6 +1337,22 @@ export async function saveDealInstallmentsAction(
     }
     const netShares = allocateNetPremium(planAmounts, existingDeal.netPremium ?? "0");
 
+    // Underwritten premium (Quarterly / Bi-Annually plans): a financial figure,
+    // so Admin/Management only. Split evenly across the periods and stored both
+    // per instalment and on the deal.
+    const canManageUnderwriting = scope.role === "admin" || scope.role === "management";
+    if (parsed.underwrittenPremium != null && parsed.underwrittenPremium !== "" && !canManageUnderwriting) {
+      throw new Error("Forbidden: Only Admin or Management can amend the underwritten premium.");
+    }
+    const underwrittenDec =
+      parsed.underwrittenPremium != null && parsed.underwrittenPremium !== ""
+        ? new Decimal(parsed.underwrittenPremium)
+        : null;
+    const underwrittenShares =
+      underwrittenDec && planAmounts.length > 0
+        ? splitEvenly(underwrittenDec.toFixed(2), planAmounts.length)
+        : [];
+
     await db.transaction(async (tx) => {
       await tx.delete(dealInstallments).where(eq(dealInstallments.dealId, parsed.dealId));
 
@@ -1113,11 +1365,16 @@ export async function saveDealInstallmentsAction(
           const paidAmtDec = new Decimal(
             row.paidAmount ?? (row.paymentStatus === "paid" ? amt : "0"),
           );
-          const isPaid = row.paymentStatus === "paid" || paidAmtDec.gte(amt);
+          // One shared definition of paid/partial/due (src/lib/installments.ts).
+          const state = installmentPaymentState({
+            amount: amt,
+            paidAmount: paidAmtDec.toFixed(2),
+            paymentStatus: row.paymentStatus,
+          });
+          const isPaid = state === "paid";
           const effectivePaidDate =
             row.paidDate || (isPaid ? (prev?.paidDate ?? todayInKarachi()) : null);
           const derived = deriveTaggedPeriod(effectivePaidDate);
-          const normalizedStatus = isPaid ? "paid" : "due";
           return {
             dealId: parsed.dealId,
             installmentNumber: idx + 1,
@@ -1136,9 +1393,10 @@ export async function saveDealInstallmentsAction(
             b2bCommissionType: prev?.b2bCommissionType ?? "fixed",
             b2bCommissionPercentage: prev?.b2bCommissionPercentage ?? "0",
             b2bTakerName: prev?.b2bTakerName ?? existingDeal.b2bTakerName,
+            underwrittenAmount: underwrittenShares[idx] ?? prev?.underwrittenAmount ?? "0",
             paidAmount: paidAmtDec.toFixed(2),
-            paymentStatus: normalizedStatus,
-            collectionStatus: isPaid ? "paid" : paidAmtDec.gt(0) ? "partial" : "due",
+            paymentStatus: state,
+            collectionStatus: state,
             dueDate: row.dueDate || null,
             paidDate: effectivePaidDate,
             taggedMonth: isPaid ? (row.taggedMonth ?? derived.taggedMonth) : null,
@@ -1148,6 +1406,13 @@ export async function saveDealInstallmentsAction(
         }),
       );
     });
+
+    if (underwrittenDec && parsed.installments.length > 0) {
+      await db
+        .update(deals)
+        .set({ underwrittenPremium: underwrittenDec.toFixed(2), updatedAt: new Date() })
+        .where(eq(deals.id, parsed.dealId));
+    }
 
     revalidatePath(`/deals/${parsed.dealId}`);
     revalidatePath("/deals");

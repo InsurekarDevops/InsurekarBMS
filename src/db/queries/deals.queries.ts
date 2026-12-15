@@ -1,8 +1,23 @@
 import "server-only";
-import { and, count, desc, eq, inArray, isNull, lt, or, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lt,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 import { db } from "@/db";
 import { clients, dealStages, deals, insuranceCompanies, profiles } from "@/db/schema";
 import type { ServerVisibilityScope } from "@/lib/rbac";
+import type { DealListFilters, DealSortKey, SortDirection } from "@/lib/table-filters";
 
 export interface KeysetCursor {
   createdAt: Date;
@@ -28,16 +43,75 @@ export function buildDealScopeWhere(scope: ServerVisibilityScope): SQL | undefin
 }
 
 /**
+ * Turns the Deals toolbar into SQL. Search is matched against the deal number,
+ * client name and insurer name, i.e. exactly what the table displays.
+ */
+export function buildDealFilterWhere(filters: DealListFilters): SQL | undefined {
+  const parts: SQL[] = [];
+  if (filters.clientId) parts.push(eq(deals.clientId, filters.clientId));
+  if (filters.companyId) parts.push(eq(deals.insuranceCompanyId, filters.companyId));
+  if (filters.stageId) parts.push(eq(deals.stageId, filters.stageId));
+  if (filters.doId) parts.push(eq(deals.assignedDoId, filters.doId));
+
+  if (filters.month) {
+    // Karachi is UTC+5 all year, so a fixed offset is exact and DST-free.
+    const [year, month] = filters.month.split("-").map(Number);
+    const start = new Date(`${filters.month}-01T00:00:00+05:00`);
+    const end =
+      month === 12
+        ? new Date(`${year + 1}-01-01T00:00:00+05:00`)
+        : new Date(`${year}-${String(month + 1).padStart(2, "0")}-01T00:00:00+05:00`);
+    parts.push(gte(deals.createdAt, start), lt(deals.createdAt, end));
+  }
+
+  if (filters.q) {
+    const pattern = `%${filters.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+    const match = or(
+      ilike(deals.dealNumber, pattern),
+      ilike(clients.companyName, pattern),
+      ilike(clients.fullName, pattern),
+      ilike(insuranceCompanies.name, pattern),
+    );
+    if (match) parts.push(match);
+  }
+
+  return parts.length > 0 ? and(...parts) : undefined;
+}
+
+function dealOrderBy(sort: DealSortKey, direction: SortDirection): SQL[] {
+  const order = direction === "asc" ? asc : desc;
+  if (sort === "clientName") {
+    return [order(sql`coalesce(${clients.companyName}, ${clients.fullName})`), desc(deals.id)];
+  }
+  if (sort === "grossPremium") return [order(deals.grossPremium), desc(deals.id)];
+  if (sort === "taggedPremium") return [order(deals.taggedPremium), desc(deals.id)];
+  return [order(deals.createdAt), desc(deals.id)];
+}
+
+/**
  * Fetches paginated active deals using explicit column projections, SQL JOINs,
  * keyset cursor pagination, and a server-side COUNT(*).
+ *
+ * `filters` / `sort` are applied in SQL so search, paging and the footer count
+ * describe the same set of rows (the toolbar used to filter only the page it
+ * had already received).
  */
 export async function getPaginatedDeals(
   scope: ServerVisibilityScope,
-  options: { limit?: number; cursor?: KeysetCursor; offset?: number } = {},
+  options: {
+    limit?: number;
+    cursor?: KeysetCursor;
+    offset?: number;
+    filters?: DealListFilters;
+    sort?: DealSortKey;
+    direction?: SortDirection;
+  } = {},
 ) {
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 1000);
   const offset = Math.max(options.offset ?? 0, 0);
   const baseWhere = buildDealScopeWhere(scope);
+  const filterWhere = options.filters ? buildDealFilterWhere(options.filters) : undefined;
+  const listWhere = baseWhere && filterWhere ? and(baseWhere, filterWhere) : (baseWhere ?? filterWhere);
 
   const cursorWhere = options.cursor
     ? or(
@@ -47,7 +121,7 @@ export async function getPaginatedDeals(
     : undefined;
 
   const combinedWhere =
-    baseWhere && cursorWhere ? and(baseWhere, cursorWhere) : (baseWhere ?? cursorWhere);
+    listWhere && cursorWhere ? and(listWhere, cursorWhere) : (listWhere ?? cursorWhere);
 
   const [rows, totalResult] = await Promise.all([
     db
@@ -75,10 +149,15 @@ export async function getPaginatedDeals(
       .leftJoin(insuranceCompanies, eq(deals.insuranceCompanyId, insuranceCompanies.id))
       .leftJoin(profiles, eq(deals.assignedDoId, profiles.id))
       .where(combinedWhere)
-      .orderBy(desc(deals.createdAt), desc(deals.id))
+      .orderBy(...dealOrderBy(options.sort ?? "createdAt", options.direction ?? "desc"))
       .limit(limit + 1)
       .offset(offset),
-    db.select({ total: count() }).from(deals).where(baseWhere),
+    db
+      .select({ total: count() })
+      .from(deals)
+      .leftJoin(clients, eq(deals.clientId, clients.id))
+      .leftJoin(insuranceCompanies, eq(deals.insuranceCompanyId, insuranceCompanies.id))
+      .where(listWhere),
   ]);
 
   const hasMore = rows.length > limit;

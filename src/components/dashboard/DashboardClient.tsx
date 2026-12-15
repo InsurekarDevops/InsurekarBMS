@@ -17,6 +17,7 @@ import {
   type FinancialDealInput,
   type FinancialInstallmentInput,
 } from "@/lib/services/financial-metrics.service";
+import { installmentOutstanding } from "@/lib/installments";
 import {
   DashboardCharts,
   type InsurerChartPoint,
@@ -112,9 +113,7 @@ function computeDealOutstanding(
   if (insts.length > 0) {
     let sum = new Decimal(0);
     for (const inst of insts) {
-      if (inst.paymentStatus === "paid") continue;
-      const due = new Decimal(inst.grossPremium ?? 0).minus(new Decimal(inst.paidAmount ?? 0));
-      if (due.gt(0)) sum = sum.plus(due);
+      sum = sum.plus(installmentOutstanding(inst));
     }
     return sum;
   }
@@ -397,17 +396,9 @@ export function DashboardClient({
         return {
           month: b.label,
           premium: Number(mMetrics.wonGrossPremium),
-          income: b.deals
-            .reduce(
-              (acc, d) =>
-                acc.plus(
-                  new Decimal(d.netPremium ?? 0)
-                    .times(new Decimal(d.commissionPercentage ?? 0))
-                    .div(100),
-                ),
-              new Decimal(0),
-            )
-            .toNumber(),
+          // Same engine as the KPI card: stored total_income (commission and
+          // marketing after tax, plus loading, less b2b) — not net × comm%.
+          income: Number(mMetrics.totalIncome),
         };
       });
   }, [filteredDeals, installmentsMap, defaultBasePercentage, selectedYear]);
@@ -457,16 +448,13 @@ export function DashboardClient({
     return base;
   }, [role]);
 
-  const totalIncome = useMemo(() => {
-    let sum = new Decimal(0);
-    for (const d of filteredDeals) {
-      if (d.isLost) continue;
-      sum = sum.plus(
-        new Decimal(d.netPremium ?? 0).times(new Decimal(d.commissionPercentage ?? 0)).div(100),
-      );
-    }
-    return sum.toNumber();
-  }, [filteredDeals]);
+  const totalIncome = useMemo(() => Number(metrics.totalIncome), [metrics]);
+
+  // Visibility: DOs see activity only; Team Leads also see premium and tagged
+  // premium; income (commission/marketing math) stays with Admin & Management —
+  // the same gate the deals and pipeline screens use.
+  const canSeeFinancials = role !== "do";
+  const canSeeIncome = role === "admin" || role === "management";
 
   const kpiCards = [
     {
@@ -511,7 +499,13 @@ export function DashboardClient({
       icon: XCircle,
       color: "text-rose-600 bg-rose-50 dark:text-rose-400 dark:bg-rose-950/40",
     },
-  ];
+  ].filter((kpi) => {
+    if (kpi.label === "Total Income") return canSeeIncome;
+    if (["Gross Premium", "Net Premium", "Tagged Premium"].includes(kpi.label)) {
+      return canSeeFinancials;
+    }
+    return true;
+  });
 
   const totalRow = pipelineRows[2];
 
@@ -835,7 +829,11 @@ export function DashboardClient({
       </div>
 
       {/* Recharts Graphs with Data Labels */}
-      <DashboardCharts monthlyData={monthlyChartData} insurerData={insurerChartData} />
+      <DashboardCharts
+        monthlyData={monthlyChartData}
+        insurerData={insurerChartData}
+        showIncome={canSeeIncome}
+      />
 
       {/* Pipeline by Stage */}
       <Card>
@@ -876,11 +874,7 @@ export function DashboardClient({
               if (drillDown.rowKey === "renewal" && d.dealType !== "renewal") return false;
               if (drillDown.stageId === "__outstanding__") {
                 const insts = installmentsMap.get(d.id) ?? [];
-                return insts.some(
-                  (i) =>
-                    i.paymentStatus !== "paid" &&
-                    Number(i.netPremium || 0) - Number(i.paidAmount || 0) > 0,
-                );
+                return insts.some((i) => installmentOutstanding(i).gt(0));
               }
               return d.stageId === drillDown.stageId;
             });

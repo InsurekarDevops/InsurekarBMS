@@ -4,6 +4,7 @@ import { clients, dealStages, insuranceCompanies, profiles } from "@/db/schema";
 import { getPaginatedDeals } from "@/db/queries/deals.queries";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import { parsePagination } from "@/lib/pagination";
+import { parseDealListParams } from "@/lib/table-filters";
 import { TablePagination } from "@/components/shared/TablePagination";
 import { DealsClient } from "@/components/deals/DealsClient";
 
@@ -15,10 +16,18 @@ export default async function DealsPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const scope = await getServerVisibilityScope();
-  const { page, pageSize, offset } = parsePagination(await searchParams);
+  const params = await searchParams;
+  const { page, pageSize, offset } = parsePagination(params);
+  const { filters, sort, direction } = parseDealListParams(params);
 
   const [dealsPage, clientRows, companyRows, stageRows, profileRows] = await Promise.all([
-    getPaginatedDeals(scope, { limit: pageSize, offset }),
+    getPaginatedDeals(scope, {
+      limit: pageSize,
+      offset,
+      filters,
+      sort,
+      direction,
+    }),
     db
       .select({
         id: clients.id,
@@ -44,6 +53,10 @@ export default async function DealsPage({
   return (
     <DealsClient
       deals={dealsPage.items}
+      totalCount={dealsPage.totalCount}
+      initialFilters={filters}
+      sort={sort}
+      direction={direction}
       clientOptions={clientRows.map((c) => ({
         value: c.id,
         label: c.companyName || c.fullName || "Unnamed",

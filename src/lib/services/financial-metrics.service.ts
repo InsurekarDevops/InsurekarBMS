@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { calculateDealFinancials } from "@/lib/calc";
 
 export interface FinancialDealInput {
   id: string;
@@ -7,6 +8,11 @@ export interface FinancialDealInput {
   basePercentage?: string | number | null;
   taggedPremium?: string | number | null;
   commissionPercentage?: string | number | null;
+  marketingBudgetPercentage?: string | number | null;
+  loading?: string | number | null;
+  b2bCommission?: string | number | null;
+  /** Stored generated column — the authoritative income for the deal. */
+  totalIncome?: string | number | null;
   isWon: boolean;
   isLost: boolean;
   paymentSchedule?: string | null;
@@ -24,8 +30,12 @@ export interface FinancialMetricsSummary {
   wonGrossPremium: string;
   wonNetPremium: string;
   wonTaggedPremium: string;
+  wonIncome: string;
   activeGrossPremium: string;
   activeTaggedPremium: string;
+  activeIncome: string;
+  /** Recognised income across every non-lost deal (won + active). */
+  totalIncome: string;
   wonCount: number;
   activeCount: number;
   lostCount: number;
@@ -44,8 +54,11 @@ export function computeUnifiedFinancialMetrics(
   let wonGross = new Decimal(0);
   let wonNet = new Decimal(0);
   let wonTagged = new Decimal(0);
+  let wonIncome = new Decimal(0);
   let activeGross = new Decimal(0);
   let activeTagged = new Decimal(0);
+  let activeIncome = new Decimal(0);
+  let totalIncome = new Decimal(0);
 
   let wonCount = 0;
   let activeCount = 0;
@@ -57,54 +70,68 @@ export function computeUnifiedFinancialMetrics(
       continue;
     }
 
-    const basePct = new Decimal(
-      deal.basePercentage ?? defaultBasePercentage,
-    ).div(100);
+    // Gross and Net Premium are the deal's own figures. They used to be
+    // replaced by the paid instalments for Won deals, so a half-collected Won
+    // deal reported half the premium it sold.
+    const soldGross = new Decimal(deal.grossPremium || 0);
+    const soldNet = new Decimal(deal.netPremium || 0);
+
+    // Income and Tagged Premium come from the deal's stored generated columns
+    // (identical to calc.ts) — never from `net × commission%`, which skipped
+    // marketing, loading, b2b and tax, and never from `net × base%`, which used
+    // the base divisor as if it were a rate.
+    const calc = calculateDealFinancials({
+      gross_premium: deal.grossPremium,
+      net_premium: deal.netPremium,
+      commission_percentage: deal.commissionPercentage ?? 0,
+      marketing_budget_percentage: deal.marketingBudgetPercentage ?? 0,
+      loading: deal.loading ?? 0,
+      b2b_commission: deal.b2bCommission ?? 0,
+      base_percentage: deal.basePercentage ?? defaultBasePercentage,
+    });
+    const storedOr = (
+      value: string | number | null | undefined,
+      fallback: number,
+    ) => (value === null || value === undefined || value === "" ? fallback : value);
+    const fullIncome = new Decimal(storedOr(deal.totalIncome, calc.total_income));
+    const fullTagged = new Decimal(storedOr(deal.taggedPremium, calc.tagged_premium));
+
     const dealInstallments = installmentsByDeal.get(deal.id) ?? [];
-
-    // Compute deal-level gross, net, and tagged deterministically
-    let dealGross = new Decimal(deal.grossPremium || 0);
-    let dealNet = new Decimal(deal.netPremium || 0);
-    let dealTagged = dealNet.times(basePct);
-
-    // Tag only when paid: non-Won deals without paid installments have 0 tagged business
-    let hasPaidInstallment = false;
+    let paidRatio = new Decimal(1);
     if (dealInstallments.length > 0) {
+      let planGross = new Decimal(0);
       let paidGross = new Decimal(0);
-      let paidNet = new Decimal(0);
       for (const inst of dealInstallments) {
-        const isPaid =
-          inst.paymentStatus === "paid" ||
-          new Decimal(inst.paidAmount || 0).gt(0);
-        if (isPaid) {
-          hasPaidInstallment = true;
-          paidGross = paidGross.plus(
-            new Decimal(inst.grossPremium || inst.paidAmount || 0),
-          );
-          paidNet = paidNet.plus(new Decimal(inst.netPremium || 0));
-        }
+        const amount = new Decimal(inst.grossPremium || 0).gt(0)
+          ? new Decimal(inst.grossPremium || 0)
+          : new Decimal(inst.netPremium || 0);
+        planGross = planGross.plus(amount);
+        const paid = new Decimal(inst.paidAmount || 0);
+        const isPaid = inst.paymentStatus === "paid" || paid.gt(0);
+        if (isPaid) paidGross = paidGross.plus(paid.gt(0) ? paid : amount);
       }
-      if (deal.isWon) {
-        dealGross = paidGross.gt(0) ? paidGross : dealGross;
-        dealNet = paidNet.gt(0) ? paidNet : dealNet;
-        dealTagged = dealNet.times(basePct);
-      } else if (hasPaidInstallment) {
-        dealTagged = paidNet.times(basePct);
-      } else {
-        dealTagged = new Decimal(0);
-      }
-    } else if (!deal.isWon) {
-      dealTagged = new Decimal(0);
+      paidRatio = planGross.gt(0)
+        ? Decimal.min(1, paidGross.div(planGross))
+        : new Decimal(0);
     }
 
-    activeGross = activeGross.plus(dealGross);
+    // Won business is closed business: full income and full tagging. Anything
+    // still open is recognised only up to what has actually been collected, so
+    // an unpaid plan can never inflate income or tagged premium.
+    const dealIncome = deal.isWon ? fullIncome : fullIncome.times(paidRatio);
+    const dealTagged = deal.isWon ? fullTagged : fullTagged.times(paidRatio);
+
+    activeGross = activeGross.plus(soldGross);
     activeTagged = activeTagged.plus(dealTagged);
+    activeIncome = activeIncome.plus(dealIncome);
+    totalIncome = totalIncome.plus(dealIncome);
 
     if (deal.isWon) {
       wonCount++;
-      wonGross = wonGross.plus(dealGross);
-      wonNet = wonNet.plus(dealNet);
+      wonGross = wonGross.plus(soldGross);
+      wonNet = wonNet.plus(soldNet);
       wonTagged = wonTagged.plus(dealTagged);
+      wonIncome = wonIncome.plus(dealIncome);
     } else {
       activeCount++;
     }
@@ -114,8 +141,11 @@ export function computeUnifiedFinancialMetrics(
     wonGrossPremium: wonGross.toFixed(2),
     wonNetPremium: wonNet.toFixed(2),
     wonTaggedPremium: wonTagged.toFixed(2),
+    wonIncome: wonIncome.toFixed(2),
     activeGrossPremium: activeGross.toFixed(2),
     activeTaggedPremium: activeTagged.toFixed(2),
+    activeIncome: activeIncome.toFixed(2),
+    totalIncome: totalIncome.toFixed(2),
     wonCount,
     activeCount,
     lostCount,

@@ -1,7 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
 import { Plus, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
@@ -21,8 +21,10 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { SearchInput, SortableHead, type SortDirection } from "@/components/shared/TableControls";
 import { fmtDate } from "@/lib/format";
+import { nextListHref, type ClientSortKey, type ClientTypeFilter } from "@/lib/table-filters";
 
 export interface ClientListItem {
   id: string;
@@ -41,19 +43,67 @@ type SortKey = "name" | "createdAt";
 
 export function ClientsClient({
   clients,
+  totalCount,
+  typeCounts,
+  initialSearch = "",
+  initialType = "all",
+  sort = "createdAt",
+  direction = "desc",
   isAdmin = false,
   pagination,
 }: {
   clients: ClientListItem[];
+  /** Rows matching the current search across the whole scope (not this page). */
+  totalCount?: number;
+  /** Corporate/Individual totals for the tabs (search applied, tab not). */
+  typeCounts?: { corporate: number; individual: number };
+  initialSearch?: string;
+  initialType?: "all" | ClientTypeFilter;
+  sort?: ClientSortKey;
+  direction?: SortDirection;
   isAdmin?: boolean;
   /** Server-rendered pagination footer (page links + rows-per-page). */
   pagination?: React.ReactNode;
 }) {
   const router = useRouter();
-  const [search, setSearch] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | "corporate" | "individual">("all");
-  const [sortKey, setSortKey] = useState<SortKey>("createdAt");
-  const [sortDir, setSortDir] = useState<SortDirection>("desc");
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [isFiltering, startFilterTransition] = useTransition();
+  const [search, setSearch] = useState(initialSearch);
+  const pendingQuery = useRef<string | null>(null);
+  const typeFilter = initialType;
+  const sortKey: SortKey = sort;
+  const sortDir = direction;
+
+  // Search now runs in SQL across the whole scope; the input is debounced so a
+  // burst of keystrokes produces one round-trip, not one per letter.
+  useEffect(() => {
+    if (search === initialSearch) return;
+    const timer = setTimeout(() => {
+      const next = search.trim();
+      pendingQuery.current = next;
+      startFilterTransition(() => {
+        router.push(
+          nextListHref(
+            pathname,
+            new URLSearchParams(searchParams.toString()),
+            { q: next },
+            { q: "" },
+          ),
+          { scroll: false },
+        );
+      });
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  useEffect(() => {
+    const pending = pendingQuery.current;
+    pendingQuery.current = null;
+    if (pending !== null && initialSearch === pending) return;
+    setSearch(initialSearch);
+  }, [initialSearch]);
 
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -70,26 +120,23 @@ export function ClientsClient({
   const [notes, setNotes] = useState("");
   const [renewalDate, setRenewalDate] = useState("");
 
-  const corporateCount = useMemo(
-    () => clients.filter((c) => c.clientType === "corporate").length,
-    [clients],
-  );
-  const individualCount = useMemo(
-    () => clients.filter((c) => c.clientType === "individual").length,
-    [clients],
-  );
+  const corporateCount = typeCounts?.corporate ?? 0;
+  const individualCount = typeCounts?.individual ?? 0;
+  const allCount = corporateCount + individualCount;
 
-  const handleDeleteClient = async (c: ClientListItem) => {
+  const [deleteTarget, setDeleteTarget] = useState<ClientListItem | null>(null);
+
+  const handleDeleteClient = async () => {
+    const c = deleteTarget;
+    if (!c) return;
     const label = c.companyName || c.fullName || "this client";
-    if (!confirm(`Delete ${label}? This cannot be undone.`)) return;
-    setBusy(true);
     const res = await deleteClientAction(c.id);
-    setBusy(false);
     if (res.error) {
       toast.error(res.error);
       return;
     }
     toast.success(`Client "${label}" deleted.`);
+    setDeleteTarget(null);
     router.refresh();
   };
 
@@ -147,37 +194,36 @@ export function ClientsClient({
   };
 
   const toggleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir(key === "name" ? "asc" : "desc");
-    }
-  };
-
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = clients.filter((c) => {
-      if (typeFilter !== "all" && c.clientType !== typeFilter) return false;
-      if (!q) return true;
-      return (
-        c.companyName.toLowerCase().includes(q) ||
-        (c.fullName && c.fullName.toLowerCase().includes(q)) ||
-        (c.phone && c.phone.toLowerCase().includes(q)) ||
-        (c.cnic && c.cnic.toLowerCase().includes(q))
+    const nextDir: SortDirection =
+      sortKey === key ? (sortDir === "asc" ? "desc" : "asc") : key === "name" ? "asc" : "desc";
+    startFilterTransition(() => {
+      router.push(
+        nextListHref(
+          pathname,
+          new URLSearchParams(searchParams.toString()),
+          { sort: key, dir: nextDir },
+          { sort: "createdAt", dir: "desc" },
+        ),
+        { scroll: false },
       );
     });
+  };
 
-    return [...list].sort((a, b) => {
-      const factor = sortDir === "asc" ? 1 : -1;
-      if (sortKey === "name") {
-        const aName = a.companyName || a.fullName || "";
-        const bName = b.companyName || b.fullName || "";
-        return aName.localeCompare(bName) * factor;
-      }
-      return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * factor;
+  const setType = (value: string) => {
+    startFilterTransition(() => {
+      router.push(
+        nextListHref(
+          pathname,
+          new URLSearchParams(searchParams.toString()),
+          { type: value === "all" ? "" : value },
+          { type: "" },
+        ),
+        { scroll: false },
+      );
     });
-  }, [clients, search, typeFilter, sortKey, sortDir]);
+  };
+
+  const filtered = clients;
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
@@ -185,7 +231,10 @@ export function ClientsClient({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Clients</h1>
           <p className="text-sm text-muted-foreground">
-            {filtered.length} client profiles in your authorized scope.
+            {totalCount ?? clients.length}{" "}
+            {initialSearch || typeFilter !== "all"
+              ? "client profiles match your filters."
+              : "client profiles in your authorized scope."}
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -221,12 +270,9 @@ export function ClientsClient({
         </div>
       </div>
 
-      <Tabs
-        value={typeFilter}
-        onValueChange={(v) => setTypeFilter(v as "all" | "corporate" | "individual")}
-      >
+      <Tabs value={typeFilter} onValueChange={setType}>
         <TabsList>
-          <TabsTrigger value="all">All ({clients.length})</TabsTrigger>
+          <TabsTrigger value="all">All ({allCount})</TabsTrigger>
           <TabsTrigger value="corporate">Corporate ({corporateCount})</TabsTrigger>
           <TabsTrigger value="individual">Individual ({individualCount})</TabsTrigger>
         </TabsList>
@@ -381,8 +427,8 @@ export function ClientsClient({
         </DialogContent>
       </Dialog>
 
-      <Card>
-        <CardContent className="p-0">
+      <Card aria-busy={isFiltering}>
+        <CardContent className={`p-0 transition-opacity ${isFiltering ? "opacity-60" : ""}`}>
           <Table>
             <TableHeader>
               <TableRow className="hover:bg-transparent">
@@ -434,7 +480,7 @@ export function ClientsClient({
                         disabled={busy}
                         title="Delete client"
                         aria-label={`Delete ${c.companyName || c.fullName || "client"}`}
-                        onClick={() => handleDeleteClient(c)}
+                        onClick={() => setDeleteTarget(c)}
                       >
                         <Trash2 className="h-4 w-4 text-rose-500" />
                       </Button>
@@ -445,7 +491,9 @@ export function ClientsClient({
               {filtered.length === 0 && (
                 <TableRow className="hover:bg-transparent">
                   <TableCell colSpan={isAdmin ? 8 : 7} className="text-center py-12 text-muted-foreground">
-                    No clients found.
+                    {initialSearch || typeFilter !== "all"
+                      ? "No clients match your filters."
+                      : "No clients yet — create the first one."}
                   </TableCell>
                 </TableRow>
               )}
@@ -454,6 +502,24 @@ export function ClientsClient({
           {pagination}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(next) => !next && setDeleteTarget(null)}
+        title="Delete client?"
+        description={
+          <>
+            <span className="font-medium text-foreground">
+              {deleteTarget?.companyName || deleteTarget?.fullName || "This client"}
+            </span>{" "}
+            and its linked deals stay in the audit trail, but the profile is removed from
+            active lists. This cannot be undone from the app.
+          </>
+        }
+        confirmLabel="Delete client"
+        destructive
+        onConfirm={handleDeleteClient}
+      />
     </div>
   );
 }

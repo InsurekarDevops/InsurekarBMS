@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
 import { toast } from "sonner";
-import { ArrowLeft, Download, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Download, Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   DealTravelAndBulkPoliciesCard,
@@ -41,6 +41,7 @@ import { SearchableSelect, type SearchableOption } from "@/components/shared/Sea
 import { DateField } from "@/components/shared/DateField";
 import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
 import { MoneyInput } from "@/components/shared/MoneyInput";
+import { DealCorrectionDialog } from "@/components/deals/DealCorrectionDialog";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import {
   addDealStageRemarkAction,
@@ -56,6 +57,8 @@ import {
 } from "@/actions/documents.actions";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { fmtDate, fmtPKR } from "@/lib/format";
+import { calculateDealFinancials } from "@/lib/calc";
+import { installmentCollected } from "@/lib/installments";
 import type { UserRole } from "@/lib/rbac";
 
 import { todayInKarachi } from "@/lib/notifications";
@@ -126,6 +129,8 @@ interface DealInfo {
   paymentSchedule: string | null;
   grossPremium: string;
   netPremium: string;
+  /** Underwritten premium for Quarterly / Bi-Annually plans (Admin/Management). */
+  underwrittenPremium?: string | null;
   basePercentage: string | null;
   taggedPremium: string | null;
   commissionPercentage: string;
@@ -151,6 +156,9 @@ interface DealInfo {
   notes: string | null;
   createdAt: string;
 }
+
+/** Pre-filled values for the admin/management correction dialog. */
+export type DealCorrectionValues = Record<string, string>;
 
 interface InstalmentRow {
   id: string;
@@ -185,6 +193,8 @@ interface EditableInstalment {
 
 interface DealDetailProps {
   userRole: UserRole;
+  /** Current values of the correctable deal columns (Admin/Management dialog). */
+  correctionValues?: DealCorrectionValues;
   travelPostingApprovalRequired?: boolean;
   /** Posting id + Admin/Management-only sent flag; omitted for everyone else. */
   travelPostingId?: string | null;
@@ -284,6 +294,7 @@ function SummaryBox({ label, value }: { label: string; value: string }) {
 
 export function DealDetailClient({
   userRole,
+  correctionValues = {},
   travelPostingApprovalRequired = false,
   travelPostingId = null,
   travelPostingSentStatus = "unsent",
@@ -325,6 +336,7 @@ export function DealDetailClient({
   const [lostReasonInput, setLostReasonInput] = useState(deal.lostReason ?? "");
 
   const [editOpen, setEditOpen] = useState(false);
+  const [correctionOpen, setCorrectionOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [taskOpen, setTaskOpen] = useState(false);
   const [uploadDocOpen, setUploadDocOpen] = useState(false);
@@ -364,6 +376,9 @@ export function DealDetailClient({
     })),
   );
   const [savingPlan, setSavingPlan] = useState(false);
+  const [underwrittenPremium, setUnderwrittenPremium] = useState(
+    deal.underwrittenPremium ?? "",
+  );
 
   const handleStageChange = async (nextStageId: string) => {
     if (!nextStageId || nextStageId === deal.stageId) return;
@@ -461,6 +476,8 @@ export function DealDetailClient({
         taggedMonth: r.taggedMonth,
         taggedYear: r.taggedYear,
       })),
+      underwrittenPremium:
+        canManage && underwrittenPremium.trim() ? underwrittenPremium.trim() : undefined,
     });
     setSavingPlan(false);
     if (res.error) {
@@ -480,50 +497,31 @@ export function DealDetailClient({
     const loading = toDec(deal.loading ?? "0");
     const b2bComm = toDec(deal.b2bCommission ?? "0");
 
-    const taggedAuto =
-      deal.taggedPremium && toDec(deal.taggedPremium).gt(0)
-        ? toDec(deal.taggedPremium)
-        : net.mul(basePct).div(100);
+    // One engine, one answer: recompute through calc.ts (identical to the DB
+    // generated columns) and prefer the stored column when the row has it.
+    const calc = calculateDealFinancials({
+      gross_premium: deal.grossPremium,
+      net_premium: deal.netPremium,
+      commission_percentage: deal.commissionPercentage,
+      marketing_budget_percentage: deal.marketingBudgetPercentage,
+      loading: deal.loading,
+      b2b_commission: deal.b2bCommission,
+      base_percentage: deal.basePercentage ?? "13",
+    });
+    const stored = (value: string | null | undefined, fallback: number) =>
+      value === null || value === undefined || value === "" ? toDec(fallback) : toDec(value);
 
-    const commBefore =
-      deal.commissionBeforeTax && toDec(deal.commissionBeforeTax).gt(0)
-        ? toDec(deal.commissionBeforeTax)
-        : net.mul(commPct).div(100);
-    const commTax =
-      deal.commissionTax && toDec(deal.commissionTax).gt(0)
-        ? toDec(deal.commissionTax)
-        : commBefore.mul("0.17");
-    const commAfter =
-      deal.commissionAfterTax && toDec(deal.commissionAfterTax).gt(0)
-        ? toDec(deal.commissionAfterTax)
-        : commBefore.sub(commTax);
-
-    const mktBefore =
-      deal.marketingBeforeTax && toDec(deal.marketingBeforeTax).gt(0)
-        ? toDec(deal.marketingBeforeTax)
-        : net.mul(mktPct).div(100);
-    const mktTax =
-      deal.marketingTax && toDec(deal.marketingTax).gt(0)
-        ? toDec(deal.marketingTax)
-        : mktBefore.mul("0.09");
-    const mktAfter =
-      deal.marketingAfterTax && toDec(deal.marketingAfterTax).gt(0)
-        ? toDec(deal.marketingAfterTax)
-        : mktBefore.sub(mktTax);
-
-    const totalIncome =
-      deal.totalIncome && toDec(deal.totalIncome).gt(0)
-        ? toDec(deal.totalIncome)
-        : commAfter.add(mktAfter);
-
-    const incomePct =
-      deal.incomePercentage && toDec(deal.incomePercentage).gt(0)
-        ? toDec(deal.incomePercentage)
-        : net.gt(0)
-          ? totalIncome.div(net).mul(100)
-          : new Decimal(0);
-
-    const taggedPct = net.gt(0) ? taggedAuto.div(net).mul(100) : new Decimal(0);
+    const commBefore = stored(deal.commissionBeforeTax, calc.commission_before_tax);
+    const commTax = stored(deal.commissionTax, calc.commission_tax);
+    const commAfter = stored(deal.commissionAfterTax, calc.commission_after_tax);
+    const mktBefore = stored(deal.marketingBeforeTax, calc.marketing_before_tax);
+    const mktTax = stored(deal.marketingTax, calc.marketing_tax);
+    const mktAfter = stored(deal.marketingAfterTax, calc.marketing_after_tax);
+    const totalIncome = stored(deal.totalIncome, calc.total_income);
+    const incomePct = stored(deal.incomePercentage, calc.income_percentage);
+    const taggedAuto = stored(deal.taggedPremium, calc.tagged_premium);
+    // Tagged premium is a percentage of Gross Premium, not of net.
+    const taggedPct = gross.gt(0) ? taggedAuto.div(gross).mul(100) : new Decimal(0);
 
     return {
       gross,
@@ -571,29 +569,35 @@ export function DealDetailClient({
     for (const r of rows) {
       const amt = toDec(r.amount);
       grossAll = grossAll.add(amt);
-      if (r.paymentStatus === "paid") {
-        const paid = toDec(r.paidAmount);
-        collected = collected.add(paid.gt(0) ? paid : amt);
-      }
+      // Shared definition: a row marked paid without an amount counts fully,
+      // a partial payment counts whatever was actually received.
+      collected = collected.add(installmentCollected(r));
     }
     const outstanding = Decimal.max(0, grossAll.sub(collected));
-    // Only paid instalments count toward income & tagged business
-    const paidRatio = incomeStats.gross.gt(0) ? collected.div(incomeStats.gross) : new Decimal(0);
-    const netAll = incomeStats.net.gt(0) ? incomeStats.net.mul(paidRatio) : collected;
-    const commBefore = netAll.mul(incomeStats.commPct).div(100);
-    const commTax = commBefore.mul("0.17");
-    const commAfter = commBefore.sub(commTax);
-    const mktBefore = netAll.mul(incomeStats.mktPct).div(100);
-    const mktTax = mktBefore.mul("0.09");
-    const mktAfter = mktBefore.sub(mktTax);
-    const tagged = netAll.mul(incomeStats.basePct).div(100);
+
+    // Scale every deal-level figure to the premium this plan covers, using the
+    // same order as calc.ts (commission + marketing, both taxed, plus loading,
+    // less the B2B commission). A plan that adds up to the gross premium — which
+    // the save action now enforces — reads exactly like the deal-level card, and
+    // a draft that does not yet match it stays proportionally honest.
+    const ratio = incomeStats.gross.gt(0) ? grossAll.div(incomeStats.gross) : new Decimal(0);
+    const commBefore = incomeStats.commBefore.mul(ratio);
+    const commTax = incomeStats.commTax.mul(ratio);
+    const commAfter = incomeStats.commAfter.mul(ratio);
+    const mktBefore = incomeStats.mktBefore.mul(ratio);
+    const mktTax = incomeStats.mktTax.mul(ratio);
+    const mktAfter = incomeStats.mktAfter.mul(ratio);
+    const loading = incomeStats.loading.mul(ratio);
+    const b2b = incomeStats.b2bComm.mul(ratio);
+    const totalIncome = commAfter.add(mktAfter).add(loading).sub(b2b);
+    const tagged = incomeStats.taggedAuto.mul(ratio);
 
     return {
       collected,
       outstanding,
       grossAll,
-      netAll,
-      b2b: incomeStats.b2bComm,
+      netAll: incomeStats.net.mul(ratio),
+      b2b,
       tagged,
       commBefore,
       commTax,
@@ -601,12 +605,15 @@ export function DealDetailClient({
       mktBefore,
       mktTax,
       mktAfter,
-      loading: incomeStats.loading,
-      totalIncome: commAfter.add(mktAfter),
+      loading,
+      totalIncome,
     };
   }, [rows, incomeStats]);
 
-  const totalGrossDisplay = rows.length > 0 ? planSummary.grossAll : incomeStats.gross;
+  // The deal's Gross Premium is the premium on the deal — never the sum of
+  // whatever instalments happen to exist (a 24,500 plan used to rewrite an
+  // 820,000 deal's headline figure).
+  const totalGrossDisplay = incomeStats.gross;
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-5">
@@ -666,6 +673,11 @@ export function DealDetailClient({
           {canEditDeal && (
             <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
               <Pencil className="w-3.5 h-3.5 mr-1.5" /> Edit Deal
+            </Button>
+          )}
+          {canManage && (
+            <Button variant="outline" size="sm" onClick={() => setCorrectionOpen(true)}>
+              <SlidersHorizontal className="w-3.5 h-3.5 mr-1.5" /> Correct Record
             </Button>
           )}
           {canManage && (
@@ -806,6 +818,27 @@ export function DealDetailClient({
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          {canManage && (rows.length === 2 || rows.length === 4) && (
+            <div className="flex flex-wrap items-end gap-3 rounded-md border bg-muted/30 p-3">
+              <div className="space-y-1">
+                <Label className="text-xs text-muted-foreground">Underwritten Premium</Label>
+                <MoneyInput
+                  value={underwrittenPremium}
+                  onChange={(e) => setUnderwrittenPremium(e.target.value)}
+                  className="w-48 text-right tabular-nums"
+                />
+              </div>
+              <p className="pb-2 text-xs text-muted-foreground">
+                Split evenly across {rows.length} periods
+                {underwrittenPremium.trim() && /^\d+(\.\d{1,2})?$/.test(underwrittenPremium.trim())
+                  ? ` (${fmtPKR(
+                      Number(underwrittenPremium.trim()) / rows.length,
+                    )} each)`
+                  : ""}{" "}
+                and saved with the plan.
+              </p>
+            </div>
+          )}
           {rows.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -1269,6 +1302,17 @@ export function DealDetailClient({
         lookups={lookups}
         onSaved={() => router.refresh()}
       />
+
+      {canManage && (
+        <DealCorrectionDialog
+          open={correctionOpen}
+          onOpenChange={setCorrectionOpen}
+          dealId={deal.id}
+          dealNumber={deal.dealNumber}
+          values={correctionValues}
+          lookups={{ companies: lookups.companies, profiles: lookups.profiles }}
+        />
+      )}
 
       <Dialog
         open={wonDialogStageId !== null}

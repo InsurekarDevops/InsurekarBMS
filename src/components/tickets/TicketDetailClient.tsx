@@ -23,6 +23,7 @@ import {
   updateTicketStatusAction,
 } from "@/actions/tickets.actions";
 import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
 
 interface TicketMessage {
@@ -62,6 +63,7 @@ export function TicketDetailClient({
   const [isPending, startTransition] = useTransition();
   const [isPosting, startPosting] = useTransition();
   const [uploading, setUploading] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [previewAtt, setPreviewAtt] = useState<{
     fileName: string;
     attachmentUrl: string;
@@ -151,25 +153,15 @@ export function TicketDetailClient({
     });
   };
 
-  const handleDelete = () => {
-    if (
-      !window.confirm(
-        "Delete this ticket? It will be removed from active lists but retained for audit.",
-      )
-    ) {
+  const handleDelete = async () => {
+    const result = await deleteTicketAction({ ticketId: ticket.id });
+    if (result.error) {
+      toast.error(result.error);
       return;
     }
 
-    startTransition(async () => {
-      const result = await deleteTicketAction({ ticketId: ticket.id });
-      if (result.error) {
-        toast.error(result.error);
-        return;
-      }
-
-      toast.success("Ticket deleted.");
-      router.push("/tickets");
-    });
+    toast.success("Ticket deleted.");
+    router.push("/tickets");
   };
 
   const getStatusBadge = (value: string) => {
@@ -421,7 +413,7 @@ export function TicketDetailClient({
                 type="button"
                 variant="destructive"
                 className="w-full"
-                onClick={handleDelete}
+                onClick={() => setDeleteOpen(true)}
                 disabled={isPending}
               >
                 Delete Ticket
@@ -446,6 +438,16 @@ export function TicketDetailClient({
           downloadUrl={`/api/documents/file?key=${encodeURIComponent(previewAtt.attachmentUrl)}&name=${encodeURIComponent(previewAtt.fileName)}&download=1`}
         />
       )}
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={`Delete ticket ${ticket.ticketNumber}?`}
+        description="The ticket leaves the active queue for everyone, but its messages, attachments and audit trail are retained."
+        confirmLabel="Delete ticket"
+        destructive
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }

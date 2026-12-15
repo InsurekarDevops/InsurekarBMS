@@ -61,6 +61,7 @@ export default async function AnalyticsPage() {
           grossPremium: deals.grossPremium,
           netPremium: deals.netPremium,
           commissionPercentage: deals.commissionPercentage,
+          totalIncome: deals.totalIncome,
           stageId: deals.stageId,
           insuranceCompanyId: deals.insuranceCompanyId,
           assignedDoId: deals.assignedDoId,
@@ -114,9 +115,9 @@ export default async function AnalyticsPage() {
 
     if (!isLost) {
       const gp = new Decimal(d.grossPremium ?? 0);
-      const income = new Decimal(d.netPremium ?? 0)
-        .times(new Decimal(d.commissionPercentage ?? 0))
-        .div(100);
+      // Stored generated column (commission + marketing after tax, loading,
+      // less b2b). The old `net × commission%` skipped half the income model.
+      const income = new Decimal(d.totalIncome ?? 0);
 
       const doName = d.assignedDoId
         ? (profileMap.get(d.assignedDoId) ?? "Unassigned")

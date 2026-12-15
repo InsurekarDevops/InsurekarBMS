@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { softDeleteDealAction } from "@/actions/deals.actions";
+import { softDeleteDealsAction } from "@/actions/deals.actions";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { TableExportButton } from "@/components/shared/TableExportButton";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -20,6 +21,11 @@ import {
 } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { fmtDate, fmtPKR } from "@/lib/format";
+import {
+  hasDealFilters,
+  nextListHref,
+  type DealListFilters,
+} from "@/lib/table-filters";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import {
@@ -52,6 +58,12 @@ type SortKey = "clientName" | "grossPremium" | "taggedPremium" | "createdAt";
 
 interface DealsClientProps {
   deals: DealListItem[];
+  /** Rows matching the current filters across the whole scope (not this page). */
+  totalCount?: number;
+  /** Current toolbar state, parsed from the URL by the server component. */
+  initialFilters?: DealListFilters;
+  sort?: SortKey;
+  direction?: SortDirection;
   /** Server-rendered pagination footer (page links + rows-per-page). */
   pagination?: React.ReactNode;
   clientOptions: SearchableOption[];
@@ -62,6 +74,10 @@ interface DealsClientProps {
 
 export function DealsClient({
   deals,
+  totalCount,
+  initialFilters,
+  sort = "createdAt",
+  direction = "desc",
   clientOptions,
   companyOptions,
   stageOptions,
@@ -69,63 +85,95 @@ export function DealsClient({
   pagination,
 }: DealsClientProps) {
   const router = useRouter();
-  const [isDeleting, startDeleteTransition] = useTransition();
-  const [search, setSearch] = useState("");
-  const [clientId, setClientId] = useState("all");
-  const [companyId, setCompanyId] = useState("all");
-  const [stageId, setStageId] = useState("all");
-  const [doId, setDoId] = useState("all");
-  const [monthFilter, setMonthFilter] = useState("");
-  const [sortKey, setSortKey] = useState<SortKey>("createdAt");
-  const [sortDir, setSortDir] = useState<SortDirection>("desc");
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [isFiltering, startFilterTransition] = useTransition();
+  const [deleteTargets, setDeleteTargets] = useState<DealListItem[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const toggleSort = (key: SortKey) => {
-    if (sortKey === key) {
-      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSortKey(key);
-      setSortDir(key === "clientName" ? "asc" : "desc");
-    }
+  const filters: DealListFilters =
+    initialFilters ?? { q: "", clientId: "", companyId: "", stageId: "", doId: "", month: "" };
+
+  // Search is typed locally and pushed to the URL once the user pauses, so the
+  // database is queried for every page, not just the rows already on screen.
+  const [search, setSearch] = useState(filters.q);
+  // Value of the query we pushed ourselves, so a landing round-trip can never
+  // overwrite characters typed after the debounce fired.
+  const pendingQuery = useRef<string | null>(null);
+  useEffect(() => {
+    if (search === filters.q) return;
+    const timer = setTimeout(() => {
+      const next = search.trim();
+      pendingQuery.current = next;
+      startFilterTransition(() => {
+        router.push(
+          nextListHref(
+            pathname,
+            new URLSearchParams(searchParams.toString()),
+            { q: next },
+            { q: "" },
+          ),
+          { scroll: false },
+        );
+      });
+    }, 350);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  // Adopt URL changes from back/forward or a cleared search, but keep whatever
+  // is currently typed when the arriving value is simply our own push.
+  useEffect(() => {
+    const pending = pendingQuery.current;
+    pendingQuery.current = null;
+    if (pending !== null && filters.q === pending) return;
+    setSearch(filters.q);
+  }, [filters.q]);
+
+  const setFilter = (key: string, value: string, fallback = "") => {
+    startFilterTransition(() => {
+      router.push(
+        nextListHref(
+          pathname,
+          new URLSearchParams(searchParams.toString()),
+          { [key]: value },
+          { [key]: fallback },
+        ),
+        { scroll: false },
+      );
+    });
   };
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const list = deals.filter((d) => {
-      if (clientId !== "all" && d.clientId !== clientId) return false;
-      if (companyId !== "all" && d.companyId !== companyId) return false;
-      if (stageId !== "all" && d.stageId !== stageId) return false;
-      if (doId !== "all" && d.assignedDoId !== doId) return false;
-      if (monthFilter) {
-        const dt = new Date(d.createdAt);
-        const ym = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
-        if (ym !== monthFilter) return false;
-      }
-      if (
-        q &&
-        !d.dealNumber.toLowerCase().includes(q) &&
-        !d.clientName.toLowerCase().includes(q) &&
-        !d.companyName.toLowerCase().includes(q)
-      ) {
-        return false;
-      }
-      return true;
-    });
+  // Selection is page-scoped, so it must not survive a filter/sort change.
+  useEffect(() => {
+    setSelectedIds(new Set());
+  }, [filters.q, filters.clientId, filters.companyId, filters.stageId, filters.doId, filters.month, sort, direction]);
 
-    return [...list].sort((a, b) => {
-      const factor = sortDir === "asc" ? 1 : -1;
-      if (sortKey === "clientName") {
-        return a.clientName.localeCompare(b.clientName) * factor;
-      }
-      if (sortKey === "grossPremium") {
-        return (Number(a.grossPremium) - Number(b.grossPremium)) * factor;
-      }
-      if (sortKey === "taggedPremium") {
-        return (Number(a.taggedPremium ?? 0) - Number(b.taggedPremium ?? 0)) * factor;
-      }
-      return (new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()) * factor;
+  const sortKey = sort;
+  const sortDir = direction;
+  const clientId = filters.clientId || "all";
+  const companyId = filters.companyId || "all";
+  const stageId = filters.stageId || "all";
+  const doId = filters.doId || "all";
+  const monthFilter = filters.month;
+
+  const toggleSort = (key: SortKey) => {
+    const nextDir: SortDirection =
+      sort === key ? (direction === "asc" ? "desc" : "asc") : key === "clientName" ? "asc" : "desc";
+    startFilterTransition(() => {
+      router.push(
+        nextListHref(
+          pathname,
+          new URLSearchParams(searchParams.toString()),
+          { sort: key, dir: nextDir },
+          { sort: "createdAt", dir: "desc" },
+        ),
+        { scroll: false },
+      );
     });
-  }, [deals, search, clientId, companyId, stageId, doId, monthFilter, sortKey, sortDir]);
+  };
+
+  const filtered = deals;
 
   const allVisibleSelected = filtered.length > 0 && filtered.every((d) => selectedIds.has(d.id));
 
@@ -189,7 +237,9 @@ export function DealsClient({
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Deals</h1>
             <p className="text-sm text-muted-foreground">
-              {filtered.length} deals visible in your scope.
+              {hasDealFilters(filters)
+                ? `${totalCount ?? deals.length} deals match your filters.`
+                : `${totalCount ?? deals.length} deals in your scope.`}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -236,43 +286,45 @@ export function DealsClient({
             <SearchableSelect
               options={[{ value: "all", label: "All Clients" }, ...clientOptions]}
               value={clientId}
-              onValueChange={setClientId}
+              onValueChange={(v) => setFilter("client", v === "all" ? "" : v)}
               placeholder="Filter by Client"
               searchPlaceholder="Search client..."
             />
             <SearchableSelect
               options={[{ value: "all", label: "All Insurers" }, ...companyOptions]}
               value={companyId}
-              onValueChange={setCompanyId}
+              onValueChange={(v) => setFilter("company", v === "all" ? "" : v)}
               placeholder="Filter by Insurer"
               searchPlaceholder="Search insurer..."
             />
             <SearchableSelect
               options={[{ value: "all", label: "All Stages" }, ...stageOptions]}
               value={stageId}
-              onValueChange={setStageId}
+              onValueChange={(v) => setFilter("stage", v === "all" ? "" : v)}
               placeholder="Filter by Stage"
               searchPlaceholder="Search stage..."
             />
             <SearchableSelect
               options={[{ value: "all", label: "All Agents (DO)" }, ...doOptions]}
               value={doId}
-              onValueChange={setDoId}
+              onValueChange={(v) => setFilter("do", v === "all" ? "" : v)}
               placeholder="Filter by DO"
               searchPlaceholder="Search DO..."
             />
             <input
               type="month"
               value={monthFilter}
-              onChange={(e) => setMonthFilter(e.target.value)}
+              onChange={(e) => setFilter("month", e.target.value)}
               aria-label="Filter by month and year"
               className="h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             />
           </div>
         </div>
 
-        <Card>
-          <CardContent className="p-0">
+        <Card aria-busy={isFiltering}>
+          <CardContent
+            className={`p-0 transition-opacity ${isFiltering ? "opacity-60" : ""}`}
+          >
             <Table>
               <TableHeader>
                 <TableRow className="hover:bg-transparent">
@@ -371,19 +423,7 @@ export function DealsClient({
                                 size="icon"
                                 aria-label="Delete deal"
                                 className="h-8 w-8 text-destructive hover:text-destructive"
-                                disabled={isDeleting}
-                                onClick={() => {
-                                  if (!window.confirm(`Delete deal ${d.dealNumber}?`)) return;
-                                  startDeleteTransition(async () => {
-                                    const res = await softDeleteDealAction({ dealId: d.id });
-                                    if (res.error) {
-                                      toast.error(res.error);
-                                      return;
-                                    }
-                                    toast.success(`Deal ${d.dealNumber} deleted.`);
-                                    router.refresh();
-                                  });
-                                }}
+                                onClick={() => setDeleteTargets([d])}
                               >
                                 <Trash2 className="h-4 w-4" />
                                 <span className="sr-only">Delete deal {d.dealNumber}</span>
@@ -399,7 +439,9 @@ export function DealsClient({
                 {filtered.length === 0 && (
                   <TableRow className="hover:bg-transparent">
                     <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
-                      No deals match your filters.
+                      {hasDealFilters(filters) || (totalCount ?? 0) > 0
+                        ? "No deals match your filters."
+                        : "No deals yet — create the first one."}
                     </TableCell>
                   </TableRow>
                 )}
@@ -425,33 +467,52 @@ export function DealsClient({
             variant="destructive"
             size="sm"
             className="rounded-full gap-1.5"
-            disabled={isDeleting}
-            onClick={() => {
-              const ids = Array.from(selectedIds);
-              if (ids.length === 0) return;
-              if (!window.confirm(`Delete ${ids.length} selected deal(s)?`)) return;
-              startDeleteTransition(async () => {
-                let failed = 0;
-                for (const id of ids) {
-                  const res = await softDeleteDealAction({ dealId: id });
-                  if (res.error) failed++;
-                }
-                if (failed > 0) {
-                  toast.error(
-                    `${failed} deal(s) could not be deleted (Admin/Management required).`,
-                  );
-                } else {
-                  toast.success(`${ids.length} deal(s) deleted.`);
-                }
-                setSelectedIds(new Set());
-                router.refresh();
-              });
-            }}
+            disabled={selectedIds.size === 0}
+            onClick={() =>
+              setDeleteTargets(deals.filter((d) => selectedIds.has(d.id)))
+            }
           >
             <Trash2 className="h-3.5 w-3.5" />
             Delete Selected
           </Button>
         </BulkActionBar>
+
+        <ConfirmDialog
+          open={deleteTargets !== null}
+          onOpenChange={(next) => !next && setDeleteTargets(null)}
+          title={
+            (deleteTargets?.length ?? 0) > 1
+              ? `Delete ${deleteTargets?.length} deals?`
+              : `Delete deal ${deleteTargets?.[0]?.dealNumber ?? ""}?`
+          }
+          description="The deal is removed from lists, dashboards and the pipeline, but retained for audit. Admin or Management only."
+          confirmLabel="Delete"
+          destructive
+          onConfirm={async () => {
+            const targets = deleteTargets ?? [];
+            if (targets.length === 0) return;
+            const res = await softDeleteDealsAction({ dealIds: targets.map((t) => t.id) });
+            if (res.error) {
+              toast.error(res.error);
+              return;
+            }
+            const deletedCount = res.data?.deletedCount ?? 0;
+            const skipped = targets.length - deletedCount;
+            if (skipped > 0) {
+              toast.error(`${skipped} deal(s) were already deleted and were skipped.`);
+            }
+            if (deletedCount > 0) {
+              toast.success(
+                deletedCount === 1
+                  ? `Deal ${targets[0].dealNumber} deleted.`
+                  : `${deletedCount} deals deleted.`,
+              );
+            }
+            setSelectedIds(new Set());
+            setDeleteTargets(null);
+            router.refresh();
+          }}
+        />
       </div>
     </TooltipProvider>
   );

@@ -49,9 +49,11 @@ const fmtAxis = (val: number) => formatCompactAxis(val);
 export function DashboardCharts({
   monthlyData,
   insurerData,
+  showIncome = true,
 }: {
   monthlyData: MonthlyChartPoint[];
   insurerData: InsurerChartPoint[];
+  showIncome?: boolean;
 }) {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -103,14 +105,16 @@ export function DashboardCharts({
                       style={{ fontSize: 10, fill: "var(--foreground)", fontWeight: 600 }}
                     />
                   </Bar>
-                  <Bar dataKey="income" name="Total Income" fill="#059669" radius={[4, 4, 0, 0]}>
-                    <LabelList
-                      dataKey="income"
-                      position="top"
-                      formatter={fmtCompact}
-                      style={{ fontSize: 10, fill: "var(--foreground)", fontWeight: 600 }}
-                    />
-                  </Bar>
+                  {showIncome && (
+                    <Bar dataKey="income" name="Total Income" fill="#059669" radius={[4, 4, 0, 0]}>
+                      <LabelList
+                        dataKey="income"
+                        position="top"
+                        formatter={fmtCompact}
+                        style={{ fontSize: 10, fill: "var(--foreground)", fontWeight: 600 }}
+                      />
+                    </Bar>
+                  )}
                 </BarChart>
               </ResponsiveContainer>
             </div>

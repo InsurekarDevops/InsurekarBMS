@@ -1,8 +1,8 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useCallback, useTransition } from "react";
+import { ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -31,6 +31,9 @@ export function TablePagination({ total, page, pageSize, unit = "records" }: Tab
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  // Navigating pages/queries is a server round-trip; without this the footer
+  // sat there unchanged and the click looked ignored.
+  const [isPending, startTransition] = useTransition();
 
   const meta = paginationMeta(total, { page, pageSize, offset: (page - 1) * pageSize });
 
@@ -42,7 +45,9 @@ export function TablePagination({ total, page, pageSize, unit = "records" }: Tab
       if (nextSize === PAGE_SIZES[0]) params.delete("size");
       else params.set("size", String(nextSize));
       const query = params.toString();
-      router.push(query ? `${pathname}?${query}` : pathname);
+      startTransition(() => {
+        router.push(query ? `${pathname}?${query}` : pathname);
+      });
     },
     [pathname, router, searchParams],
   );
@@ -50,13 +55,25 @@ export function TablePagination({ total, page, pageSize, unit = "records" }: Tab
   if (total === 0) return null;
 
   return (
-    <div className="flex flex-col gap-3 border-t px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        Showing{" "}
-        <span className="font-medium text-foreground">
-          {meta.start}–{meta.end}
-        </span>{" "}
-        of <span className="font-medium text-foreground">{meta.total}</span> {unit}
+    <div
+      aria-busy={isPending}
+      className="flex flex-col gap-3 border-t px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between"
+    >
+      <div className="flex items-center gap-2">
+        {isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+        <span>
+          {isPending ? (
+            "Loading…"
+          ) : (
+            <>
+              Showing{" "}
+              <span className="font-medium text-foreground">
+                {meta.start}–{meta.end}
+              </span>{" "}
+              of <span className="font-medium text-foreground">{meta.total}</span> {unit}
+            </>
+          )}
+        </span>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -65,6 +82,7 @@ export function TablePagination({ total, page, pageSize, unit = "records" }: Tab
           <Select
             value={String(meta.pageSize)}
             onValueChange={(v) => goto(1, Number(v))}
+            disabled={isPending}
           >
             <SelectTrigger aria-label="Rows per page" className="h-8 w-[72px] text-xs">
               <SelectValue />
@@ -89,7 +107,7 @@ export function TablePagination({ total, page, pageSize, unit = "records" }: Tab
             variant="outline"
             size="sm"
             className="h-8 gap-1 px-2"
-            disabled={!meta.hasPrev}
+            disabled={!meta.hasPrev || isPending}
             onClick={() => goto(meta.page - 1, meta.pageSize)}
           >
             <ChevronLeft className="h-3.5 w-3.5" />
@@ -100,7 +118,7 @@ export function TablePagination({ total, page, pageSize, unit = "records" }: Tab
             variant="outline"
             size="sm"
             className="h-8 gap-1 px-2"
-            disabled={!meta.hasNext}
+            disabled={!meta.hasNext || isPending}
             onClick={() => goto(meta.page + 1, meta.pageSize)}
           >
             Next
