@@ -262,10 +262,6 @@ export function NewDealClient({
       fail("A Custom schedule needs at least one instalment row.");
       return;
     }
-    if (paymentSchedule !== "Annually" && paymentSchedule !== "Custom" && !policyStartDate) {
-      fail("Policy Start is required to build the instalment plan.");
-      return;
-    }
 
     const travelRows = travelPolicies.filter((p) => p.policyNumber.trim() !== "");
     const transferRows = travelTransfers.filter((t) => Number(t.amount) > 0);
@@ -344,8 +340,8 @@ export function NewDealClient({
       paymentSchedule: paymentSchedule as
         "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom",
       customInstallments:
-        paymentSchedule === "Custom" && customInstallments.length > 0
-          ? customInstallments
+        paymentSchedule !== "Annually" && customInstallments.length > 0
+          ? customInstallments.filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.dueDate))
           : undefined,
       travelPolicies: isTravelBulk
         ? travelRows.map((p, idx) => ({

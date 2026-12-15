@@ -66,8 +66,16 @@ const MoneyStringSchema = z.preprocess(
 );
 
 const CustomInstallmentSchema = z.object({
+  label: z.string().trim().max(80).optional(),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid date format"),
   amount: MoneyStringSchema,
+  paidDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .or(z.literal("")),
+  paidAmount: MoneyStringSchema.optional(),
+  paymentStatus: z.enum(["due", "paid"]).optional(),
 });
 
 const TravelPolicySchema = z.object({
@@ -455,29 +463,56 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
         // 8. Generate and create instalments (all schedules, including Quarterly, Bi-Annually, Monthly, Annually, Custom).
         // The plan collects the Gross Premium; net premium travels alongside as
         // each period's pro-rata share so Won/net rollups still reconcile.
-        if (parsed.paymentSchedule && grossPremium.gt(0)) {
+        const hasSuppliedRows = Boolean(
+          parsed.customInstallments && parsed.customInstallments.length > 0,
+        );
+        if (parsed.paymentSchedule && (grossPremium.gt(0) || hasSuppliedRows)) {
+          const scheduleTotal = grossPremium.gt(0)
+            ? grossPremium
+            : (parsed.customInstallments ?? []).reduce(
+                (acc, r) => acc.plus(new Decimal(r.amount || "0")),
+                new Decimal(0),
+              );
           const schedule = generatePaymentSchedule({
             scheduleType: parsed.paymentSchedule,
             policyStartDate: parsed.policyStartDate || todayInKarachi(),
-            totalAmount: grossPremium.toFixed(2),
+            totalAmount: scheduleTotal.toFixed(2),
             customInstallments: parsed.customInstallments,
           });
 
           const planAmounts = schedule.map((inst) => inst.amount);
           const netShares = allocateNetPremium(planAmounts, netPremium.toFixed(2));
 
-          const installmentValues = schedule.map((inst, idx) => ({
-            dealId: deal.id,
-            installmentNumber: idx + 1,
-            label: inst.label,
-            amount: inst.amount,
-            grossPremium: inst.amount,
-            netPremium: netShares[idx] ?? "0.00",
-            dueDate: inst.dueDate,
-            paidAmount: "0.00",
-            paymentStatus: "due" as const,
-            collectionStatus: "due" as const,
-          }));
+          const installmentValues = schedule.map((inst, idx) => {
+            const supplied = parsed.customInstallments?.[idx];
+            const isPaid = supplied?.paymentStatus === "paid";
+            const paidDateVal = isPaid
+              ? supplied?.paidDate || todayInKarachi()
+              : null;
+            const paidAmtVal = isPaid
+              ? new Decimal(supplied?.paidAmount || inst.amount || "0").toFixed(2)
+              : "0.00";
+            const tagged = isPaid && paidDateVal ? deriveTaggedPeriod(paidDateVal) : null;
+            return {
+              dealId: deal.id,
+              installmentNumber: idx + 1,
+              label: supplied?.label || inst.label,
+              amount: supplied?.amount
+                ? new Decimal(supplied.amount).toFixed(2)
+                : inst.amount,
+              grossPremium: supplied?.amount
+                ? new Decimal(supplied.amount).toFixed(2)
+                : inst.amount,
+              netPremium: netShares[idx] ?? "0.00",
+              dueDate: supplied?.dueDate || inst.dueDate,
+              paidDate: paidDateVal,
+              paidAmount: paidAmtVal,
+              paymentStatus: (isPaid ? "paid" : "due") as "paid" | "due",
+              collectionStatus: (isPaid ? "paid" : "due") as "paid" | "due",
+              taggedMonth: tagged?.taggedMonth ?? null,
+              taggedYear: tagged?.taggedYear ?? null,
+            };
+          });
 
           if (installmentValues.length > 0) {
             await tx.insert(dealInstallments).values(installmentValues);

@@ -5,17 +5,32 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { DateField } from "@/components/shared/DateField";
 import { Plus, Trash2 } from "lucide-react";
-import { cn } from "@/lib/utils";
-import { sanitizeMoneyInput } from "@/lib/format";
+import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
 
-export type PaymentScheduleType = "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom";
+export type PaymentScheduleType =
+  | "Monthly"
+  | "Quarterly"
+  | "Bi-Annually"
+  | "Annually"
+  | "Custom";
 
 export interface CustomInstallment {
+  label?: string;
   dueDate: string;
   amount: string;
+  paidDate?: string;
+  paidAmount?: string;
+  paymentStatus?: "due" | "paid";
 }
 
 interface PaymentScheduleBuilderProps {
@@ -36,13 +51,72 @@ const SCHEDULE_OPTIONS = [
   { value: "Custom", label: "Custom Schedule" },
 ];
 
-/**
- * PaymentScheduleBuilder: UI for selecting and building payment schedules.
- * Supports Monthly/Quarterly/Bi-Annual auto-generation and Custom manual entry.
- *
- * UI Invariance: Matches existing card, label, button styling.
- * Best Practice: Real-time validation of custom installment totals.
- */
+const MONTH_SHORT = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+function addMonthsIso(baseIso: string, months: number): string {
+  const base = baseIso ? new Date(`${baseIso.slice(0, 10)}T00:00:00`) : new Date();
+  if (Number.isNaN(base.getTime())) return new Date().toISOString().slice(0, 10);
+  const d = new Date(base.getFullYear(), base.getMonth() + months, base.getDate());
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function buildAutoRows(
+  scheduleType: PaymentScheduleType,
+  totalAmount: string,
+  policyStartDate: string,
+): CustomInstallment[] {
+  const count =
+    scheduleType === "Monthly"
+      ? 12
+      : scheduleType === "Quarterly"
+        ? 4
+        : scheduleType === "Bi-Annually"
+          ? 2
+          : 0;
+  if (count === 0) return [];
+
+  const stepMonths =
+    scheduleType === "Monthly" ? 1 : scheduleType === "Quarterly" ? 3 : 6;
+  const total = parseFloat(totalAmount) || 0;
+  const perInstallment = count > 0 ? Math.floor((total / count) * 100) / 100 : 0;
+  const baseStart = policyStartDate || new Date().toISOString().slice(0, 10);
+
+  const labels =
+    scheduleType === "Quarterly"
+      ? ["1st Quarter", "2nd Quarter", "3rd Quarter", "4th Quarter"]
+      : scheduleType === "Bi-Annually"
+        ? ["1st Half", "2nd Half"]
+        : Array.from({ length: count }, (_, i) => `Month ${i + 1}`);
+
+  return Array.from({ length: count }, (_, i) => {
+    const amt =
+      i === count - 1 && total > 0
+        ? Math.max(0, total - perInstallment * (count - 1)).toFixed(2)
+        : perInstallment.toFixed(2);
+    return {
+      label: labels[i],
+      dueDate: addMonthsIso(baseStart, i * stepMonths),
+      amount: amt,
+      paidDate: "",
+      paidAmount: "0",
+      paymentStatus: "due" as const,
+    };
+  });
+}
+
+function formatTaggedMonth(paidDate?: string, status?: string): string {
+  if (status !== "paid" || !paidDate) return "—";
+  const dt = new Date(`${paidDate.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(dt.getTime())) return "—";
+  return `${MONTH_SHORT[dt.getMonth()]} ${dt.getFullYear()}`;
+}
+
 export function PaymentScheduleBuilder({
   scheduleType,
   onScheduleTypeChange,
@@ -54,36 +128,124 @@ export function PaymentScheduleBuilder({
 }: PaymentScheduleBuilderProps) {
   const isCustom = scheduleType === "Custom";
 
+  // Auto-populate period heads for Quarterly / Bi-Annually / Monthly when schedule changes
+  React.useEffect(() => {
+    if (scheduleType === "Annually") return;
+    if (scheduleType === "Custom") {
+      if (customInstallments.length === 0) {
+        onCustomInstallmentsChange([
+          {
+            label: "Instalment 1",
+            dueDate: policyStartDate || new Date().toISOString().slice(0, 10),
+            amount: totalAmount || "0",
+            paidDate: "",
+            paidAmount: "0",
+            paymentStatus: "due",
+          },
+        ]);
+      }
+      return;
+    }
+
+    const expectedCount =
+      scheduleType === "Monthly" ? 12 : scheduleType === "Quarterly" ? 4 : 2;
+    if (customInstallments.length !== expectedCount) {
+      onCustomInstallmentsChange(
+        buildAutoRows(scheduleType, totalAmount, policyStartDate),
+      );
+    }
+  }, [scheduleType, policyStartDate, totalAmount]);
+
   const handleAddCustom = () => {
-    onCustomInstallmentsChange([...customInstallments, { dueDate: "", amount: "0" }]);
+    onCustomInstallmentsChange([
+      ...customInstallments,
+      {
+        label: `Instalment ${customInstallments.length + 1}`,
+        dueDate: "",
+        amount: "0",
+        paidDate: "",
+        paidAmount: "0",
+        paymentStatus: "due",
+      },
+    ]);
   };
 
-  const handleRemoveCustom = (index: number) => {
+  const handleRemoveRow = (index: number) => {
     onCustomInstallmentsChange(customInstallments.filter((_, i) => i !== index));
   };
 
-  const handleUpdateCustom = (index: number, field: keyof CustomInstallment, value: string) => {
+  const handleUpdateRow = (
+    index: number,
+    patch: Partial<CustomInstallment>,
+  ) => {
     onCustomInstallmentsChange(
-      customInstallments.map((ins, i) => (i === index ? { ...ins, [field]: value } : ins)),
+      customInstallments.map((ins, i) =>
+        i === index ? { ...ins, ...patch } : ins,
+      ),
     );
   };
 
-  const customSum = React.useMemo(() => {
-    return customInstallments.reduce((sum, ins) => sum + (parseFloat(ins.amount) || 0), 0);
-  }, [customInstallments]);
+  const handleStatusChange = (index: number, nextStatus: "due" | "paid") => {
+    const row = customInstallments[index];
+    if (!row) return;
+    if (nextStatus === "paid") {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const paidAmt =
+        parseFloat(row.paidAmount || "0") > 0 ? row.paidAmount : row.amount;
+      handleUpdateRow(index, {
+        paymentStatus: "paid",
+        paidDate: row.paidDate || todayIso,
+        paidAmount: paidAmt || "0",
+      });
+    } else {
+      handleUpdateRow(index, {
+        paymentStatus: "due",
+        paidDate: "",
+        paidAmount: "0",
+      });
+    }
+  };
 
-  const totalExpected = parseFloat(totalAmount) || 0;
-  const customDifference = customSum - totalExpected;
-  const customIsValid = Math.abs(customDifference) < 0.01;
+  const summary = React.useMemo(() => {
+    let totalDue = 0;
+    let totalPaid = 0;
+    for (const row of customInstallments) {
+      const amt = parseFloat(row.amount) || 0;
+      const paid = row.paymentStatus === "paid" ? parseFloat(row.paidAmount || row.amount) || 0 : 0;
+      totalDue += amt;
+      totalPaid += paid;
+    }
+    const outstanding = Math.max(0, totalDue - totalPaid);
+    return { totalDue, totalPaid, outstanding };
+  }, [customInstallments]);
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Payment Schedule</CardTitle>
+      <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
+        <div>
+          <CardTitle className="text-base">
+            {scheduleType} Instalment Plan
+          </CardTitle>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            Mark any period Paid with its Paid Date to count it as collected; unpaid periods stay in Outstanding.
+          </p>
+        </div>
+        {isCustom && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={handleAddCustom}
+            disabled={disabled}
+          >
+            <Plus className="w-4 h-4 mr-1" />
+            Add Instalment
+          </Button>
+        )}
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="space-y-1.5">
-          <Label>Schedule Type</Label>
+        <div className="max-w-xs space-y-1.5">
+          <Label className="text-xs">Schedule Type</Label>
           <SearchableSelect
             options={SCHEDULE_OPTIONS}
             value={scheduleType}
@@ -91,191 +253,143 @@ export function PaymentScheduleBuilder({
             disabled={disabled}
             placeholder="Select payment schedule..."
           />
-          <p className="text-xs text-muted-foreground">
-            {isCustom
-              ? "Define your own installment dates and amounts"
-              : "Installments will be auto-generated with even distribution"}
-          </p>
         </div>
 
-        {isCustom && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <Label className="text-sm font-medium">Custom Installments</Label>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={handleAddCustom}
-                disabled={disabled}
-              >
-                <Plus className="w-4 h-4 mr-1" />
-                Add Installment
-              </Button>
+        <div className="border rounded-md overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-muted/50 border-b">
+              <tr>
+                <th className="text-left p-2.5">Instalment</th>
+                <th className="text-left p-2.5">Due Date</th>
+                <th className="text-right p-2.5">Amount Due</th>
+                <th className="text-left p-2.5">Paid Date</th>
+                <th className="text-right p-2.5">Paid Amount</th>
+                <th className="text-left p-2.5">Status</th>
+                <th className="text-left p-2.5">Tagged Month</th>
+                {isCustom && <th className="p-2.5" />}
+              </tr>
+            </thead>
+            <tbody>
+              {customInstallments.map((row, idx) => (
+                <tr key={idx} className="border-t">
+                  <td className="p-2 font-medium whitespace-nowrap">
+                    {row.label || `Instalment ${idx + 1}`}
+                  </td>
+                  <td className="p-2 min-w-[140px]">
+                    <DateField
+                      value={row.dueDate}
+                      onChange={(v) => handleUpdateRow(idx, { dueDate: v })}
+                      disabled={disabled}
+                    />
+                  </td>
+                  <td className="p-2 min-w-[115px]">
+                    <Input
+                      className="h-8 text-right tabular-nums"
+                      value={row.amount}
+                      onChange={(e) =>
+                        handleUpdateRow(idx, {
+                          amount: sanitizeMoneyInput(e.target.value),
+                        })
+                      }
+                      disabled={disabled}
+                    />
+                  </td>
+                  <td className="p-2 min-w-[140px]">
+                    <DateField
+                      value={row.paidDate || ""}
+                      onChange={(v) =>
+                        handleUpdateRow(idx, {
+                          paidDate: v,
+                          paymentStatus: v ? "paid" : row.paymentStatus,
+                          paidAmount:
+                            v && !(parseFloat(row.paidAmount || "0") > 0)
+                              ? row.amount
+                              : row.paidAmount,
+                        })
+                      }
+                      disabled={disabled}
+                      placeholder="Paid date"
+                    />
+                  </td>
+                  <td className="p-2 min-w-[115px]">
+                    <Input
+                      className="h-8 text-right tabular-nums"
+                      value={row.paidAmount || "0"}
+                      onChange={(e) => {
+                        const clean = sanitizeMoneyInput(e.target.value);
+                        const num = parseFloat(clean) || 0;
+                        handleUpdateRow(idx, {
+                          paidAmount: clean,
+                          paymentStatus: num > 0 ? "paid" : "due",
+                          paidDate:
+                            num > 0
+                              ? row.paidDate || new Date().toISOString().slice(0, 10)
+                              : "",
+                        });
+                      }}
+                      disabled={disabled}
+                    />
+                  </td>
+                  <td className="p-2 min-w-[100px]">
+                    <Select
+                      value={row.paymentStatus || "due"}
+                      onValueChange={(v) =>
+                        handleStatusChange(idx, v as "due" | "paid")
+                      }
+                      disabled={disabled}
+                    >
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="due">Due</SelectItem>
+                        <SelectItem value="paid">Paid</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </td>
+                  <td className="p-2 whitespace-nowrap text-muted-foreground">
+                    {formatTaggedMonth(row.paidDate, row.paymentStatus)}
+                  </td>
+                  {isCustom && (
+                    <td className="p-2 text-right">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-7 w-7 text-destructive"
+                        disabled={disabled || customInstallments.length <= 1}
+                        onClick={() => handleRemoveRow(idx)}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border bg-muted/30 p-3 text-xs">
+          <div>
+            <div className="text-muted-foreground">Total Scheduled</div>
+            <div className="text-sm font-semibold tabular-nums">
+              {fmtPKR(summary.totalDue)}
             </div>
-
-            {customInstallments.length === 0 && (
-              <p className="text-sm text-muted-foreground text-center py-4 border border-dashed rounded-md">
-                No installments yet. Click "Add Installment" to begin.
-              </p>
-            )}
-
-            {customInstallments.map((ins, i) => (
-              <div key={i} className="grid grid-cols-12 gap-2 items-start">
-                <div className="col-span-1 flex items-center justify-center pt-9">
-                  <span className="text-xs font-medium text-muted-foreground">#{i + 1}</span>
-                </div>
-                <div className="col-span-5 space-y-1.5">
-                  <Label htmlFor={`ins-date-${i}`} className="text-xs">
-                    Due Date
-                  </Label>
-                  <DateField
-                    value={ins.dueDate}
-                    onChange={(v) => handleUpdateCustom(i, "dueDate", v)}
-                    disabled={disabled}
-                  />
-                </div>
-                <div className="col-span-5 space-y-1.5">
-                  <Label htmlFor={`ins-amount-${i}`} className="text-xs">
-                    Amount (PKR)
-                  </Label>
-                  <Input
-                    id={`ins-amount-${i}`}
-                    type="text"
-                    inputMode="decimal"
-                    value={ins.amount}
-                    onChange={(e) =>
-                      handleUpdateCustom(i, "amount", sanitizeMoneyInput(e.target.value))
-                    }
-                    disabled={disabled}
-                  />
-                </div>
-                <div className="col-span-1 flex items-center justify-center pt-9">
-                  <Button
-                    type="button"
-                    size="icon"
-                    aria-label="Remove instalment"
-                    variant="ghost"
-                    onClick={() => handleRemoveCustom(i)}
-                    disabled={disabled}
-                    className="h-9 w-9 text-destructive hover:text-destructive hover:bg-destructive/10"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
-                </div>
-              </div>
-            ))}
-
-            {customInstallments.length > 0 && (
-              <div
-                className={cn(
-                  "rounded-md border p-3 space-y-1 text-sm",
-                  customIsValid
-                    ? "bg-emerald-50 border-emerald-200 dark:bg-emerald-950 dark:border-emerald-800"
-                    : "bg-amber-50 border-amber-200 dark:bg-amber-950 dark:border-amber-800",
-                )}
-              >
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Total Installments:</span>
-                  <span className="font-semibold tabular-nums">
-                    PKR{" "}
-                    {customSum.toLocaleString("en-PK", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-muted-foreground">Expected (Gross Premium):</span>
-                  <span className="font-semibold tabular-nums">
-                    PKR{" "}
-                    {totalExpected.toLocaleString("en-PK", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </span>
-                </div>
-                <div className="flex justify-between pt-1 border-t">
-                  <span className="text-muted-foreground">Difference:</span>
-                  <span
-                    className={cn(
-                      "font-semibold tabular-nums",
-                      customIsValid
-                        ? "text-emerald-600 dark:text-emerald-400"
-                        : "text-amber-600 dark:text-amber-400",
-                    )}
-                  >
-                    {customDifference >= 0 ? "+" : ""}
-                    {customDifference.toLocaleString("en-PK", {
-                      minimumFractionDigits: 2,
-                      maximumFractionDigits: 2,
-                    })}
-                  </span>
-                </div>
-                {!customIsValid && (
-                  <p className="text-xs text-amber-600 dark:text-amber-400 pt-1">
-                    ⚠️ Installment total must match Net Premium before saving.
-                  </p>
-                )}
-              </div>
-            )}
           </div>
-        )}
-
-        {!isCustom && scheduleType !== "Annually" && (() => {
-          const count =
-            scheduleType === "Monthly"
-              ? 12
-              : scheduleType === "Quarterly"
-                ? 4
-                : scheduleType === "Bi-Annually"
-                  ? 2
-                  : 1;
-          const labels =
-            count === 12
-              ? Array.from({ length: 12 }, (_, idx) => `Month ${idx + 1}`)
-              : count === 4
-                ? ["1st Quarter", "2nd Quarter", "3rd Quarter", "4th Quarter"]
-                : ["1st Half", "2nd Half"];
-          const monthStep = 12 / count;
-          const baseStart = new Date((policyStartDate || new Date().toISOString().slice(0, 10)) + "T00:00:00");
-          const per = Math.floor((totalExpected / count) * 100) / 100;
-          const rem = Math.round((totalExpected - per * (count - 1)) * 100) / 100;
-          return (
-            <div className="rounded-lg border overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead className="bg-muted/50 text-muted-foreground border-b">
-                  <tr>
-                    <th className="text-left py-2 px-3 font-medium">Instalment</th>
-                    <th className="text-left py-2 px-3 font-medium">Due Date</th>
-                    <th className="text-right py-2 px-3 font-medium">Amount Due (PKR)</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border">
-                  {labels.map((label, idx) => {
-                    const d = new Date(baseStart);
-                    d.setMonth(d.getMonth() + Math.round(idx * monthStep));
-                    const amt = idx === count - 1 ? rem : per;
-                    return (
-                      <tr key={label}>
-                        <td className="py-2 px-3 font-medium">{label}</td>
-                        <td className="py-2 px-3 text-muted-foreground tabular-nums">
-                          {Number.isNaN(d.getTime()) ? "—" : d.toISOString().slice(0, 10)}
-                        </td>
-                        <td className="py-2 px-3 text-right font-semibold tabular-nums">
-                          {amt.toLocaleString("en-PK", {
-                            minimumFractionDigits: 2,
-                            maximumFractionDigits: 2,
-                          })}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+          <div>
+            <div className="text-muted-foreground">Collected (Paid)</div>
+            <div className="text-sm font-semibold tabular-nums text-emerald-700">
+              {fmtPKR(summary.totalPaid)}
             </div>
-          );
-        })()}
+          </div>
+          <div>
+            <div className="text-muted-foreground">Outstanding</div>
+            <div className="text-sm font-semibold tabular-nums text-amber-700">
+              {fmtPKR(summary.outstanding)}
+            </div>
+          </div>
+        </div>
       </CardContent>
     </Card>
   );
