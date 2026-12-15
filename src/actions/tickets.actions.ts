@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, notInArray, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { db } from "@/db";
@@ -20,7 +20,7 @@ import {
   TICKET_STATUSES,
   type TicketPriority,
 } from "@/lib/service-desk";
-import { getSlaHoursForPriority } from "@/lib/services/ticket-sla.service";
+import { getSlaHoursForPriority, getSlaHoursMap } from "@/lib/services/ticket-sla.service";
 
 const CreateTicketSchema = z.object({
   subject: z.string().trim().min(5, "Validation: Subject must be at least 5 characters").max(200),
@@ -368,11 +368,25 @@ const UpdateSlaSettingsSchema = z.object({
   low: z.coerce.number().min(0.5).max(720),
 });
 
-/** Admin/Management can tune the priority SLA windows used for new tickets. */
+/**
+ * Admin/Management can tune the priority SLA windows used for new tickets.
+ *
+ * Saving also re-bases the due time of every **open** ticket on the priorities
+ * whose window actually changed, so a revised target takes effect immediately
+ * instead of silently applying only to tickets created afterwards. Resolved,
+ * closed and soft-deleted tickets are never touched, and the due date is always
+ * derived from `created_at` — the same rule the database trigger uses — so no
+ * ticket ever gets a longer window than its age allows.
+ */
 export async function updateSlaSettingsAction(input: z.infer<typeof UpdateSlaSettingsSchema>) {
   return safeActionHandler(async () => {
     await assertManagementOrAdmin();
     const parsed = UpdateSlaSettingsSchema.parse(input);
+
+    const previous = await getSlaHoursMap();
+    const changed = TICKET_PRIORITIES.filter(
+      (priority) => previous[priority] !== parsed[priority],
+    );
 
     for (const priority of TICKET_PRIORITIES) {
       const hours = parsed[priority];
@@ -386,8 +400,32 @@ export async function updateSlaSettingsAction(input: z.infer<typeof UpdateSlaSet
         });
     }
 
+    let recalculated = 0;
+    if (changed.length > 0) {
+      const openTickets = and(
+        inArray(tickets.priority, changed),
+        isNull(tickets.deletedAt),
+        notInArray(tickets.status, ["resolved", "closed"]),
+      );
+
+      const [pending] = await db.select({ total: count() }).from(tickets).where(openTickets);
+      recalculated = Number(pending?.total ?? 0);
+
+      for (const priority of changed) {
+        await db.execute(sql`
+          UPDATE public.tickets
+          SET sla_due_at = COALESCE(created_at, now()) + (${String(parsed[priority])}::text || ' hours')::interval
+          WHERE priority = ${priority}
+            AND deleted_at IS NULL
+            AND status NOT IN ('resolved', 'closed')
+        `);
+      }
+    }
+
     revalidatePath("/tickets/sla");
     revalidatePath("/tickets/new");
-    return { updated: true };
+    revalidatePath("/tickets");
+    revalidatePath("/dashboard");
+    return { updated: true, recalculated };
   });
 }

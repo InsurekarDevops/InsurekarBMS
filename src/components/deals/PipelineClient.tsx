@@ -613,11 +613,11 @@ export function PipelineClient({
             <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b text-xs uppercase text-muted-foreground">
-                    <th className="text-left py-2.5 px-3 font-medium">Stage</th>
-                    <th className="text-right py-2.5 px-3 font-medium">Fresh</th>
-                    <th className="text-right py-2.5 px-3 font-medium">Renewal</th>
-                    <th className="text-right py-2.5 px-3 font-medium">Total</th>
+                  <tr className="border-b bg-muted/50 text-xs uppercase text-muted-foreground">
+                    <th className="text-left py-2.5 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Stage</th>
+                    <th className="text-right py-2.5 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Fresh</th>
+                    <th className="text-right py-2.5 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Renewal</th>
+                    <th className="text-right py-2.5 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total</th>
                   </tr>
                 </thead>
                 <tbody>

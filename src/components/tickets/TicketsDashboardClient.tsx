@@ -207,19 +207,19 @@ export function TicketsDashboardClient({
           <table className="w-full">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-4 py-3 text-left text-sm font-medium">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Ticket #
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Subject
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Priority
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Status
                 </th>
-                <th className="px-4 py-3 text-left text-sm font-medium">
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Created
                 </th>
               </tr>

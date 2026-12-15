@@ -298,7 +298,7 @@ export function DocumentPreviewDialog({
                   </div>
                 )}
                 {currentSheet?.truncated && (
-                  <div className="px-4 py-1.5 text-xs bg-amber-50 text-amber-800 border-b border-amber-200">
+                  <div className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300">
                     Showing first {currentSheet.rows.length} of{" "}
                     {currentSheet.totalRows} rows. Download the file for the
                     complete sheet.
@@ -339,7 +339,7 @@ export function DocumentPreviewDialog({
             ) : serverPreview?.kind === "text" ? (
               <div className="p-6">
                 {serverPreview.note && (
-                  <p className="mb-3 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-1.5">
+                  <p className="mb-3 rounded border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300">
                     {serverPreview.note}
                   </p>
                 )}

@@ -80,6 +80,35 @@ export const fmtDate = (d: string | Date | null | undefined) => {
   });
 };
 
+/**
+ * Normalizes any date value into the plain `yyyy-MM-dd` string the forms and
+ * `<DateField>` expect. Returns `""` for empty or invalid input.
+ *
+ * The PostgreSQL driver returns `date` columns as JS `Date` objects at UTC
+ * midnight even though Drizzle types them as strings. Concatenating one of
+ * those (`value + "T00:00:00"`) produced an "Invalid Date" and made
+ * `date-fns.format()` throw, which took the whole deal page down. Values are
+ * read in UTC so a server render and a browser render never disagree on the
+ * day near midnight.
+ */
+export function toDateInput(value: string | Date | null | undefined): string {
+  if (!value) return "";
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return "";
+    const y = value.getUTCFullYear();
+    const m = String(value.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(value.getUTCDate()).padStart(2, "0");
+    return `${y}-${m}-${d}`;
+  }
+  const raw = String(value).trim();
+  if (!raw) return "";
+  const head = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+  if (head) return `${head[1]}-${head[2]}-${head[3]}`;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return "";
+  return toDateInput(parsed);
+}
+
 export const fmtDateTime = (d: string | Date | null | undefined) => {
   if (!d) return "—";
   const dt = typeof d === "string" ? new Date(d) : d;

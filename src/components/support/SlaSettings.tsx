@@ -45,7 +45,12 @@ export function SlaSettings({
       toast.error(res.error);
       return;
     }
-    toast.success("SLA targets updated.");
+    const recalculated = res.data?.recalculated ?? 0;
+    toast.success(
+      recalculated > 0
+        ? `SLA targets updated. ${recalculated} open ticket${recalculated === 1 ? "" : "s"} re-dated.`
+        : "SLA targets updated.",
+    );
   };
 
   return (
@@ -54,7 +59,8 @@ export function SlaSettings({
         <div>
           <CardTitle className="text-base">SLA Targets by Priority</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Used to set the first-response / resolution due time on new tickets.
+            Used to set the first-response / resolution due time on new tickets. Saving also
+            re-dates open tickets of the priorities you change.
           </p>
         </div>
         {canEdit && (

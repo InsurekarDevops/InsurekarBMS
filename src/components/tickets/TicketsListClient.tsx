@@ -170,16 +170,16 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
           <table className="w-full">
             <thead>
               <tr className="border-b bg-muted/50">
-                <th className="px-4 py-3 text-left text-sm font-medium">Ticket #</th>
-                <th className="px-4 py-3 text-left text-sm font-medium">Subject</th>
-                <th className="px-4 py-3 text-left text-sm font-medium">Department</th>
-                <th className="px-4 py-3 text-left text-sm font-medium">Category</th>
-                <th className="px-4 py-3 text-left text-sm font-medium">Priority</th>
-                <th className="px-4 py-3 text-left text-sm font-medium">Status</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Ticket #</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Subject</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Department</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Category</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Priority</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</th>
                 {view !== "mine" && (
-                  <th className="px-4 py-3 text-left text-sm font-medium">Created By</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Created By</th>
                 )}
-                <th className="px-4 py-3 text-left text-sm font-medium">Created</th>
+                <th className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Created</th>
               </tr>
             </thead>
             <tbody className="divide-y">

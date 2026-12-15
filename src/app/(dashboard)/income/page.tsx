@@ -123,7 +123,7 @@ export default async function IncomePage() {
               Total Premium (Excl. Lost)
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">
+          <CardContent className="text-2xl font-semibold tabular-nums">
             {fmtPKR(Number(totalActivePremium.toFixed(2)))}
           </CardContent>
         </Card>
@@ -133,7 +133,7 @@ export default async function IncomePage() {
               Commission Earned
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">
+          <CardContent className="text-2xl font-semibold tabular-nums">
             {fmtPKR(Number(totalIncome.toFixed(2)))}
           </CardContent>
         </Card>
@@ -143,7 +143,7 @@ export default async function IncomePage() {
               Pending Commission (Est.)
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">
+          <CardContent className="text-2xl font-semibold tabular-nums">
             {fmtPKR(Number(pendingCommission.toFixed(2)))}
           </CardContent>
         </Card>
@@ -153,7 +153,7 @@ export default async function IncomePage() {
               Active Deals (Excl. Lost)
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">
+          <CardContent className="text-2xl font-semibold tabular-nums">
             {activeDeals.length}
           </CardContent>
         </Card>
@@ -166,7 +166,7 @@ export default async function IncomePage() {
               Won Gross Premium
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">
+          <CardContent className="text-2xl font-semibold tabular-nums">
             {fmtPKR(Number(totalGross.toFixed(2)))}
           </CardContent>
         </Card>
@@ -176,7 +176,7 @@ export default async function IncomePage() {
               Won Net Premium
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">
+          <CardContent className="text-2xl font-semibold tabular-nums">
             {fmtPKR(Number(totalNet.toFixed(2)))}
           </CardContent>
         </Card>
@@ -186,7 +186,7 @@ export default async function IncomePage() {
               Won Tagged Business
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">
+          <CardContent className="text-2xl font-semibold tabular-nums">
             {fmtPKR(Number(totalTagged.toFixed(2)))}
           </CardContent>
         </Card>
@@ -196,7 +196,7 @@ export default async function IncomePage() {
               Brokerage Income
             </CardTitle>
           </CardHeader>
-          <CardContent className="text-2xl font-bold">
+          <CardContent className="text-2xl font-semibold tabular-nums">
             {fmtPKR(Number(totalIncome.toFixed(2)))}
           </CardContent>
         </Card>
@@ -215,10 +215,10 @@ export default async function IncomePage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="font-medium text-left px-4 py-3">Insurance Company</th>
-                <th className="font-medium text-right px-4 py-3">Won Deals</th>
-                <th className="font-medium text-right px-4 py-3">Gross Premium</th>
-                <th className="font-medium text-right px-4 py-3">Tagged Business</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Insurance Company</th>
+                <th className="text-right px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Won Deals</th>
+                <th className="text-right px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Gross Premium</th>
+                <th className="text-right px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tagged Business</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

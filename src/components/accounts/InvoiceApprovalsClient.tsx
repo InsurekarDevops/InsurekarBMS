@@ -26,6 +26,15 @@ import {
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent } from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import {
   approveInvoiceAction,
   rejectInvoiceAction,
@@ -204,30 +213,21 @@ export function InvoiceApprovalsClient({
     <div className="space-y-6">
       {/* KPI Cards */}
       <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-6">
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Draft</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.draft}</div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Pending Approval</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.pending}</div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Approved</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.approved}</div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Rejected</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.rejected}</div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Sent</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.sent}</div>
-        </div>
-        <div className="rounded-lg border bg-card p-4">
-          <div className="text-sm text-muted-foreground">Paid</div>
-          <div className="mt-1 text-2xl font-semibold tabular-nums">{statusCounts.paid}</div>
-        </div>
+        {[
+          { label: "Draft", value: statusCounts.draft },
+          { label: "Pending Approval", value: statusCounts.pending },
+          { label: "Approved", value: statusCounts.approved },
+          { label: "Rejected", value: statusCounts.rejected },
+          { label: "Sent", value: statusCounts.sent },
+          { label: "Paid", value: statusCounts.paid },
+        ].map((kpi) => (
+          <Card key={kpi.label}>
+            <CardContent className="p-4">
+              <div className="text-xs text-muted-foreground">{kpi.label}</div>
+              <div className="mt-1 text-xl font-semibold tabular-nums">{kpi.value}</div>
+            </CardContent>
+          </Card>
+        ))}
       </div>
 
       {/* Filters */}
@@ -259,34 +259,34 @@ export function InvoiceApprovalsClient({
       </div>
 
       {/* Invoices Table */}
-      <div className="rounded-lg border">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead>
-              <tr className="border-b bg-muted/50">
-                <th className="px-4 py-3 text-left text-sm font-medium">Invoice #</th>
-                <th className="px-4 py-3 text-left text-sm font-medium">Client</th>
-                <th className="px-4 py-3 text-left text-sm font-medium">Deal #</th>
-                <th className="px-4 py-3 text-left text-sm font-medium">Issue Date</th>
-                <th className="px-4 py-3 text-right text-sm font-medium">Amount</th>
-                <th className="px-4 py-3 text-left text-sm font-medium">Status</th>
-                {canApprove && <th className="px-4 py-3 text-right text-sm font-medium">Actions</th>}
-              </tr>
-            </thead>
-            <tbody className="divide-y">
+      <Card>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow className="hover:bg-transparent">
+                <TableHead>Invoice #</TableHead>
+                <TableHead>Client</TableHead>
+                <TableHead>Deal #</TableHead>
+                <TableHead>Issue Date</TableHead>
+                <TableHead className="text-right">Amount</TableHead>
+                <TableHead>Status</TableHead>
+                {canApprove && <TableHead className="text-right">Actions</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
               {filteredInvoices.length === 0 ? (
-                <tr>
-                  <td
+                <TableRow className="hover:bg-transparent">
+                  <TableCell
                     colSpan={canApprove ? 7 : 6}
-                    className="px-4 py-8 text-center text-sm text-muted-foreground"
+                    className="py-8 text-center text-sm text-muted-foreground"
                   >
                     No invoices found
-                  </td>
-                </tr>
+                  </TableCell>
+                </TableRow>
               ) : (
                 filteredInvoices.map((invoice) => (
-                  <tr key={invoice.id} className="hover:bg-muted/30">
-                    <td className="px-4 py-3">
+                  <TableRow key={invoice.id}>
+                    <TableCell>
                       <div className="font-medium">{invoice.invoiceNumber}</div>
                       {invoice.notes && (
                         <div className="text-xs text-muted-foreground">
@@ -294,14 +294,14 @@ export function InvoiceApprovalsClient({
                           {invoice.notes.length > 50 ? "..." : ""}
                         </div>
                       )}
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell>
                       <div className="font-medium">{invoice.clientName || "—"}</div>
                       {invoice.clientCompany && (
                         <div className="text-xs text-muted-foreground">{invoice.clientCompany}</div>
                       )}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-sm">
+                    </TableCell>
+                    <TableCell className="font-mono text-xs">
                       {invoice.dealId ? (
                         <Link
                           href={`/deals/${invoice.dealId}`}
@@ -312,18 +312,18 @@ export function InvoiceApprovalsClient({
                       ) : (
                         "—"
                       )}
-                    </td>
-                    <td className="px-4 py-3 text-sm tabular-nums">
+                    </TableCell>
+                    <TableCell className="tabular-nums">
                       {format(new Date(invoice.issueDate), "dd MMM yyyy")}
-                    </td>
-                    <td className="px-4 py-3 text-right font-medium tabular-nums">
+                    </TableCell>
+                    <TableCell className="text-right font-medium tabular-nums">
                       {parseFloat(invoice.totalAmount).toLocaleString("en-PK", {
                         style: "currency",
                         currency: "PKR",
                         maximumFractionDigits: 0,
                       })}
-                    </td>
-                    <td className="px-4 py-3">
+                    </TableCell>
+                    <TableCell>
                       {getStatusBadge(invoice.status)}
                       {invoice.rejectionReason && (
                         <div className="mt-1 text-xs text-red-600 dark:text-red-400">{invoice.rejectionReason}</div>
@@ -334,9 +334,9 @@ export function InvoiceApprovalsClient({
                           {invoice.paymentReference ? ` · ${invoice.paymentReference}` : ""}
                         </div>
                       )}
-                    </td>
+                    </TableCell>
                     {canApprove && (
-                      <td className="px-4 py-3 text-right">
+                      <TableCell className="text-right">
                         <div className="flex items-center justify-end gap-2">
                           {invoice.status === "pending_approval" && (
                             <>
@@ -391,15 +391,15 @@ export function InvoiceApprovalsClient({
                             <FileText className="h-4 w-4" />
                           </Button>
                         </div>
-                      </td>
+                      </TableCell>
                     )}
-                  </tr>
+                  </TableRow>
                 ))
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
 
       {/* Action Dialog */}
       <Dialog

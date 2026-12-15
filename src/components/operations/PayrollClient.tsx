@@ -293,13 +293,13 @@ export function PayrollClient({
               <table className="w-full text-xs">
                 <thead className="bg-muted/50 border-b">
                   <tr>
-                    <th className="font-medium text-left p-3">Employee</th>
-                    <th className="font-medium text-right p-3">Gross</th>
-                    <th className="font-medium text-right p-3">Allow./Bonus</th>
-                    <th className="font-medium text-right p-3">Tax/Ded./Adv</th>
-                    <th className="font-medium text-right p-3">Net Salary</th>
-                    <th className="font-medium text-left p-3">Status</th>
-                    <th className="font-medium text-right p-3">Actions</th>
+                    <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Employee</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Gross</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Allow./Bonus</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tax/Ded./Adv</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Net Salary</th>
+                    <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -436,13 +436,13 @@ export function PayrollClient({
               <table className="w-full text-xs">
                 <thead className="bg-muted/50 border-b">
                   <tr>
-                    <th className="font-medium text-left p-3">Employee</th>
-                    <th className="font-medium text-right p-3">Base Salary</th>
-                    <th className="font-medium text-right p-3">Allowances</th>
-                    <th className="font-medium text-right p-3">Deductions</th>
-                    <th className="font-medium text-right p-3">Tax %</th>
-                    <th className="font-medium text-left p-3">Bank / IBAN</th>
-                    <th className="font-medium text-right p-3">Action</th>
+                    <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Employee</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Base Salary</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Allowances</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deductions</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tax %</th>
+                    <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bank / IBAN</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Action</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -510,12 +510,12 @@ export function PayrollClient({
               <table className="w-full text-xs">
                 <thead className="bg-muted/50 border-b">
                   <tr>
-                    <th className="font-medium text-left p-3">Employee</th>
-                    <th className="font-medium text-right p-3">Total Amount</th>
-                    <th className="font-medium text-right p-3">Monthly Deduction</th>
-                    <th className="font-medium text-right p-3">Remaining</th>
-                    <th className="font-medium text-left p-3">Status</th>
-                    <th className="font-medium text-left p-3">Reason</th>
+                    <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Employee</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total Amount</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Monthly Deduction</th>
+                    <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Remaining</th>
+                    <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</th>
+                    <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reason</th>
                   </tr>
                 </thead>
                 <tbody>

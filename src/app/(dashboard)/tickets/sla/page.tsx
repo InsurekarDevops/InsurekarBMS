@@ -6,8 +6,10 @@ import { ticketSlaSettings, queryLogs, profiles } from "@/db/schema";
 import { getTicketsList } from "@/db/queries/support.queries";
 import { assertTeamLeadOrAbove, getServerVisibilityScope } from "@/lib/rbac";
 import { SLA_HOURS_BY_PRIORITY } from "@/lib/service-desk";
+import { getQuerySlaEffectiveMaps } from "@/lib/services/query-sla.service";
 import { TicketsClient } from "@/components/support/TicketsClient";
 import { SlaSettings } from "@/components/support/SlaSettings";
+import { QuerySlaSettings } from "@/components/support/QuerySlaSettings";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +22,13 @@ export default async function TicketsSlaPage() {
   }
 
   const scope = await getServerVisibilityScope();
-  const [rows, settingRows] = await Promise.all([
+  const [rows, settingRows, querySlaSettings] = await Promise.all([
     getTicketsList(scope, "sla"),
     db
       .select({ priority: ticketSlaSettings.priority, hours: ticketSlaSettings.hours })
       .from(ticketSlaSettings)
       .orderBy(asc(ticketSlaSettings.priority)),
+    getQuerySlaEffectiveMaps(),
   ]);
 
   const configured = new Map(settingRows.map((r) => [r.priority, Number(r.hours)]));
@@ -115,6 +118,10 @@ export default async function TicketsSlaPage() {
         settings={settings}
         canEdit={session.role === "admin" || session.role === "management"}
       />
+      <QuerySlaSettings
+        settings={querySlaSettings}
+        canEdit={session.role === "admin" || session.role === "management"}
+      />
       <TicketsClient
         title="SLA Compliance"
         showSla
@@ -144,13 +151,13 @@ export default async function TicketsSlaPage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-muted-foreground border-b">
               <tr>
-                <th className="text-left py-3 px-4 font-medium">Department</th>
-                <th className="text-right py-3 px-4 font-medium">Total</th>
-                <th className="text-right py-3 px-4 font-medium">Open</th>
-                <th className="text-right py-3 px-4 font-medium">Resolved</th>
-                <th className="text-right py-3 px-4 font-medium">Avg 1st Response</th>
-                <th className="text-right py-3 px-4 font-medium">Avg Resolution</th>
-                <th className="text-right py-3 px-4 font-medium">SLA Breached</th>
+                <th className="text-left py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Department</th>
+                <th className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Total</th>
+                <th className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Open</th>
+                <th className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Resolved</th>
+                <th className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Avg 1st Response</th>
+                <th className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Avg Resolution</th>
+                <th className="text-right py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">SLA Breached</th>
               </tr>
             </thead>
             <tbody className="divide-y">
@@ -190,10 +197,10 @@ export default async function TicketsSlaPage() {
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-muted-foreground border-b">
               <tr>
-                <th className="text-left py-3 px-4 font-medium">Open Query</th>
-                <th className="text-left py-3 px-4 font-medium">Department</th>
-                <th className="text-left py-3 px-4 font-medium">Priority</th>
-                <th className="text-left py-3 px-4 font-medium">Due</th>
+                <th className="text-left py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Open Query</th>
+                <th className="text-left py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Department</th>
+                <th className="text-left py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Priority</th>
+                <th className="text-left py-3 px-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Due</th>
               </tr>
             </thead>
             <tbody className="divide-y">

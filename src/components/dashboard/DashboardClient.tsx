@@ -771,7 +771,7 @@ export function DashboardClient({
                         <p className="text-xs font-medium text-muted-foreground leading-tight break-words">
                           {st.name}
                         </p>
-                        <p className={`mt-1 text-sm font-bold tabular-nums ${textClass}`}>
+                        <p className={`mt-1 text-sm font-semibold tabular-nums ${textClass}`}>
                           {fmtPKR(st.amount)}
                         </p>
                         <p className="text-xs text-muted-foreground">{st.count} deals</p>
@@ -794,7 +794,7 @@ export function DashboardClient({
                     <p className="text-xs font-medium text-muted-foreground leading-tight break-words">
                       Outstanding Premium
                     </p>
-                    <p className="mt-1 text-sm font-bold tabular-nums text-amber-700 dark:text-amber-400">
+                    <p className="mt-1 text-sm font-semibold tabular-nums text-amber-700 dark:text-amber-400">
                       {fmtPKR(row.outstandingAmount)}
                     </p>
                     <p className="text-xs text-muted-foreground">
@@ -822,7 +822,7 @@ export function DashboardClient({
                     <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                       {kpi.label}
                     </p>
-                    <p className="mt-1.5 text-lg font-bold tabular-nums">{kpi.value}</p>
+                    <p className="mt-1.5 text-lg font-semibold tabular-nums">{kpi.value}</p>
                   </div>
                   <div className={`rounded-lg p-2 ${kpi.color}`}>
                     <Icon className="h-4 w-4" />
@@ -854,7 +854,7 @@ export function DashboardClient({
               .map((st) => (
                 <div key={st.id} className="rounded-lg border bg-card p-3 shadow-xs">
                   <p className="truncate text-xs text-muted-foreground">{st.name}</p>
-                  <p className="mt-1 text-lg font-bold tabular-nums">{st.count}</p>
+                  <p className="mt-1 text-lg font-semibold tabular-nums">{st.count}</p>
                   <p className="text-xs tabular-nums text-muted-foreground">{fmtPKR(st.amount)}</p>
                 </div>
               ))}
@@ -896,12 +896,12 @@ export function DashboardClient({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="font-medium text-left p-2">Deal</th>
-                      <th className="font-medium text-left p-2">Type</th>
-                      <th className="font-medium text-right p-2">Gross</th>
-                      <th className="font-medium text-right p-2">Net</th>
-                      <th className="font-medium text-right p-2">Tagged</th>
-                      <th className="font-medium text-right p-2">Deal Date</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deal</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Type</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Gross</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Net</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tagged</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deal Date</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -942,11 +942,11 @@ export function DashboardClient({
             <table className="w-full text-xs">
               <thead className="bg-muted/50 text-muted-foreground">
                 <tr>
-                  <th className="font-medium text-left p-3">User</th>
-                  <th className="font-medium text-right p-3">Won Deals</th>
-                  <th className="font-medium text-right p-3">Won Gross</th>
-                  <th className="font-medium text-right p-3">Won Net</th>
-                  <th className="font-medium text-right p-3">Tagged Business</th>
+                  <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">User</th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Won Deals</th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Won Gross</th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Won Net</th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tagged Business</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

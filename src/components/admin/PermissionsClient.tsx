@@ -271,10 +271,10 @@ export function PermissionsClient({
                   <h3 className="text-sm font-semibold text-foreground">{grp.group}</h3>
                   <table className="w-full text-sm border-collapse">
                     <thead>
-                      <tr className="border-b text-xs text-muted-foreground">
-                        <th className="text-left py-2 font-medium w-1/3">Permission</th>
+                      <tr className="border-b bg-muted/50 text-xs text-muted-foreground">
+                        <th className="text-left py-2 w-1/3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Permission</th>
                         {LEVELS.map((lvl) => (
-                          <th key={lvl.value} className="text-center py-2 font-medium">
+                          <th key={lvl.value} className="text-center py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                             {lvl.label}
                           </th>
                         ))}
@@ -319,10 +319,10 @@ export function PermissionsClient({
             <CardContent className="overflow-x-auto">
               <table className="w-full text-sm border-collapse">
                 <thead>
-                  <tr className="border-b text-xs text-muted-foreground">
-                    <th className="text-left py-2 font-medium w-1/3">Module</th>
+                  <tr className="border-b bg-muted/50 text-xs text-muted-foreground">
+                    <th className="text-left py-2 w-1/3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Module</th>
                     {LEVELS.map((lvl) => (
-                      <th key={lvl.value} className="text-center py-2 font-medium">
+                      <th key={lvl.value} className="text-center py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         {lvl.label}
                       </th>
                     ))}

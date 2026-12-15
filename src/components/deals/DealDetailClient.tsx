@@ -811,14 +811,14 @@ export function DealDetailClient({
               <table className="w-full text-sm">
                 <thead className="border-b border-border text-xs text-muted-foreground">
                   <tr>
-                    <th className="text-left pb-2 pr-3 font-medium">Instalment</th>
-                    <th className="text-left pb-2 px-3 font-medium">Due Date</th>
-                    <th className="text-left pb-2 px-3 font-medium">Amount Due</th>
-                    <th className="text-left pb-2 px-3 font-medium">Paid Date</th>
-                    <th className="text-left pb-2 px-3 font-medium">Paid Amount</th>
-                    <th className="text-left pb-2 px-3 font-medium">Payment Status</th>
-                    <th className="text-left pb-2 px-3 font-medium">Tagged Month</th>
-                    <th className="text-right pb-2 pl-3 font-medium" />
+                    <th className="text-left pb-2 pr-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Instalment</th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Due Date</th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Amount Due</th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Paid Date</th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Paid Amount</th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Payment Status</th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tagged Month</th>
+                    <th className="text-right pb-2 pl-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1052,12 +1052,12 @@ export function DealDetailClient({
           <table className="w-full text-sm">
             <thead className="border-y border-border bg-muted/40 text-xs text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-2.5 font-medium">Task</th>
-                <th className="text-left px-4 py-2.5 font-medium">Assigned To</th>
-                <th className="text-left px-4 py-2.5 font-medium">Priority</th>
-                <th className="text-left px-4 py-2.5 font-medium">Due</th>
-                <th className="text-left px-4 py-2.5 font-medium">Status</th>
-                <th className="text-left px-4 py-2.5 font-medium">Created</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Task</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Assigned To</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Priority</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Due</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Created</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

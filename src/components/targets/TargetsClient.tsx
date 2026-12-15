@@ -165,12 +165,12 @@ export function TargetsClient({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="font-medium text-left px-4 py-2.5">User</th>
-                <th className="font-medium text-left px-4 py-2.5">Role</th>
-                <th className="font-medium text-right px-4 py-2.5">Target (PKR)</th>
-                <th className="font-medium text-right px-4 py-2.5">Achieved this month</th>
-                <th className="font-medium text-right px-4 py-2.5">Achievement %</th>
-                <th className="font-medium text-left px-4 py-2.5">Save</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">User</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Role</th>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Target (PKR)</th>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Achieved this month</th>
+                <th className="text-right px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Achievement %</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Save</th>
               </tr>
             </thead>
             <tbody>

@@ -211,14 +211,14 @@ export function UsersClient({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="font-medium text-left px-4 py-3">Name</th>
-                <th className="font-medium text-left px-4 py-3">Email</th>
-                <th className="font-medium text-left px-4 py-3">Phone</th>
-                <th className="font-medium text-left px-4 py-3">Designation</th>
-                <th className="font-medium text-left px-4 py-3">Team</th>
-                <th className="font-medium text-left px-4 py-3">Role</th>
-                <th className="font-medium text-left px-4 py-3">Last Login</th>
-                <th className="font-medium text-right px-4 py-3">Actions</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Name</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Email</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Phone</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Designation</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Team</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Role</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Last Login</th>
+                <th className="text-right px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

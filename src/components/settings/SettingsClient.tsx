@@ -443,12 +443,12 @@ export function SettingsClient({
                   <table className="w-full text-sm">
                     <thead className="border-b border-border text-xs text-muted-foreground">
                       <tr>
-                        <th className="text-left pb-2 pr-3 font-medium">User</th>
-                        <th className="text-left pb-2 px-3 font-medium">Device / User-Agent</th>
-                        <th className="text-left pb-2 px-3 font-medium">IP</th>
-                        <th className="text-left pb-2 px-3 font-medium">Signed in</th>
-                        <th className="text-left pb-2 px-3 font-medium">Expires</th>
-                        <th className="text-right pb-2 pl-3 font-medium">Action</th>
+                        <th className="text-left pb-2 pr-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">User</th>
+                        <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Device / User-Agent</th>
+                        <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">IP</th>
+                        <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Signed in</th>
+                        <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Expires</th>
+                        <th className="text-right pb-2 pl-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">

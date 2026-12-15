@@ -207,11 +207,11 @@ export function MasterDataClient({
       <CardContent className="p-0 overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b bg-muted/40 text-xs uppercase text-muted-foreground">
-              <th className="px-4 py-2 text-left font-medium">Stage</th>
-              <th className="px-4 py-2 text-left font-medium">Order</th>
-              <th className="px-4 py-2 text-left font-medium">Reporting</th>
-              {!readOnly && <th className="px-4 py-2 text-right font-medium">Actions</th>}
+            <tr className="border-b bg-muted/50 text-xs uppercase text-muted-foreground">
+              <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Stage</th>
+              <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Order</th>
+              <th className="px-4 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reporting</th>
+              {!readOnly && <th className="px-4 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
@@ -338,14 +338,14 @@ export function MasterDataClient({
               ) : (
                 <table className="w-full text-sm border-collapse">
                   <thead>
-                    <tr className="border-b bg-muted/40">
-                      <th className="text-left py-2.5 px-3 font-medium text-xs uppercase text-muted-foreground">
+                    <tr className="border-b bg-muted/50">
+                      <th className="text-left py-2.5 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         Company
                       </th>
                       {types.map((t) => (
                         <th
                           key={t.id}
-                          className="text-center py-2.5 px-2 font-medium text-xs uppercase text-muted-foreground whitespace-nowrap"
+                          className="text-center py-2.5 px-2 whitespace-nowrap text-xs font-semibold uppercase tracking-wide text-muted-foreground"
                         >
                           {t.name} %
                         </th>

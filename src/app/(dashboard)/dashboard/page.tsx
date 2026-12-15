@@ -19,6 +19,7 @@ import {
 } from "@/db/queries/notifications.queries";
 import { todayInKarachi, type NotificationItem } from "@/lib/notifications";
 import { getServerVisibilityScope, type ServerVisibilityScope } from "@/lib/rbac";
+import { toDateInput } from "@/lib/format";
 import {
   DashboardClient,
   type DashboardDealRow,
@@ -192,8 +193,8 @@ export default async function DashboardPage() {
     insuranceCompanyName: d.insuranceCompanyId
       ? (insurerMap.get(d.insuranceCompanyId) ?? "Unassigned")
       : "Unassigned",
-    policyEndDate: d.policyEndDate ?? null,
-    renewalDate: d.renewalDate ?? null,
+    policyEndDate: toDateInput(d.policyEndDate) || null,
+    renewalDate: toDateInput(d.renewalDate) || null,
     isWon: !!d.stageId && wonSet.has(d.stageId),
     isLost: !!d.stageId && lostSet.has(d.stageId),
     paymentSchedule: d.paymentSchedule,
@@ -226,9 +227,10 @@ export default async function DashboardPage() {
   const windowEnd = new Date(today);
   windowEnd.setDate(windowEnd.getDate() + 45);
 
-  const inRenewalWindow = (value: string | null | undefined) => {
-    if (!value) return false;
-    const date = new Date(`${value.slice(0, 10)}T00:00:00`);
+  const inRenewalWindow = (value: string | Date | null | undefined) => {
+    const iso = toDateInput(value);
+    if (!iso) return false;
+    const date = new Date(`${iso}T00:00:00`);
     return date >= today && date <= windowEnd;
   };
 
@@ -239,7 +241,7 @@ export default async function DashboardPage() {
         id: `client-${c.id}`,
         kind: "Client" as const,
         label: c.companyName || c.fullName || "Client",
-        renewalDate: (c.renewalDate as string).slice(0, 10),
+        renewalDate: toDateInput(c.renewalDate),
         href: "/clients",
       })),
     ...serializedDeals

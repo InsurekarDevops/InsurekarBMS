@@ -25,6 +25,7 @@ import {
   travelTransfers,
 } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
+import { toDateInput } from "@/lib/format";
 import { postingSentStatus } from "@/lib/travel-posting-status";
 import { DealDetailClient } from "@/components/deals/DealDetailClient";
 
@@ -258,7 +259,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       }))}
       travelTransfers={transferRows.map((t) => ({
         id: t.id,
-        transferDate: String(t.transferDate),
+        transferDate: toDateInput(t.transferDate),
         transferMode: t.transferMode,
         transferRef: t.transferRef,
         amount: String(t.amount),
@@ -277,7 +278,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         invoiceNumber: inv.invoiceNumber,
         status: "Issued",
         totalAmount: String(inv.totalAmount),
-        issuedAt: inv.issueDate ? String(inv.issueDate) : null,
+        issuedAt: inv.issueDate ? toDateInput(inv.issueDate) : null,
       }))}
       stageRemarks={remarkRows.map((r) => ({
         id: r.id,
@@ -319,9 +320,9 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         teamLeadName: deal.teamLeadId ? (profileMap.get(deal.teamLeadId) ?? "—") : "—",
         teamId: deal.teamId,
         teamName: deal.teamId ? (teamMap.get(deal.teamId) ?? "—") : "—",
-        policyStartDate: deal.policyStartDate,
-        policyEndDate: deal.policyEndDate,
-        renewalDate: deal.renewalDate,
+        policyStartDate: toDateInput(deal.policyStartDate) || null,
+        policyEndDate: toDateInput(deal.policyEndDate) || null,
+        renewalDate: toDateInput(deal.renewalDate) || null,
         paymentSchedule: deal.paymentSchedule,
         grossPremium: deal.grossPremium,
         netPremium: deal.netPremium,
@@ -340,7 +341,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         marketingAfterTax: deal.marketingAfterTax,
         totalIncome: deal.totalIncome,
         incomePercentage: deal.incomePercentage,
-        wonDate: deal.wonDate ?? null,
+        wonDate: toDateInput(deal.wonDate) || null,
         lostReason: deal.lostReason ?? null,
         city: deal.city ?? null,
         paymentMode: deal.paymentMode ?? null,
@@ -371,7 +372,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         id: i.id,
         installmentNumber: i.installmentNumber,
         label: i.label,
-        dueDate: i.dueDate,
+        dueDate: toDateInput(i.dueDate) || null,
         amount: i.amount,
         grossPremium: i.grossPremium,
         netPremium: i.netPremium,
@@ -380,7 +381,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         marketingBudget: i.marketingBudget,
         b2bCommission: i.b2bCommission,
         paidAmount: i.paidAmount,
-        paidDate: i.paidDate,
+        paidDate: toDateInput(i.paidDate) || null,
         paymentStatus: i.paymentStatus,
         taggedMonth: i.taggedMonth,
         taggedYear: i.taggedYear,

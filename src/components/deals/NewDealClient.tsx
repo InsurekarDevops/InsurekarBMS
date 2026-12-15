@@ -709,12 +709,12 @@ export function NewDealClient({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50 text-muted-foreground">
                     <tr>
-                      <th className="font-medium text-left p-2">Cover Note</th>
-                      <th className="font-medium text-left p-2">Policy No.</th>
-                      <th className="font-medium text-right p-2">Gross (PKR)</th>
-                      <th className="font-medium text-right p-2">Net (PKR)</th>
-                      <th className="font-medium text-left p-2">Remarks</th>
-                      <th className="font-medium p-2" />
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Cover Note</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Policy No.</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Gross (PKR)</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Net (PKR)</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Remarks</th>
+                      <th className="p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border">

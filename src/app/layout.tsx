@@ -12,9 +12,11 @@ const inter = Inter({
 
 /**
  * Runs before the app paints so dark-mode users never see a white flash.
- * `ThemeProvider` then syncs its React state from the class set here.
+ * `ThemeProvider` then syncs its React state from the persisted preference.
+ * Light-only routes (sign-in) are excluded so they never flash dark — see
+ * `LIGHT_ONLY_ROUTES` in `src/lib/theme.tsx`.
  */
-const THEME_BOOT_SCRIPT = `(function(){try{var t=localStorage.getItem("ib-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}if(t==="dark"){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}}catch(e){}})();`;
+const THEME_BOOT_SCRIPT = `(function(){try{var p=window.location.pathname;var a=p==="/sign-in"||p.indexOf("/sign-in/")===0;var t=localStorage.getItem("ib-theme");if(t!=="dark"&&t!=="light"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}if(t==="dark"&&!a){document.documentElement.classList.add("dark");}else{document.documentElement.classList.remove("dark");}}catch(e){}})();`;
 
 export const metadata: Metadata = {
   title: "Insurekar BMS — Insurekar Broker Management System",

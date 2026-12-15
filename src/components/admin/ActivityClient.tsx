@@ -117,12 +117,12 @@ export function ActivityClient({ logs, teams, users }: ActivityClientProps) {
           <table className="w-full text-xs">
             <thead className="bg-muted/50 text-muted-foreground border-y">
               <tr>
-                <th className="font-medium text-left p-3">Timestamp</th>
-                <th className="font-medium text-left p-3">Actor</th>
-                <th className="font-medium text-left p-3">Target User</th>
-                <th className="font-medium text-left p-3">Team</th>
-                <th className="font-medium text-left p-3">Action</th>
-                <th className="font-medium text-left p-3">Details</th>
+                <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Timestamp</th>
+                <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actor</th>
+                <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Target User</th>
+                <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Team</th>
+                <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Action</th>
+                <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Details</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

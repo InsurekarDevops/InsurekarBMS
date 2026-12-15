@@ -676,12 +676,12 @@ export function EmployeeProfileClient({
               <table className="w-full text-xs">
                 <thead className="bg-muted/50">
                   <tr>
-                    <th className="font-medium text-left p-2.5">Name</th>
-                    <th className="font-medium text-left p-2.5">Relationship</th>
-                    <th className="font-medium text-left p-2.5">CNIC</th>
-                    <th className="font-medium text-left p-2.5">DOB</th>
-                    <th className="font-medium text-left p-2.5">Nominee</th>
-                    <th className="font-medium p-2.5" />
+                    <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Name</th>
+                    <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Relationship</th>
+                    <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">CNIC</th>
+                    <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">DOB</th>
+                    <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Nominee</th>
+                    <th className="p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
                   </tr>
                 </thead>
                 <tbody>

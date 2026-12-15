@@ -123,7 +123,7 @@ export default async function AccountsDashboardPage() {
             <CardHeader className="pb-2">
               <CardTitle className="text-xs uppercase text-muted-foreground">{c.label}</CardTitle>
             </CardHeader>
-            <CardContent className="text-2xl font-bold tabular-nums">{c.value}</CardContent>
+            <CardContent className="text-2xl font-semibold tabular-nums">{c.value}</CardContent>
           </Card>
         ))}
       </div>

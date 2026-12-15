@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import Decimal from "decimal.js";
-import { and, eq, gte, lt, sql } from "drizzle-orm";
+import { and, eq, gte, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -22,6 +22,7 @@ import {
   profiles,
   queryLogMessages,
   queryLogs,
+  querySlaSettings,
   referralLeads,
   referralPartners,
 } from "@/db/schema";
@@ -32,6 +33,14 @@ import {
   requireSession,
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
+import {
+  computeQueryDueAt,
+  QUERY_DEPARTMENTS,
+  QUERY_PRIORITIES,
+  resolveQuerySlaHours,
+  type QuerySlaIndex,
+} from "@/lib/query-sla";
+import { getQuerySlaHoursFor, getQuerySlaIndex } from "@/lib/services/query-sla.service";
 
 import { todayInKarachi } from "@/lib/notifications";
 const MoneySchema = z
@@ -1540,19 +1549,11 @@ export async function finalizePerformanceReviewAction(input: { reviewId: string 
   });
 }
 
-function querySlaHours(priority: string) {
-  switch (priority) {
-    case "urgent":
-      return 4;
-    case "high":
-      return 24;
-    case "low":
-      return 120;
-    default:
-      return 72;
-  }
-}
-
+/**
+ * Employee-query SLA targets are editable from /tickets/sla
+ * (`query_sla_settings`) and fall back to the same 4/24/72/120h scale that used
+ * to be hardcoded here, so nothing changes until an admin edits them.
+ */
 export async function createQueryLogAction(input: {
   subject: string;
   category?: string;
@@ -1574,7 +1575,9 @@ export async function createQueryLogAction(input: {
       })
       .parse(input);
 
-    const dueAt = new Date(Date.now() + querySlaHours(parsed.priority) * 60 * 60 * 1000);
+    const dueAt = computeQueryDueAt(
+      await getQuerySlaHoursFor(parsed.priority, parsed.department),
+    );
     const canAssign = session.role === "admin" || session.role === "management";
     const assignee = canAssign ? (parsed.assignedTo ?? null) : null;
 
@@ -1751,7 +1754,7 @@ export async function reopenQueryLogAction(input: { queryId: string }) {
 
     const log = await db.query.queryLogs.findFirst({
       where: eq(queryLogs.id, parsed.queryId),
-      columns: { profileId: true, reopenedCount: true, priority: true },
+      columns: { profileId: true, reopenedCount: true, priority: true, department: true },
     });
     if (!log) {
       throw new Error("Not Found: Query does not exist.");
@@ -1759,6 +1762,8 @@ export async function reopenQueryLogAction(input: { queryId: string }) {
     if (log.profileId) {
       await assertCanManageEmployee(log.profileId);
     }
+
+    const reopenedHours = await getQuerySlaHoursFor(log.priority, log.department);
 
     await db
       .update(queryLogs)
@@ -1768,11 +1773,116 @@ export async function reopenQueryLogAction(input: { queryId: string }) {
         resolutionNotes: null,
         resolutionCategory: null,
         reopenedCount: log.reopenedCount + 1,
-        dueAt: new Date(Date.now() + querySlaHours(log.priority) * 60 * 60 * 1000),
+        dueAt: computeQueryDueAt(reopenedHours),
       })
       .where(eq(queryLogs.id, parsed.queryId));
 
     revalidatePath("/hrms/queries");
     return { reopened: true };
+  });
+}
+
+const UpdateQuerySlaSettingsSchema = z.object({
+  department: z.enum(QUERY_DEPARTMENTS).nullable().default(null),
+  urgent: z.coerce.number().min(0.5).max(720),
+  high: z.coerce.number().min(0.5).max(720),
+  medium: z.coerce.number().min(0.5).max(720),
+  low: z.coerce.number().min(0.5).max(720),
+});
+
+/**
+ * Admin/Management edit the employee-query SLA targets shown next to the ticket
+ * SLA card on /tickets/sla. `department = null` saves the global default, a
+ * department saves an override for that department only.
+ *
+ * Saving re-dates every **open** query whose effective target actually changed
+ * (`due_at = created_at + hours`, the same rule used at creation), so a revised
+ * target applies immediately instead of only to future queries. Resolved
+ * queries are never touched. Ticket SLAs live in a different table and are not
+ * affected.
+ */
+export async function updateQuerySlaSettingsAction(
+  input: z.infer<typeof UpdateQuerySlaSettingsSchema>,
+) {
+  return safeActionHandler(async () => {
+    await assertManagementOrAdmin();
+    const parsed = UpdateQuerySlaSettingsSchema.parse(input);
+
+    const targets = {
+      urgent: Number(parsed.urgent),
+      high: Number(parsed.high),
+      medium: Number(parsed.medium),
+      low: Number(parsed.low),
+    } as const;
+
+    const before = await getQuerySlaIndex();
+
+    for (const priority of QUERY_PRIORITIES) {
+      const hours = String(targets[priority]);
+      if (parsed.department === null) {
+        await db
+          .insert(querySlaSettings)
+          .values({ department: null, priority, hours })
+          .onConflictDoUpdate({
+            target: querySlaSettings.priority,
+            targetWhere: sql`department is null`,
+            set: { hours, updatedAt: new Date() },
+          });
+      } else {
+        await db
+          .insert(querySlaSettings)
+          .values({ department: parsed.department, priority, hours })
+          .onConflictDoUpdate({
+            target: [querySlaSettings.priority, querySlaSettings.department],
+            set: { hours, updatedAt: new Date() },
+          });
+      }
+    }
+
+    // Index as it now stands, so we can tell which departments actually moved.
+    const after: QuerySlaIndex = {
+      global: { ...before.global },
+      departments: Object.fromEntries(
+        Object.entries(before.departments).map(([key, value]) => [key, { ...value }]),
+      ),
+    };
+    if (parsed.department === null) {
+      for (const priority of QUERY_PRIORITIES) after.global[priority] = targets[priority];
+    } else {
+      after.departments[parsed.department] = {
+        ...(after.departments[parsed.department] ?? {}),
+        ...targets,
+      };
+    }
+
+    let recalculated = 0;
+    for (const department of QUERY_DEPARTMENTS) {
+      for (const priority of QUERY_PRIORITIES) {
+        const previous = resolveQuerySlaHours(before, priority, department);
+        const next = resolveQuerySlaHours(after, priority, department);
+        if (previous === next) continue;
+
+        const updated = await db
+          .update(queryLogs)
+          .set({
+            dueAt: sql`COALESCE(${queryLogs.createdAt}, now()) + (${String(next)}::text || ' hours')::interval`,
+          })
+          .where(
+            and(
+              eq(queryLogs.department, department),
+              eq(queryLogs.priority, priority),
+              ne(queryLogs.status, "resolved"),
+            ),
+          )
+          .returning({ id: queryLogs.id });
+
+        recalculated += updated.length;
+      }
+    }
+
+    revalidatePath("/tickets/sla");
+    revalidatePath("/tickets/queries");
+    revalidatePath("/hrms/queries");
+    return { updated: true, recalculated };
   });
 }

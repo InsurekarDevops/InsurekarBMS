@@ -210,12 +210,12 @@ export function RenewalsClient({
           <table className="w-full text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="font-medium text-left px-4 py-3">Policy / Deal #</th>
-                <th className="font-medium text-left px-4 py-3">Client</th>
-                <th className="font-medium text-left px-4 py-3">Company</th>
-                <th className="font-medium text-right px-4 py-3">Premium</th>
-                <th className="font-medium text-left px-4 py-3">End Date</th>
-                <th className="font-medium text-left px-4 py-3">Status</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Policy / Deal #</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Client</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Company</th>
+                <th className="text-right px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Premium</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">End Date</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

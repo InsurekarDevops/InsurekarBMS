@@ -338,12 +338,12 @@ export function DealTravelAndBulkPoliciesCard({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="font-medium text-left p-2">Travel Agent / Passenger</th>
-                      <th className="font-medium text-left p-2">Policy #</th>
-                      <th className="font-medium text-right p-2">Premium</th>
-                      <th className="font-medium text-right p-2">Comm %</th>
-                      <th className="font-medium text-left p-2">Remarks</th>
-                      <th className="font-medium p-2" />
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Travel Agent / Passenger</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Policy #</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Premium</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Comm %</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Remarks</th>
+                      <th className="p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
                     </tr>
                   </thead>
                   <tbody>
@@ -467,12 +467,12 @@ export function DealTravelAndBulkPoliciesCard({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="font-medium text-left p-2">Date</th>
-                      <th className="font-medium text-left p-2">Mode / Bank</th>
-                      <th className="font-medium text-left p-2">TID / Ref</th>
-                      <th className="font-medium text-right p-2">Amount</th>
-                      <th className="font-medium text-left p-2">Remarks</th>
-                      <th className="font-medium p-2" />
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Date</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Mode / Bank</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">TID / Ref</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Amount</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Remarks</th>
+                      <th className="p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
                     </tr>
                   </thead>
                   <tbody>
@@ -562,12 +562,12 @@ export function DealTravelAndBulkPoliciesCard({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="font-medium text-left p-2">Cover Note #</th>
-                      <th className="font-medium text-left p-2">Policy #</th>
-                      <th className="font-medium text-left p-2">Remarks</th>
-                      <th className="font-medium text-right p-2">Gross</th>
-                      <th className="font-medium text-right p-2">Net</th>
-                      <th className="font-medium p-2" />
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Cover Note #</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Policy #</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Remarks</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Gross</th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Net</th>
+                      <th className="p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
                     </tr>
                   </thead>
                   <tbody>

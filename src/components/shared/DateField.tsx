@@ -4,6 +4,7 @@ import * as React from "react";
 import { CalendarIcon } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
+import { toDateInput } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -13,7 +14,12 @@ import {
 } from "@/components/ui/popover";
 
 interface DateFieldProps {
-  value?: string; // ISO date string (YYYY-MM-DD)
+  /**
+   * `yyyy-MM-dd` string (or a raw value straight from the database, which the
+   * driver may hand back as a `Date`). Anything postgres.js returns is
+   * normalized before it is parsed, so an unexpected type can never throw.
+   */
+  value?: string | Date | null;
   onChange: (date: string) => void;
   placeholder?: string;
   disabled?: boolean;
@@ -35,11 +41,15 @@ export function DateField({
   className,
 }: DateFieldProps) {
   const [open, setOpen] = React.useState(false);
-  
+
+  const iso = React.useMemo(() => toDateInput(value), [value]);
+
   const dateObj = React.useMemo(() => {
-    return value ? new Date(value + "T00:00:00") : undefined;
-  }, [value]);
-  
+    if (!iso) return undefined;
+    const parsed = new Date(`${iso}T00:00:00`);
+    return Number.isNaN(parsed.getTime()) ? undefined : parsed;
+  }, [iso]);
+
   const displayText = dateObj
     ? format(dateObj, "dd MMM yyyy") // 05 Oct 2022
     : placeholder;
@@ -65,7 +75,7 @@ export function DateField({
             "w-full h-9 justify-start text-left font-normal",
             "px-3 py-2 text-sm bg-background border-input hover:bg-background/80",
             "shadow-sm",
-            !value && "text-muted-foreground",
+            !iso && "text-muted-foreground",
             className
           )}
         >

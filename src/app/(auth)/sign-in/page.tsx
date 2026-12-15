@@ -218,7 +218,7 @@ export default function SignInPage() {
         {/* Desktop Top Brand Bar */}
         <div className="hidden lg:flex items-center">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200/80 dark:bg-white/95 p-1.5 flex items-center justify-center">
+            <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200/80 p-1.5 flex items-center justify-center">
               <img src="/favicon.png" alt="Insurekar" className="w-full h-full object-contain" />
             </div>
             <div>
@@ -236,7 +236,7 @@ export default function SignInPage() {
                 Use the credentials provided by your administrator.
               </p>
               {sessionExpired && (
-                <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 dark:border-amber-800/60 dark:bg-amber-950/40 px-3 py-2 text-sm text-amber-800 dark:text-amber-300">
+                <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
                   Your session expired due to inactivity. Please sign in again.
                 </div>
               )}

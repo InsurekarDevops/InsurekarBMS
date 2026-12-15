@@ -98,17 +98,17 @@ export function B2BCommissionClient({ deals }: B2BCommissionClientProps) {
           <table className="w-full text-sm">
             <thead className="bg-muted/50 border-b">
               <tr>
-                <th className="px-3 py-3 text-left font-medium text-xs">Deal</th>
-                <th className="px-3 py-3 text-left font-medium text-xs">Commission Taker</th>
-                <th className="px-3 py-3 text-right font-medium text-xs">Comm. %</th>
-                <th className="px-3 py-3 text-right font-medium text-xs">Gross Commission</th>
-                <th className="px-3 py-3 text-left font-medium text-xs">Tax Deduction</th>
-                <th className="px-3 py-3 text-right font-medium text-xs">Tax Rate</th>
-                <th className="px-3 py-3 text-right font-medium text-xs">Tax Amount</th>
-                <th className="px-3 py-3 text-right font-medium text-xs">Net Commission</th>
-                <th className="px-3 py-3 text-left font-medium text-xs">Transfer Status</th>
-                <th className="px-3 py-3 text-left font-medium text-xs">Transfer Date</th>
-                <th className="px-3 py-3 text-right font-medium text-xs">Actions</th>
+                <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deal</th>
+                <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Commission Taker</th>
+                <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Comm. %</th>
+                <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Gross Commission</th>
+                <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tax Deduction</th>
+                <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tax Rate</th>
+                <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tax Amount</th>
+                <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Net Commission</th>
+                <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Transfer Status</th>
+                <th className="px-3 py-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Transfer Date</th>
+                <th className="px-3 py-3 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y">

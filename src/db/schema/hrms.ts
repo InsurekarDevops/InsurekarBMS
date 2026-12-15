@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import {
   boolean,
   date,
@@ -217,6 +218,27 @@ export const performanceReviews = pgTable(
       table.quarter,
       table.reviewYear,
     ),
+  ],
+);
+
+/**
+ * Editable SLA targets for **employee queries** (`query_logs`), kept separate
+ * from `ticket_sla_settings` so ticket targets can never change query due dates.
+ * `department = null` is the global default; a department row overrides it.
+ */
+export const querySlaSettings = pgTable(
+  "query_sla_settings",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    department: text("department"),
+    priority: text("priority").notNull(),
+    hours: numeric("hours", { precision: 6, scale: 2 }).notNull().default("72"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("query_sla_priority_default").on(table.priority).where(sql`department is null`),
+    uniqueIndex("query_sla_priority_department").on(table.priority, table.department),
   ],
 );
 
