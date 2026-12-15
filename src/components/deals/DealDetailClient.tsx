@@ -376,9 +376,7 @@ export function DealDetailClient({
     })),
   );
   const [savingPlan, setSavingPlan] = useState(false);
-  const [underwrittenPremium, setUnderwrittenPremium] = useState(
-    deal.underwrittenPremium ?? "",
-  );
+  const [underwrittenPremium, setUnderwrittenPremium] = useState(deal.underwrittenPremium ?? "");
 
   const handleStageChange = async (nextStageId: string) => {
     if (!nextStageId || nextStageId === deal.stageId) return;
@@ -484,7 +482,7 @@ export function DealDetailClient({
       toast.error(res.error);
       return;
     }
-    toast.success("Instalment plan saved.");
+    toast.success(res.data?.message ?? "Instalment plan saved.");
     router.refresh();
   };
 
@@ -831,9 +829,7 @@ export function DealDetailClient({
               <p className="pb-2 text-xs text-muted-foreground">
                 Split evenly across {rows.length} periods
                 {underwrittenPremium.trim() && /^\d+(\.\d{1,2})?$/.test(underwrittenPremium.trim())
-                  ? ` (${fmtPKR(
-                      Number(underwrittenPremium.trim()) / rows.length,
-                    )} each)`
+                  ? ` (${fmtPKR(Number(underwrittenPremium.trim()) / rows.length)} each)`
                   : ""}{" "}
                 and saved with the plan.
               </p>
@@ -844,13 +840,27 @@ export function DealDetailClient({
               <table className="w-full text-sm">
                 <thead className="border-b border-border text-xs text-muted-foreground">
                   <tr>
-                    <th className="text-left pb-2 pr-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Instalment</th>
-                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Due Date</th>
-                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Amount Due</th>
-                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Paid Date</th>
-                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Paid Amount</th>
-                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Payment Status</th>
-                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tagged Month</th>
+                    <th className="text-left pb-2 pr-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Instalment
+                    </th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Due Date
+                    </th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Amount Due
+                    </th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Paid Date
+                    </th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Paid Amount
+                    </th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Payment Status
+                    </th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Tagged Month
+                    </th>
                     <th className="text-right pb-2 pl-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
                   </tr>
                 </thead>
@@ -1036,9 +1046,9 @@ export function DealDetailClient({
 
           {rows.length > 0 && planSummary.grossAll.minus(incomeStats.gross).abs().gt("0.01") && (
             <p className="text-xs text-destructive">
-              Instalments total {fmtPKR(planSummary.grossAll.toNumber())} but this deal&apos;s
-              Gross Premium is {fmtPKR(incomeStats.gross.toNumber())}. Adjust the amounts so the
-              plan adds up to the gross premium before saving.
+              Instalments total {fmtPKR(planSummary.grossAll.toNumber())} but this deal&apos;s Gross
+              Premium is {fmtPKR(incomeStats.gross.toNumber())}. Adjust the amounts so the plan adds
+              up to the gross premium before saving.
             </p>
           )}
         </CardContent>
@@ -1093,12 +1103,24 @@ export function DealDetailClient({
           <table className="w-full text-sm">
             <thead className="border-y border-border bg-muted/40 text-xs text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Task</th>
-                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Assigned To</th>
-                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Priority</th>
-                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Due</th>
-                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Status</th>
-                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Created</th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Task
+                </th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Assigned To
+                </th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Priority
+                </th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Due
+                </th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Status
+                </th>
+                <th className="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Created
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

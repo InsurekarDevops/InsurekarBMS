@@ -20,14 +20,18 @@ import {
   travelTransfers,
   emailHistory,
   receivables,
+  payments,
+  accountsAuditLog,
 } from "@/db/schema";
 import {
-  assertAdmin,
   assertManagementOrAdmin,
+  assertTeamLeadOrAbove,
+  getPermissionLevel,
   getServerVisibilityScope,
   requireSession,
   type ServerVisibilityScope,
 } from "@/lib/rbac";
+import { levelAllows } from "@/lib/permissions";
 import { safeActionHandler } from "@/lib/safe-action";
 import {
   allocateNetPremium,
@@ -38,11 +42,13 @@ import {
   validatePlanTotal,
   validateTravelTransferMatch,
 } from "@/lib/services/payment-schedule.service";
-import { installmentPaymentState } from "@/lib/installments";
 import {
-  getDealCorrectionField,
-  isCorrectableDealField,
-} from "@/lib/deal-correction";
+  installmentPaymentState,
+  isPlanFullyPaid,
+  latestPaidDate,
+  planCollectedTotal,
+} from "@/lib/installments";
+import { getDealCorrectionField, isCorrectableDealField } from "@/lib/deal-correction";
 import { toDateInput } from "@/lib/format";
 import {
   checkDealPolicyConflict,
@@ -349,14 +355,20 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       }
     }
 
-    // 5. Determine originating DO and supervisory Team Lead
-    const assignedDoId =
-      session.role === "do" ? session.profileId : (parsed.assignedDoId ?? session.profileId);
+    // 5. Determine the originating DO and supervisory Team Lead.
+    // A DO's own deal stays attributed to them — it is their production, and
+    // their visibility scope is keyed on `assignedDoId`. An Admin/Management
+    // user creating a deal no longer becomes the DO by default: with no DO
+    // chosen the deal lands unassigned so the Team Lead decides who owns it
+    // (/leads/unassigned).
+    const assignedDoId = session.role === "do" ? session.profileId : (parsed.assignedDoId ?? null);
 
-    const doProfile = await db.query.profiles.findFirst({
-      where: eq(profiles.id, assignedDoId),
-      with: { team: true },
-    });
+    const doProfile = assignedDoId
+      ? await db.query.profiles.findFirst({
+          where: eq(profiles.id, assignedDoId),
+          with: { team: true },
+        })
+      : undefined;
 
     // 6. Snapshot base_percentage immutably at deal creation
     const baseSetting = await db.query.appSettings.findFirst({
@@ -491,9 +503,14 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
 
           const installmentValues = schedule.map((inst, idx) => {
             const supplied = parsed.customInstallments?.[idx];
-            const isPaid = supplied?.paymentStatus === "paid";
+            const isAnnualWon =
+              parsed.paymentSchedule === "Annually" && Boolean(targetStage.isWon);
+            const isPaid = supplied?.paymentStatus === "paid" || isAnnualWon;
             const paidDateVal = isPaid
-              ? supplied?.paidDate || todayInKarachi()
+              ? supplied?.paidDate ||
+                (isAnnualWon
+                  ? (parsed.paymentReceiveDate ?? parsed.policyStartDate ?? todayInKarachi())
+                  : todayInKarachi())
               : null;
             const paidAmtVal = isPaid
               ? new Decimal(supplied?.paidAmount || inst.amount || "0").toFixed(2)
@@ -503,9 +520,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               dealId: deal.id,
               installmentNumber: idx + 1,
               label: supplied?.label || inst.label,
-              amount: supplied?.amount
-                ? new Decimal(supplied.amount).toFixed(2)
-                : inst.amount,
+              amount: supplied?.amount ? new Decimal(supplied.amount).toFixed(2) : inst.amount,
               grossPremium: supplied?.grossPremium
                 ? new Decimal(supplied.grossPremium).toFixed(2)
                 : supplied?.amount
@@ -514,9 +529,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               netPremium: supplied?.netPremium
                 ? new Decimal(supplied.netPremium).toFixed(2)
                 : (netShares[idx] ?? "0.00"),
-              loading: supplied?.loading
-                ? new Decimal(supplied.loading).toFixed(2)
-                : "0.00",
+              loading: supplied?.loading ? new Decimal(supplied.loading).toFixed(2) : "0.00",
               b2bCommission: supplied?.b2bCommission
                 ? new Decimal(supplied.b2bCommission).toFixed(2)
                 : "0.00",
@@ -1263,7 +1276,12 @@ export async function updateDealCorrectionAction(input: {
       if (value === "") {
         // Only clearing is allowed for free-text/date/reference/number fields;
         // a select keeps its current value instead of becoming NULL.
-        if (field.type === "text" || field.type === "date" || field.type === "reference" || field.type === "number") {
+        if (
+          field.type === "text" ||
+          field.type === "date" ||
+          field.type === "reference" ||
+          field.type === "number"
+        ) {
           patch[property] = null;
         }
         continue;
@@ -1351,7 +1369,12 @@ const SaveDealInstallmentsSchema = z.object({
    * only (it is a financial figure); it is split evenly across the periods and
    * stored on the deal as well.
    */
-  underwrittenPremium: z.string().trim().regex(/^\d+(\.\d{1,2})?$/, "Validation: Invalid underwritten premium").optional().nullable(),
+  underwrittenPremium: z
+    .string()
+    .trim()
+    .regex(/^\d+(\.\d{1,2})?$/, "Validation: Invalid underwritten premium")
+    .optional()
+    .nullable(),
 });
 
 export async function saveDealInstallmentsAction(
@@ -1392,7 +1415,11 @@ export async function saveDealInstallmentsAction(
     // so Admin/Management only. Split evenly across the periods and stored both
     // per instalment and on the deal.
     const canManageUnderwriting = scope.role === "admin" || scope.role === "management";
-    if (parsed.underwrittenPremium != null && parsed.underwrittenPremium !== "" && !canManageUnderwriting) {
+    if (
+      parsed.underwrittenPremium != null &&
+      parsed.underwrittenPremium !== "" &&
+      !canManageUnderwriting
+    ) {
       throw new Error("Forbidden: Only Admin or Management can amend the underwritten premium.");
     }
     const underwrittenDec =
@@ -1465,11 +1492,158 @@ export async function saveDealInstallmentsAction(
         .where(eq(deals.id, parsed.dealId));
     }
 
+    // A fully collected plan means the money is in, so the deal belongs in Won
+    // rather than sitting in a pre-won stage while the plan says "paid" (the
+    // installments and the accounting ledger used to be unlinked). Promotion
+    // reuses the same fields the "Mark Won" dialog collects, so a plan still
+    // cannot produce a Won deal without a payment mode and reference.
+    const savedPlan = await db
+      .select()
+      .from(dealInstallments)
+      .where(eq(dealInstallments.dealId, parsed.dealId));
+    const fullyPaid = isPlanFullyPaid(savedPlan);
+    // Stage changes and the accounting ledger are Admin/Management territory
+    // (`updateDealStageAction` already blocks a Won stage for everyone else), so
+    // a DO saving their own plan never promotes a deal or posts a receipt.
+    const canSettle = scope.role === "admin" || scope.role === "management";
+    let won = false;
+    let message: string | undefined;
+
+    if (fullyPaid && !canSettle) {
+      message =
+        "Plan saved and fully marked collected. Admin/Management confirm the receipt and mark the deal Won.";
+    }
+
+    if (fullyPaid && canSettle) {
+      const currentStage = existingDeal.stageId
+        ? await db.query.dealStages.findFirst({
+            where: eq(dealStages.id, existingDeal.stageId),
+          })
+        : undefined;
+      const alreadyWon = Boolean(currentStage?.isWon);
+      const gross = new Decimal(existingDeal.grossPremium ?? "0");
+      const collected = planCollectedTotal(savedPlan);
+      const collectedOn = latestPaidDate(savedPlan) ?? todayInKarachi();
+
+      if (!alreadyWon) {
+        // Several stages can be flagged `is_won` (e.g. "Policy Issued" and the
+        // terminal "Won"). Promotion goes to the last one in pipeline order.
+        const wonStage = await db.query.dealStages.findFirst({
+          where: eq(dealStages.isWon, true),
+          orderBy: (t, { desc: sort }) => [sort(t.sortOrder)],
+        });
+        const mode = existingDeal.paymentMode?.trim();
+        const ref = existingDeal.transactionReference?.trim();
+
+        if (!wonStage) {
+          message =
+            "Plan saved. No Won stage is configured, so the deal stayed in its current stage.";
+        } else if (!gross.gt(0)) {
+          message = "Plan saved. Set the Gross Premium before this deal can be marked Won.";
+        } else if (!mode || !ref) {
+          message =
+            "Plan saved and fully collected. Add the Payment Mode and Transaction Reference (Mark Won) to move this deal into Won.";
+        } else {
+          await withScopedTransaction(
+            async (tx) => {
+              await tx
+                .update(deals)
+                .set({
+                  stageId: wonStage.id,
+                  wonDate: existingDeal.wonDate ?? collectedOn,
+                  paymentReceiveDate: existingDeal.paymentReceiveDate ?? collectedOn,
+                  updatedAt: new Date(),
+                })
+                .where(whereClause);
+            },
+            { userId: scope.profileId, role: scope.role },
+          );
+          won = true;
+        }
+      } else {
+        won = true;
+      }
+
+      // Once the deal is Won the database has created its receivable. Record the
+      // collection there too, through a real `payments` row so the FIFO /
+      // commission-payable triggers run instead of the figures being rewritten.
+      if (won) {
+        const receivable = await db.query.receivables.findFirst({
+          where: eq(receivables.dealId, parsed.dealId),
+        });
+        if (receivable) {
+          const gap = Decimal.min(
+            collected.minus(new Decimal(receivable.paidAmount ?? "0")),
+            new Decimal(receivable.outstandingAmount ?? "0"),
+          );
+          if (gap.gt(0)) {
+            const level = await getPermissionLevel("operations.payments");
+            if (!levelAllows(level, "add")) {
+              message = `Plan saved and collected Rs ${collected.toFixed(2)}. Accounts must record the receipt (you cannot post payments).`;
+            } else {
+              const method = toPaymentMethod(existingDeal.paymentMode);
+              await db.transaction(async (tx) => {
+                const [payment] = await tx
+                  .insert(payments)
+                  .values({
+                    receivableId: receivable.id,
+                    amount: gap.toFixed(2),
+                    paymentDate: collectedOn,
+                    paymentMethod: method,
+                    transactionReference: existingDeal.transactionReference ?? null,
+                    receivedBy: scope.profileId,
+                    notes: "Recorded from the deal's instalment plan (fully collected).",
+                  })
+                  .returning();
+                await tx.insert(accountsAuditLog).values({
+                  entityType: "payment",
+                  entityId: payment.id,
+                  action: "create",
+                  actorId: scope.profileId,
+                  newValue: {
+                    receivableId: receivable.id,
+                    receivableNumber: receivable.receivableNumber,
+                    dealId: parsed.dealId,
+                    amount: gap.toFixed(2),
+                    paymentDate: collectedOn,
+                    paymentMethod: method,
+                    transactionReference: existingDeal.transactionReference ?? null,
+                    source: "deal_installment_plan",
+                  },
+                });
+              });
+              message = `Plan saved, deal marked Won and Rs ${gap.toFixed(2)} recorded as received.`;
+              revalidatePath("/dashboard");
+              revalidateTag("dashboard", { expire: 0 });
+              revalidatePath("/accounts/installments");
+              revalidatePath("/accounts/receivables");
+              revalidatePath("/accounts/payments");
+            }
+          } else if (!message) {
+            message = "Plan saved. All instalments are collected.";
+          }
+        }
+      }
+    }
+
     revalidatePath(`/deals/${parsed.dealId}`);
     revalidatePath("/deals");
     revalidatePath("/accounts/installments");
-    return { saved: true, count: parsed.installments.length };
+    return { saved: true, count: parsed.installments.length, won, message };
   });
+}
+
+/** Map the deal's free-text payment mode onto the `payment_method_type` enum. */
+function toPaymentMethod(
+  mode: string | null | undefined,
+): "cash" | "cheque" | "ibft" | "bank_transfer" | "online" | "other" {
+  const value = (mode ?? "").toLowerCase();
+  if (value.includes("cash")) return "cash";
+  if (value.includes("cheque") || value.includes("check")) return "cheque";
+  if (value.includes("ibft")) return "ibft";
+  if (value.includes("online") || value.includes("card")) return "online";
+  if (value.includes("bank")) return "bank_transfer";
+  return "other";
 }
 
 const AssignDealOwnerSchema = z.object({
@@ -1480,26 +1654,70 @@ const AssignDealOwnerSchema = z.object({
 
 export async function assignDealOwnerAction(input: z.infer<typeof AssignDealOwnerSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertAdmin();
+    const session = await assertTeamLeadOrAbove();
+    const scope = await getServerVisibilityScope();
     const { dealId, field, userId } = AssignDealOwnerSchema.parse(input);
-    const [deal] = await db
-      .select({ dealNumber: deals.dealNumber })
-      .from(deals)
-      .where(eq(deals.id, dealId));
-    await db
-      .update(deals)
-      .set({
-        [field]: userId,
-        updatedAt: new Date(),
-      })
-      .where(eq(deals.id, dealId));
+
+    const deal = await db.query.deals.findFirst({
+      where: eq(deals.id, dealId),
+      columns: {
+        id: true,
+        dealNumber: true,
+        teamId: true,
+        teamLeadId: true,
+        assignedDoId: true,
+      },
+    });
+    if (!deal) throw new Error("Not found: Deal does not exist.");
+
+    // Team Leads hand out work inside their own teams only; Admin/Management
+    // can move a deal anywhere. A DO's deal is never re-assigned by another DO
+    // because `assertTeamLeadOrAbove()` already excludes them.
+    if (!scope.all) {
+      const dealInScope =
+        (deal.teamId !== null && scope.ledTeamIds.includes(deal.teamId)) ||
+        deal.teamLeadId === session.profileId ||
+        deal.assignedDoId === session.profileId ||
+        (deal.teamId === null && deal.teamLeadId === null && deal.assignedDoId === null);
+      if (!dealInScope) {
+        throw new Error("Forbidden: This deal is outside the teams you lead.");
+      }
+    }
+
+    const patch: Record<string, unknown> = { [field]: userId, updatedAt: new Date() };
+
+    if (field === "assignedDoId") {
+      const target = await db.query.profiles.findFirst({
+        where: eq(profiles.id, userId),
+        with: { team: true },
+      });
+      if (!target) throw new Error("Not found: The selected user does not exist.");
+      if (!scope.all && (!target.teamId || !scope.ledTeamIds.includes(target.teamId))) {
+        throw new Error("Forbidden: That user is not in a team you lead.");
+      }
+      // Keep team ownership in step with the new DO so team scoping and
+      // production attribution both follow the assignment.
+      patch.teamId = target.teamId ?? deal.teamId ?? null;
+      patch.teamLeadId = target.team?.leadId ?? deal.teamLeadId ?? null;
+    } else {
+      if (!scope.all && userId !== session.profileId) {
+        throw new Error(
+          "Forbidden: Only Admin or Management can hand a deal to another Team Lead.",
+        );
+      }
+      if (!scope.all && !deal.teamId && scope.ledTeamIds.length > 0) {
+        patch.teamId = scope.ledTeamIds[0];
+      }
+    }
+
+    await db.update(deals).set(patch).where(eq(deals.id, dealId));
 
     if (userId !== session.profileId) {
       await notifyUserSafe({
         userId,
         type: "deal_assigned",
         title: field === "assignedDoId" ? "Deal assigned" : "Deal team updated",
-        body: deal?.dealNumber ? `Deal ${deal.dealNumber}` : "A deal was assigned to you",
+        body: deal.dealNumber ? `Deal ${deal.dealNumber}` : "A deal was assigned to you",
         href: `/deals/${dealId}`,
         entityType: "deal",
         entityId: dealId,

@@ -16,21 +16,21 @@ import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { DateField } from "@/components/shared/DateField";
 import { Plus, Trash2 } from "lucide-react";
 import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
+import { todayInKarachi } from "@/lib/notifications";
 
-export type PaymentScheduleType =
-  | "Monthly"
-  | "Quarterly"
-  | "Bi-Annually"
-  | "Annually"
-  | "Custom";
+export type PaymentScheduleType = "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom";
 
 export interface CustomInstallment {
+  /** Present for rows that already exist in the saved plan. */
+  id?: string;
   label?: string;
   dueDate: string;
   amount: string;
   paidDate?: string;
   paidAmount?: string;
-  paymentStatus?: "due" | "paid";
+  paymentStatus?: "due" | "paid" | "partial" | "overdue";
+  taggedMonth?: number | null;
+  taggedYear?: number | null;
   grossPremium?: string;
   netPremium?: string;
   commissionPercentage?: string;
@@ -58,13 +58,23 @@ const SCHEDULE_OPTIONS = [
 ];
 
 const MONTH_SHORT = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
 ];
 
 function addMonthsIso(baseIso: string, months: number): string {
   const base = baseIso ? new Date(`${baseIso.slice(0, 10)}T00:00:00`) : new Date();
-  if (Number.isNaN(base.getTime())) return new Date().toISOString().slice(0, 10);
+  if (Number.isNaN(base.getTime())) return todayInKarachi();
   const d = new Date(base.getFullYear(), base.getMonth() + months, base.getDate());
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
@@ -87,11 +97,10 @@ function buildAutoRows(
           : 0;
   if (count === 0) return [];
 
-  const stepMonths =
-    scheduleType === "Monthly" ? 1 : scheduleType === "Quarterly" ? 3 : 6;
+  const stepMonths = scheduleType === "Monthly" ? 1 : scheduleType === "Quarterly" ? 3 : 6;
   const total = parseFloat(totalAmount) || 0;
   const perInstallment = count > 0 ? Math.floor((total / count) * 100) / 100 : 0;
-  const baseStart = policyStartDate || new Date().toISOString().slice(0, 10);
+  const baseStart = policyStartDate || todayInKarachi();
 
   const labels =
     scheduleType === "Quarterly"
@@ -135,15 +144,28 @@ export function PaymentScheduleBuilder({
   const isCustom = scheduleType === "Custom";
   const [expandedIdx, setExpandedIdx] = React.useState<number | null>(null);
 
-  // Auto-populate period heads for Quarterly / Bi-Annually / Monthly when schedule changes
+  // The effect below must read the latest rows without re-running every time a
+  // payment field is edited (that would rebuild the rows it is looking at).
+  const rowsRef = React.useRef(customInstallments);
+  rowsRef.current = customInstallments;
+
+  // Auto-populate period heads for Quarterly / Bi-Annually / Monthly when the
+  // schedule or its inputs change.
+  //
+  // Only a change in the *number* of periods rebuilds the rows, and the rebuild
+  // carries each row's id and collection state across by position. Rebuilding
+  // on every premium/date tweak used to wipe the Paid Date / Paid Amount that
+  // Accounts had already recorded, so a settled annual policy fell back into
+  // Outstanding the next time the deal was saved.
   React.useEffect(() => {
+    const current = rowsRef.current;
     if (scheduleType === "Annually") return;
     if (scheduleType === "Custom") {
-      if (customInstallments.length === 0) {
+      if (current.length === 0) {
         onCustomInstallmentsChange([
           {
             label: "Instalment 1",
-            dueDate: policyStartDate || new Date().toISOString().slice(0, 10),
+            dueDate: policyStartDate || todayInKarachi(),
             amount: totalAmount || "0",
             paidDate: "",
             paidAmount: "0",
@@ -154,13 +176,26 @@ export function PaymentScheduleBuilder({
       return;
     }
 
-    const expectedCount =
-      scheduleType === "Monthly" ? 12 : scheduleType === "Quarterly" ? 4 : 2;
-    if (customInstallments.length !== expectedCount) {
-      onCustomInstallmentsChange(
-        buildAutoRows(scheduleType, totalAmount, policyStartDate),
-      );
-    }
+    const expectedCount = scheduleType === "Monthly" ? 12 : scheduleType === "Quarterly" ? 4 : 2;
+    if (current.length === expectedCount) return;
+
+    const generated = buildAutoRows(scheduleType, totalAmount, policyStartDate);
+    onCustomInstallmentsChange(
+      generated.map((row, i) => {
+        const prev = current[i];
+        if (!prev) return row;
+        return {
+          ...row,
+          id: prev.id,
+          paidDate: prev.paidDate ?? "",
+          paidAmount: prev.paidAmount ?? "0",
+          paymentStatus: prev.paymentStatus ?? "due",
+          taggedMonth: prev.taggedMonth ?? null,
+          taggedYear: prev.taggedYear ?? null,
+        };
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scheduleType, policyStartDate, totalAmount]);
 
   const handleAddCustom = () => {
@@ -181,14 +216,9 @@ export function PaymentScheduleBuilder({
     onCustomInstallmentsChange(customInstallments.filter((_, i) => i !== index));
   };
 
-  const handleUpdateRow = (
-    index: number,
-    patch: Partial<CustomInstallment>,
-  ) => {
+  const handleUpdateRow = (index: number, patch: Partial<CustomInstallment>) => {
     onCustomInstallmentsChange(
-      customInstallments.map((ins, i) =>
-        i === index ? { ...ins, ...patch } : ins,
-      ),
+      customInstallments.map((ins, i) => (i === index ? { ...ins, ...patch } : ins)),
     );
   };
 
@@ -196,9 +226,8 @@ export function PaymentScheduleBuilder({
     const row = customInstallments[index];
     if (!row) return;
     if (nextStatus === "paid") {
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const paidAmt =
-        parseFloat(row.paidAmount || "0") > 0 ? row.paidAmount : row.amount;
+      const todayIso = todayInKarachi();
+      const paidAmt = parseFloat(row.paidAmount || "0") > 0 ? row.paidAmount : row.amount;
       handleUpdateRow(index, {
         paymentStatus: "paid",
         paidDate: row.paidDate || todayIso,
@@ -230,11 +259,10 @@ export function PaymentScheduleBuilder({
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
         <div>
-          <CardTitle className="text-base">
-            {scheduleType} Instalment Plan
-          </CardTitle>
+          <CardTitle className="text-base">{scheduleType} Instalment Plan</CardTitle>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Mark any period Paid with its Paid Date to count it as collected; unpaid periods stay in Outstanding.
+            Mark any period Paid with its Paid Date to count it as collected; unpaid periods stay in
+            Outstanding.
           </p>
         </div>
         {isCustom && (
@@ -338,10 +366,7 @@ export function PaymentScheduleBuilder({
                             handleUpdateRow(idx, {
                               paidAmount: clean,
                               paymentStatus: num > 0 ? "paid" : "due",
-                              paidDate:
-                                num > 0
-                                  ? row.paidDate || new Date().toISOString().slice(0, 10)
-                                  : "",
+                              paidDate: num > 0 ? row.paidDate || todayInKarachi() : "",
                             });
                           }}
                           disabled={disabled}
@@ -350,9 +375,7 @@ export function PaymentScheduleBuilder({
                       <td className="p-2 min-w-[100px]">
                         <Select
                           value={row.paymentStatus || "due"}
-                          onValueChange={(v) =>
-                            handleStatusChange(idx, v as "due" | "paid")
-                          }
+                          onValueChange={(v) => handleStatusChange(idx, v as "due" | "paid")}
                           disabled={disabled}
                         >
                           <SelectTrigger className="h-8 text-xs">
@@ -481,9 +504,7 @@ export function PaymentScheduleBuilder({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 rounded-lg border bg-muted/30 p-3 text-xs">
           <div>
             <div className="text-muted-foreground">Total Scheduled</div>
-            <div className="text-sm font-semibold tabular-nums">
-              {fmtPKR(summary.totalDue)}
-            </div>
+            <div className="text-sm font-semibold tabular-nums">{fmtPKR(summary.totalDue)}</div>
           </div>
           <div>
             <div className="text-muted-foreground">Collected (Paid)</div>

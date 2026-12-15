@@ -4,6 +4,10 @@ import {
   installmentDue,
   installmentOutstanding,
   installmentPaymentState,
+  isPlanFullyPaid,
+  latestPaidDate,
+  planCollectedTotal,
+  planOutstandingTotal,
 } from "./installments";
 
 describe("installment payment helpers", () => {
@@ -38,5 +42,44 @@ describe("installment payment helpers", () => {
     expect(installmentCollected(row).toFixed(2)).toBe("0.00");
     expect(installmentOutstanding(row).toFixed(2)).toBe("120000.00");
     expect(installmentPaymentState(row)).toBe("due");
+  });
+});
+
+describe("plan-level totals", () => {
+  const annual = [
+    {
+      amount: "2525032.00",
+      paidAmount: "2525032.00",
+      paymentStatus: "paid",
+      paidDate: "2026-12-15",
+    },
+  ];
+  const quarterly = [
+    { amount: "100000.00", paidAmount: "100000.00", paymentStatus: "paid", paidDate: "2026-08-31" },
+    { amount: "100000.00", paidAmount: "0", paymentStatus: "due", paidDate: null },
+    { amount: "100000.00", paidAmount: "50000.00", paymentStatus: "partial", paidDate: null },
+    { amount: "100000.00", paidAmount: "0", paymentStatus: "due", paidDate: null },
+  ];
+
+  it("treats a single fully paid annual period as a paid plan", () => {
+    expect(isPlanFullyPaid(annual)).toBe(true);
+    expect(planCollectedTotal(annual).toFixed(2)).toBe("2525032.00");
+    expect(planOutstandingTotal(annual).toFixed(2)).toBe("0.00");
+  });
+
+  it("does not treat a partially collected quarterly plan as paid", () => {
+    expect(isPlanFullyPaid(quarterly)).toBe(false);
+    expect(planCollectedTotal(quarterly).toFixed(2)).toBe("150000.00");
+    expect(planOutstandingTotal(quarterly).toFixed(2)).toBe("250000.00");
+  });
+
+  it("never calls an empty plan paid", () => {
+    expect(isPlanFullyPaid([])).toBe(false);
+  });
+
+  it("uses the latest paid date as the collection date", () => {
+    expect(latestPaidDate(annual)).toBe("2026-12-15");
+    expect(latestPaidDate(quarterly)).toBe("2026-08-31");
+    expect(latestPaidDate([])).toBeNull();
   });
 });

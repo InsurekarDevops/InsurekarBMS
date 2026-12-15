@@ -13,30 +13,32 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Trash2, AlertCircle } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { Plus, Trash2, AlertCircle, Upload } from "lucide-react";
+import { parseTravelWorkbook } from "@/lib/travel-import";
+import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { sanitizeMoneyInput } from "@/lib/format";
+import {
+  parseTravelImport,
+  parseTravelSheetRows,
+  type TravelImportRow,
+  type TravelImportTransfer,
+  type TravelTransferMode,
+} from "@/lib/travel-import";
+import * as XLSX from "xlsx";
 
-export interface TravelPolicyRow {
-  id: string;
-  serialNumber: string;
-  travelAgentName: string;
-  policyIssueDate: string;
-  policyNumber: string;
-  premium: string;
-  commissionPercentage: string;
-}
+export type { TravelTransferMode };
 
-export type TravelTransferMode = "bank_transfer" | "cheque" | "cash" | "online" | "other";
-
-export interface TravelTransferRow {
-  id: string;
-  transferDate: string;
-  transferMode: TravelTransferMode | "";
-  transferRef: string;
-  amount: string;
-  remarks: string;
-}
+export type TravelPolicyRow = TravelImportRow;
+export type TravelTransferRow = TravelImportTransfer;
 
 interface TravelBulkPoliciesProps {
   policies: TravelPolicyRow[];
@@ -64,7 +66,7 @@ export function emptyTransferRow(): TravelTransferRow {
   return {
     id: crypto.randomUUID(),
     transferDate: "",
-    transferMode: "",
+    transferMode: "bank_transfer",
     transferRef: "",
     amount: "0",
     remarks: "",
@@ -106,6 +108,86 @@ export function TravelBulkPolicies({
 }: TravelBulkPoliciesProps) {
   const handleAddPolicy = () => {
     onPoliciesChange([...policies, emptyTravelRow()]);
+  };
+
+  // Bulk import: load the agent's xlsx/xls/csv (header-driven, policies +
+  // transfers) or paste rows from Excel/Sheets. Rows are appended to whatever
+  // is already on screen, never replacing it.
+  const [importOpen, setImportOpen] = React.useState(false);
+  const [importText, setImportText] = React.useState("");
+  const [fileImport, setFileImport] = React.useState<{
+    policies: TravelImportRow[];
+    transfers: TravelImportTransfer[];
+    errors: string[];
+  } | null>(null);
+  const textImport = React.useMemo(() => parseTravelImport(importText), [importText]);
+  const importPreview = fileImport ?? {
+    policies: textImport.rows,
+    transfers: [] as TravelImportTransfer[],
+    errors: textImport.errors,
+  };
+
+  const handleImportFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    if (/\.(xlsx|xlsm|xlsb|xls)$/i.test(file.name)) {
+      const policies: TravelImportRow[] = [];
+      const transfers: TravelImportTransfer[] = [];
+      const errors: string[] = [];
+      try {
+        const workbook = XLSX.read(await file.arrayBuffer(), {
+          type: "array",
+          cellDates: true,
+        });
+        for (const name of workbook.SheetNames) {
+          const sheet = workbook.Sheets[name];
+          if (!sheet) continue;
+          const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+            header: 1,
+            raw: true,
+            defval: "",
+            blankrows: false,
+          });
+          const parsed = parseTravelSheetRows(matrix);
+          policies.push(...parsed.policies);
+          transfers.push(...parsed.transfers);
+          errors.push(...parsed.errors.map((message) => `${name}: ${message}`));
+        }
+      } catch {
+        errors.push("This workbook could not be read. Re-save it as .xlsx and try again.");
+      }
+      if (policies.length === 0 && transfers.length === 0 && errors.length === 0) {
+        errors.push("No travel policy rows found in this workbook.");
+      }
+      setFileImport({ policies, transfers, errors });
+      setImportText("");
+      return;
+    }
+
+    setFileImport(null);
+    setImportText(await file.text());
+  };
+
+  const handleImportRows = async () => {
+    const imported = importPreview.policies;
+    const importedTransfers = importPreview.transfers;
+    if (imported.length === 0 && importedTransfers.length === 0) return;
+
+    const next = [...policies, ...imported];
+    onPoliciesChange(next);
+    if (importedTransfers.length > 0) {
+      onTransfersChange([...transfers, ...importedTransfers]);
+    }
+    setImportOpen(false);
+    setImportText("");
+    setFileImport(null);
+    // Duplicate policy numbers must surface before the deal is saved.
+    for (let index = policies.length; index < next.length; index++) {
+      const value = next[index].policyNumber.trim();
+      if (value) await onCheckDuplicate(index, value);
+    }
   };
 
   const handleRemovePolicy = (id: string) => {
@@ -178,16 +260,58 @@ export function TravelBulkPolicies({
         <CardHeader>
           <div className="flex items-center justify-between">
             <CardTitle className="text-base">Travel Policy Rows</CardTitle>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={handleAddPolicy}
-              disabled={disabled}
-            >
-              <Plus className="w-4 h-4 mr-1" />
-              Add Row
-            </Button>
+            <div className="flex items-center gap-2">
+              <label className="inline-flex items-center cursor-pointer">
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  className="hidden"
+                  disabled={disabled}
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (!file) return;
+                    const buf = await file.arrayBuffer();
+                    const res = parseTravelWorkbook(buf);
+                    if (res.error) {
+                      toast.error(res.error);
+                      return;
+                    }
+                    onPoliciesChange(res.policies);
+                    if (res.transfers.length > 0) {
+                      onTransfersChange(res.transfers);
+                    }
+                    toast.success(
+                      `Imported ${res.policies.length} travel policies${res.transfers.length > 0 ? ` and ${res.transfers.length} transfers` : ""}.`,
+                    );
+                  }}
+                />
+                <span className="inline-flex items-center justify-center rounded-md border border-input bg-background px-3 h-8 text-xs font-medium hover:bg-accent hover:text-accent-foreground">
+                  <Upload className="w-3.5 h-3.5 mr-1.5" />
+                  Import Excel
+                </span>
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setImportOpen(true)}
+                disabled={disabled}
+              >
+                <Upload className="w-4 h-4 mr-1" />
+                Paste CSV
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={handleAddPolicy}
+                disabled={disabled}
+              >
+                <Plus className="w-4 h-4 mr-1" />
+                Add Row
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent className="p-0">
@@ -195,14 +319,30 @@ export function TravelBulkPolicies({
             <table className="w-full text-sm">
               <thead className="bg-muted/50 border-b">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">#</th>
-                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Travel Agent</th>
-                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Issue Date</th>
-                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">Policy Number</th>
-                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Premium (PKR)</th>
-                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Comm. %</th>
-                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">Payable</th>
-                  <th className="px-3 py-2 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</th>
+                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    #
+                  </th>
+                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Travel Agent
+                  </th>
+                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Issue Date
+                  </th>
+                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Policy Number
+                  </th>
+                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Premium (PKR)
+                  </th>
+                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Comm. %
+                  </th>
+                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Payable
+                  </th>
+                  <th className="px-3 py-2 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y">
@@ -541,6 +681,78 @@ export function TravelBulkPolicies({
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={importOpen} onOpenChange={setImportOpen}>
+        <DialogContent className="sm:max-w-[640px]">
+          <DialogHeader>
+            <DialogTitle>Import Travel Policies</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Upload the agent&apos;s Excel workbook (.xlsx / .xls / .csv) — policy rows and any
+              transfer rows are detected from their headers — or paste rows from Excel/Google
+              Sheets. Paste columns in order:{" "}
+              <span className="font-medium text-foreground">
+                Travel Agent, Issue Date, Policy Number, Premium, Commission %
+              </span>
+              . A header row is ignored and imported rows are added below existing ones.
+            </p>
+            <Input
+              type="file"
+              accept=".xlsx,.xls,.xlsm,.xlsb,.csv,text/csv,text/plain"
+              onChange={handleImportFile}
+            />
+            <Textarea
+              value={importText}
+              onChange={(e) => {
+                setFileImport(null);
+                setImportText(e.target.value);
+              }}
+              rows={8}
+              className="font-mono text-xs"
+              placeholder={
+                "Al-Haram Travel,15/12/2026,TP-10231,125,000.00,20\nFalcon Travel,2026-12-14,TP-10232,80000,17.5"
+              }
+            />
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">
+                {importPreview.policies.length} policy row(s)
+                {importPreview.transfers.length > 0
+                  ? ` and ${importPreview.transfers.length} transfer row(s)`
+                  : ""}{" "}
+                ready to import
+              </span>
+              {importPreview.errors.length > 0 && (
+                <span className="text-destructive">
+                  {importPreview.errors.length} line(s) need fixing
+                </span>
+              )}
+            </div>
+            {importPreview.errors.length > 0 && (
+              <div className="max-h-28 overflow-y-auto rounded-md border border-destructive/40 bg-destructive/5 p-2 text-xs text-destructive space-y-1">
+                {importPreview.errors.map((message, index) => (
+                  <p key={`${message}-${index}`} className="flex items-start gap-1">
+                    <AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
+                    {message}
+                  </p>
+                ))}
+              </div>
+            )}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setImportOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={handleImportRows}
+              disabled={importPreview.policies.length === 0 && importPreview.transfers.length === 0}
+            >
+              Import {importPreview.policies.length > 0 ? `${importPreview.policies.length} Rows` : "Rows"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

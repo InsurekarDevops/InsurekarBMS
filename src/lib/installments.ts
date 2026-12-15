@@ -16,6 +16,8 @@ export interface InstallmentPaymentInput {
   netPremium?: string | number | null;
   paidAmount?: string | number | null;
   paymentStatus?: string | null;
+  /** When the money came in (YYYY-MM-DD); optional, used for collection dates. */
+  paidDate?: string | null;
 }
 
 /** What the client owes for this instalment (amount, else gross, else net). */
@@ -44,10 +46,40 @@ export function installmentOutstanding(row: InstallmentPaymentInput): Decimal {
 }
 
 /** The status to store for this instalment. */
-export function installmentPaymentState(
-  row: InstallmentPaymentInput,
-): "paid" | "partial" | "due" {
+export function installmentPaymentState(row: InstallmentPaymentInput): "paid" | "partial" | "due" {
   const collected = installmentCollected(row);
   if (collected.lte(0)) return "due";
   return collected.gte(installmentDue(row)) ? "paid" : "partial";
+}
+
+/** Money actually received across a plan, capped per instalment. */
+export function planCollectedTotal(rows: readonly InstallmentPaymentInput[]): Decimal {
+  return rows.reduce((sum, row) => sum.plus(installmentCollected(row)), new Decimal(0));
+}
+
+/** Money still owed across a plan. */
+export function planOutstandingTotal(rows: readonly InstallmentPaymentInput[]): Decimal {
+  return rows.reduce((sum, row) => sum.plus(installmentOutstanding(row)), new Decimal(0));
+}
+
+/**
+ * True only when the plan has at least one instalment and every one of them is
+ * fully collected. A single paid period on a four-period plan is *not* paid.
+ */
+export function isPlanFullyPaid(rows: readonly InstallmentPaymentInput[]): boolean {
+  return rows.length > 0 && rows.every((row) => installmentPaymentState(row) === "paid");
+}
+
+/**
+ * The latest paid date in the plan (YYYY-MM-DD), used as the collection date
+ * when the plan is settled automatically. Falls back to `null`.
+ */
+export function latestPaidDate(rows: readonly InstallmentPaymentInput[]): string | null {
+  let latest: string | null = null;
+  for (const row of rows) {
+    const value = typeof row.paidDate === "string" ? row.paidDate.slice(0, 10) : null;
+    if (!value) continue;
+    if (!latest || value > latest) latest = value;
+  }
+  return latest;
 }

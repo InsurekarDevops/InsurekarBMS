@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { TableExportButton } from "@/components/shared/TableExportButton";
@@ -11,7 +11,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { createClientAction, deleteClientAction } from "@/actions/clients.actions";
+import {
+  createClientAction,
+  deleteClientAction,
+  updateClientDeltaAction,
+  type ClientDeltaChanges,
+} from "@/actions/clients.actions";
 import {
   Table,
   TableBody,
@@ -34,12 +39,61 @@ export interface ClientListItem {
   phone: string | null;
   email: string | null;
   cnic: string | null;
+  ntn: string | null;
+  industry: string | null;
+  address: string | null;
+  notes: string | null;
+  pocName: string | null;
+  pocNumber: string | null;
+  pocEmail: string | null;
+  pocDesignation: string | null;
+  pocDepartment: string | null;
   city: string | null;
   renewalDate: string | null;
   createdAt: string;
 }
 
 type SortKey = "name" | "createdAt";
+
+/** Fields the profile editor can change. Ownership stays untouched. */
+type EditableKey =
+  | "phone"
+  | "email"
+  | "city"
+  | "ntn"
+  | "cnic"
+  | "industry"
+  | "renewalDate"
+  | "address"
+  | "notes"
+  | "pocName"
+  | "pocNumber"
+  | "pocEmail"
+  | "pocDesignation"
+  | "pocDepartment";
+
+const EDITABLE_FIELDS: {
+  key: EditableKey;
+  label: string;
+  type?: string;
+  placeholder?: string;
+  wide?: boolean;
+}[] = [
+  { key: "phone", label: "Phone", placeholder: "+92 3XX XXXXXXX" },
+  { key: "email", label: "Email", type: "email" },
+  { key: "city", label: "City" },
+  { key: "ntn", label: "NTN" },
+  { key: "cnic", label: "CNIC", placeholder: "12345-1234567-1" },
+  { key: "industry", label: "Industry" },
+  { key: "renewalDate", label: "Next-Year Renewal Date", type: "date" },
+  { key: "address", label: "Address", wide: true },
+  { key: "notes", label: "Notes", wide: true },
+  { key: "pocName", label: "POC Name", placeholder: "Person we call" },
+  { key: "pocNumber", label: "POC Phone", placeholder: "+92 3XX XXXXXXX" },
+  { key: "pocEmail", label: "POC Email", type: "email" },
+  { key: "pocDesignation", label: "POC Designation" },
+  { key: "pocDepartment", label: "POC Department" },
+];
 
 export function ClientsClient({
   clients,
@@ -50,6 +104,7 @@ export function ClientsClient({
   sort = "createdAt",
   direction = "desc",
   isAdmin = false,
+  canEdit,
   pagination,
 }: {
   clients: ClientListItem[];
@@ -62,6 +117,8 @@ export function ClientsClient({
   sort?: ClientSortKey;
   direction?: SortDirection;
   isAdmin?: boolean;
+  /** Admin/Management can open the client profile and edit its fields. */
+  canEdit?: boolean;
   /** Server-rendered pagination footer (page links + rows-per-page). */
   pagination?: React.ReactNode;
 }) {
@@ -119,12 +176,78 @@ export function ClientsClient({
   const [address, setAddress] = useState("");
   const [notes, setNotes] = useState("");
   const [renewalDate, setRenewalDate] = useState("");
+  const [pocName, setPocName] = useState("");
+  const [pocNumber, setPocNumber] = useState("");
+  const [pocEmail, setPocEmail] = useState("");
+  const [pocDesignation, setPocDesignation] = useState("");
+  const [pocDepartment, setPocDepartment] = useState("");
 
   const corporateCount = typeCounts?.corporate ?? 0;
   const individualCount = typeCounts?.individual ?? 0;
   const allCount = corporateCount + individualCount;
 
   const [deleteTarget, setDeleteTarget] = useState<ClientListItem | null>(null);
+
+  // Admin/Management profile editor: shows every stored field (including the
+  // point of contact) and submits only what actually changed.
+  const [editTarget, setEditTarget] = useState<ClientListItem | null>(null);
+  const [editForm, setEditForm] = useState<Record<string, string>>({});
+  const [editOriginal, setEditOriginal] = useState<Record<string, string>>({});
+  const [editBusy, setEditBusy] = useState(false);
+
+  const toFormValues = (c: ClientListItem) => {
+    const values: Record<string, string> = { primary: c.companyName || c.fullName || "" };
+    for (const field of EDITABLE_FIELDS) values[field.key] = c[field.key] ?? "";
+    return values;
+  };
+
+  const openEdit = (c: ClientListItem) => {
+    const values = toFormValues(c);
+    setEditTarget(c);
+    setEditForm(values);
+    setEditOriginal(values);
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const c = editTarget;
+    if (!c || editBusy) return;
+
+    const primary = (editForm.primary ?? "").trim();
+    if (!primary) {
+      toast.error(
+        c.clientType === "individual" ? "Full Name is required." : "Company Name is required.",
+      );
+      return;
+    }
+
+    const changes: ClientDeltaChanges = {};
+    for (const field of EDITABLE_FIELDS) {
+      const next = (editForm[field.key] ?? "").trim();
+      const prev = (editOriginal[field.key] ?? "").trim();
+      if (next !== prev) changes[field.key] = next || null;
+    }
+    if (primary !== (editOriginal.primary ?? "").trim()) {
+      changes.companyName = primary;
+      if (c.clientType === "individual") changes.fullName = primary;
+    }
+    if (Object.keys(changes).length === 0) {
+      toast.info("No changes to save.");
+      setEditTarget(null);
+      return;
+    }
+
+    setEditBusy(true);
+    const res = await updateClientDeltaAction({ id: c.id, changes });
+    setEditBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Client details updated.");
+    setEditTarget(null);
+    router.refresh();
+  };
 
   const handleDeleteClient = async () => {
     const c = deleteTarget;
@@ -152,6 +275,11 @@ export function ClientsClient({
     setAddress("");
     setNotes("");
     setRenewalDate("");
+    setPocName("");
+    setPocNumber("");
+    setPocEmail("");
+    setPocDesignation("");
+    setPocDepartment("");
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -179,6 +307,11 @@ export function ClientsClient({
       address: address.trim() || null,
       notes: notes.trim() || null,
       renewalDate: renewalDate || null,
+      pocName: pocName.trim() || null,
+      pocNumber: pocNumber.trim() || null,
+      pocEmail: pocEmail.trim() || null,
+      pocDesignation: pocDesignation.trim() || null,
+      pocDepartment: pocDepartment.trim() || null,
     });
     setBusy(false);
 
@@ -224,6 +357,7 @@ export function ClientsClient({
   };
 
   const filtered = clients;
+  const showActions = isAdmin || Boolean(canEdit);
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
@@ -400,6 +534,58 @@ export function ClientsClient({
               <Input id="cl-address" value={address} onChange={(e) => setAddress(e.target.value)} />
             </div>
 
+            <div className="rounded-md border border-border/60 p-3 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium">Point of Contact</span>
+                <span className="text-xs text-muted-foreground">Optional</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-poc-name">POC Name</Label>
+                  <Input
+                    id="c-poc-name"
+                    value={pocName}
+                    onChange={(e) => setPocName(e.target.value)}
+                    placeholder="Person we call"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-poc-number">POC Phone</Label>
+                  <Input
+                    id="c-poc-number"
+                    value={pocNumber}
+                    onChange={(e) => setPocNumber(e.target.value)}
+                    placeholder="+92 3XX XXXXXXX"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-poc-email">POC Email</Label>
+                  <Input
+                    id="c-poc-email"
+                    type="email"
+                    value={pocEmail}
+                    onChange={(e) => setPocEmail(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="c-poc-designation">POC Designation</Label>
+                  <Input
+                    id="c-poc-designation"
+                    value={pocDesignation}
+                    onChange={(e) => setPocDesignation(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="c-poc-department">POC Department</Label>
+                  <Input
+                    id="c-poc-department"
+                    value={pocDepartment}
+                    onChange={(e) => setPocDepartment(e.target.value)}
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="space-y-1.5">
               <Label htmlFor="cl-renewal">Next-Year Renewal Date (45-Day Reminder)</Label>
               <Input
@@ -421,6 +607,76 @@ export function ClientsClient({
               </Button>
               <Button type="submit" disabled={busy}>
                 {busy ? "Creating..." : "Create"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editTarget !== null} onOpenChange={(next) => !next && setEditTarget(null)}>
+        <DialogContent className="sm:max-w-[640px] max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Client Details</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleSaveEdit} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="e-primary">
+                {editTarget?.clientType === "individual" ? "Full Name *" : "Company Name *"}
+              </Label>
+              <Input
+                id="e-primary"
+                value={editForm.primary ?? ""}
+                onChange={(e) => setEditForm((prev) => ({ ...prev, primary: e.target.value }))}
+                required
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {EDITABLE_FIELDS.filter((f) => !f.key.startsWith("poc")).map((field) => (
+                <div
+                  key={field.key}
+                  className={field.wide ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}
+                >
+                  <Label htmlFor={`e-${field.key}`}>{field.label}</Label>
+                  <Input
+                    id={`e-${field.key}`}
+                    type={field.type ?? "text"}
+                    placeholder={field.placeholder}
+                    value={editForm[field.key] ?? ""}
+                    onChange={(e) =>
+                      setEditForm((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    }
+                  />
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-md border border-border/60 p-3 space-y-3">
+              <span className="text-sm font-medium">Point of Contact</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {EDITABLE_FIELDS.filter((f) => f.key.startsWith("poc")).map((field) => (
+                  <div key={field.key} className="space-y-1.5">
+                    <Label htmlFor={`e-${field.key}`}>{field.label}</Label>
+                    <Input
+                      id={`e-${field.key}`}
+                      type={field.type ?? "text"}
+                      placeholder={field.placeholder}
+                      value={editForm[field.key] ?? ""}
+                      onChange={(e) =>
+                        setEditForm((prev) => ({ ...prev, [field.key]: e.target.value }))
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setEditTarget(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={editBusy}>
+                {editBusy ? "Saving..." : "Save Changes"}
               </Button>
             </div>
           </form>
@@ -449,7 +705,7 @@ export function ClientsClient({
                   direction={sortDir}
                   onSort={() => toggleSort("createdAt")}
                 />
-                {isAdmin && <TableHead className="text-right">Actions</TableHead>}
+                {showActions && <TableHead className="text-right">Actions</TableHead>}
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -472,25 +728,43 @@ export function ClientsClient({
                   <TableCell className="text-muted-foreground whitespace-nowrap">
                     {fmtDate(c.createdAt)}
                   </TableCell>
-                  {isAdmin && (
+                  {showActions && (
                     <TableCell className="text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        disabled={busy}
-                        title="Delete client"
-                        aria-label={`Delete ${c.companyName || c.fullName || "client"}`}
-                        onClick={() => setDeleteTarget(c)}
-                      >
-                        <Trash2 className="h-4 w-4 text-rose-500" />
-                      </Button>
+                      <div className="flex items-center justify-end gap-1">
+                        {canEdit && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            title="View / edit client"
+                            aria-label={`View or edit ${c.companyName || c.fullName || "client"}`}
+                            onClick={() => openEdit(c)}
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {isAdmin && (
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            disabled={busy}
+                            title="Delete client"
+                            aria-label={`Delete ${c.companyName || c.fullName || "client"}`}
+                            onClick={() => setDeleteTarget(c)}
+                          >
+                            <Trash2 className="h-4 w-4 text-rose-500" />
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
                   )}
                 </TableRow>
               ))}
               {filtered.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={isAdmin ? 8 : 7} className="text-center py-12 text-muted-foreground">
+                  <TableCell
+                    colSpan={showActions ? 8 : 7}
+                    className="text-center py-12 text-muted-foreground"
+                  >
                     {initialSearch || typeFilter !== "all"
                       ? "No clients match your filters."
                       : "No clients yet — create the first one."}
@@ -512,8 +786,8 @@ export function ClientsClient({
             <span className="font-medium text-foreground">
               {deleteTarget?.companyName || deleteTarget?.fullName || "This client"}
             </span>{" "}
-            and its linked deals stay in the audit trail, but the profile is removed from
-            active lists. This cannot be undone from the app.
+            and its linked deals stay in the audit trail, but the profile is removed from active
+            lists. This cannot be undone from the app.
           </>
         }
         confirmLabel="Delete client"

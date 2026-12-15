@@ -99,7 +99,7 @@ const groups: NavGroup[] = [
         to: "/leads/unassigned",
         label: "Unassigned Leads",
         icon: Inbox,
-        roles: ["admin"],
+        roles: ["admin", "management", "team_lead"],
       },
       { to: "/tasks", label: "Tasks", icon: CalendarClock },
     ],

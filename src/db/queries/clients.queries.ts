@@ -97,7 +97,9 @@ export async function getPaginatedClients(
   const order =
     options.sort === "name"
       ? [
-          options.direction === "asc" ? asc(sql`coalesce(${clients.companyName}, ${clients.fullName})`) : desc(sql`coalesce(${clients.companyName}, ${clients.fullName})`),
+          options.direction === "asc"
+            ? asc(sql`coalesce(${clients.companyName}, ${clients.fullName})`)
+            : desc(sql`coalesce(${clients.companyName}, ${clients.fullName})`),
           desc(clients.id),
         ]
       : [
@@ -115,6 +117,15 @@ export async function getPaginatedClients(
         phone: clients.phone,
         email: clients.email,
         cnic: clients.cnic,
+        ntn: clients.ntn,
+        industry: clients.industry,
+        address: clients.address,
+        notes: clients.notes,
+        pocName: clients.pocName,
+        pocNumber: clients.pocNumber,
+        pocEmail: clients.pocEmail,
+        pocDesignation: clients.pocDesignation,
+        pocDepartment: clients.pocDepartment,
         city: clients.city,
         renewalDate: clients.renewalDate,
         createdAt: clients.createdAt,
@@ -147,6 +158,15 @@ export async function getPaginatedClients(
       phone: c.phone,
       email: c.email,
       cnic: c.cnic,
+      ntn: c.ntn,
+      industry: c.industry,
+      address: c.address,
+      notes: c.notes,
+      pocName: c.pocName,
+      pocNumber: c.pocNumber,
+      pocEmail: c.pocEmail,
+      pocDesignation: c.pocDesignation,
+      pocDepartment: c.pocDepartment,
       city: c.city,
       renewalDate: c.renewalDate,
       createdAt: c.createdAt.toISOString(),

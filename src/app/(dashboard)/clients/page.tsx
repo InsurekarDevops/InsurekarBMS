@@ -35,6 +35,7 @@ export default async function ClientsPage({
       sort={sort}
       direction={direction}
       isAdmin={scope.role === "admin"}
+      canEdit={scope.role === "admin" || scope.role === "management"}
       pagination={
         <TablePagination
           key="pagination"

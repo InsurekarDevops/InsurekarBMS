@@ -16,6 +16,14 @@
  *   node scripts/db/migrate.mjs --mark-applied 0032_crm_hrms_completion.sql
  *                                                    # record a file you applied
  *                                                    # by hand, without running it
+ *   node scripts/db/migrate.mjs --mark-applied-through 0036_....sql
+ *                                                    # backfill the ledger: mark
+ *                                                    # every file up to and
+ *                                                    # including this one as
+ *                                                    # applied (no SQL executed);
+ *                                                    # add --except a.sql,b.sql to
+ *                                                    # leave known-pending files out
+ *   node scripts/db/migrate.mjs --only 0037_x.sql    # apply just one file
  *
  * Edit `.env.local`, `.env` or the shell environment to point DATABASE_URL at a
  * direct (port 5432) connection when possible; the pooler works too, but DDL
@@ -30,6 +38,14 @@ const MIGRATIONS_DIR = path.join(process.cwd(), "drizzle", "migrations");
 const DRY_RUN = process.argv.includes("--dry-run");
 const markIndex = process.argv.indexOf("--mark-applied");
 const MARK_APPLIED = markIndex >= 0 ? process.argv[markIndex + 1] : null;
+const throughIndex = process.argv.indexOf("--mark-applied-through");
+const MARK_THROUGH = throughIndex >= 0 ? process.argv[throughIndex + 1] : null;
+const exceptIndex = process.argv.indexOf("--except");
+const EXCEPT = new Set(
+  exceptIndex >= 0 ? (process.argv[exceptIndex + 1] ?? "").split(",").map((s) => s.trim()) : [],
+);
+const onlyIndex = process.argv.indexOf("--only");
+const ONLY = onlyIndex >= 0 ? process.argv[onlyIndex + 1] : null;
 
 function readEnvFile(file) {
   if (!fs.existsSync(file)) return {};
@@ -62,6 +78,18 @@ const files = fs
 if (files.length === 0) {
   console.log("No .sql files in drizzle/migrations.");
   process.exit(0);
+}
+
+// Validate the selector flags before touching the database so a typo cannot
+// silently fall through to "apply every pending file".
+const throughLimit = MARK_THROUGH ? files.indexOf(MARK_THROUGH) : -1;
+if (MARK_THROUGH && throughLimit < 0) {
+  console.error(`--mark-applied-through: no such migration file: ${MARK_THROUGH}`);
+  process.exit(1);
+}
+if (ONLY && !files.includes(ONLY)) {
+  console.error(`--only: no such migration file: ${ONLY}`);
+  process.exit(1);
 }
 
 // Duplicate numeric prefixes are legal but must be visible: two `0031_` files
@@ -105,7 +133,7 @@ try {
   let appliedCount = 0;
   let pendingCount = 0;
 
-  for (const file of files) {
+  for (const [fileIndex, file] of files.entries()) {
     const fullPath = path.join(MIGRATIONS_DIR, file);
     const body = fs.readFileSync(fullPath, "utf8");
     const checksum = crypto.createHash("sha256").update(body).digest("hex");
@@ -117,7 +145,27 @@ try {
       continue;
     }
 
+    // `--only` applies exactly one named file and leaves the rest pending.
+    if (ONLY && file !== ONLY) continue;
+
     if (MARK_APPLIED === file) {
+      await sql.unsafe(
+        "insert into schema_migrations (name, checksum) values ($1, $2) on conflict (name) do update set checksum = excluded.checksum",
+        [file, checksum],
+      );
+      console.log(`marked applied (not executed): ${file}`);
+      appliedCount += 1;
+      continue;
+    }
+
+    // Historical catch-up: everything up to the cutoff was applied by hand
+    // before the ledger existed. Only record it — never execute it.
+    if (throughLimit >= 0 && fileIndex <= throughLimit && !EXCEPT.has(file)) {
+      if (DRY_RUN) {
+        console.log(`would mark applied: ${file}`);
+        appliedCount += 1;
+        continue;
+      }
       await sql.unsafe(
         "insert into schema_migrations (name, checksum) values ($1, $2) on conflict (name) do update set checksum = excluded.checksum",
         [file, checksum],

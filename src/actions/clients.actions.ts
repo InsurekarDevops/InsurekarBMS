@@ -5,7 +5,12 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { clients } from "@/db/schema";
-import { assertAdmin, getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import {
+  assertAdmin,
+  assertManagementOrAdmin,
+  getServerVisibilityScope,
+  requireSession,
+} from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
 const CreateClientSchema = z.object({
@@ -26,12 +31,30 @@ const CreateClientSchema = z.object({
     .optional()
     .nullable()
     .or(z.literal("")),
+  // Point of contact — kept separate from the client's own phone/email so the
+  // person we actually call is not confused with the company switchboard.
+  pocName: z.string().trim().max(120).optional().nullable(),
+  pocNumber: z.string().trim().max(40).optional().nullable(),
+  pocEmail: z
+    .string()
+    .trim()
+    .email("Validation: Invalid POC email")
+    .max(160)
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  pocDesignation: z.string().trim().max(120).optional().nullable(),
+  pocDepartment: z.string().trim().max(120).optional().nullable(),
+  pocAddress: z.string().trim().max(500).optional().nullable(),
 });
 
 const UpdateClientDeltaSchema = z.object({
   id: z.string().uuid("Validation: Invalid client ID"),
   changes: CreateClientSchema.partial(),
 });
+
+/** Only the changed fields, as accepted by {@link updateClientDeltaAction}. */
+export type ClientDeltaChanges = z.infer<typeof UpdateClientDeltaSchema>["changes"];
 
 export async function createClientAction(input: z.infer<typeof CreateClientSchema>) {
   return safeActionHandler(async () => {
@@ -53,6 +76,12 @@ export async function createClientAction(input: z.infer<typeof CreateClientSchem
         industry: parsed.industry || null,
         notes: parsed.notes || null,
         renewalDate: parsed.renewalDate || null,
+        pocName: parsed.pocName || null,
+        pocNumber: parsed.pocNumber || null,
+        pocEmail: parsed.pocEmail || null,
+        pocDesignation: parsed.pocDesignation || null,
+        pocDepartment: parsed.pocDepartment || null,
+        pocAddress: parsed.pocAddress || null,
         doId: session.role === "do" ? session.profileId : null,
         teamId: session.teamId,
         createdBy: session.profileId,
@@ -66,10 +95,12 @@ export async function createClientAction(input: z.infer<typeof CreateClientSchem
 
 /**
  * Edits submit only changed fields while preserving ownership, permissions,
- * and linked deal data (per AGENTS.md).
+ * and linked deal data (per AGENTS.md). Client contact details are
+ * Admin/Management data: a DO can read their client but cannot rewrite it.
  */
 export async function updateClientDeltaAction(input: z.infer<typeof UpdateClientDeltaSchema>) {
   return safeActionHandler(async () => {
+    await assertManagementOrAdmin();
     const scope = await getServerVisibilityScope();
     const parsed = UpdateClientDeltaSchema.parse(input);
 
@@ -85,8 +116,28 @@ export async function updateClientDeltaAction(input: z.infer<typeof UpdateClient
           : sql`false`
         : and(eq(clients.id, parsed.id), eq(clients.doId, scope.profileId));
 
+    // Empty text inputs mean "clear this field", not the literal "".
     const patch: Record<string, unknown> = { ...parsed.changes };
-    if (patch.renewalDate === "") patch.renewalDate = null;
+    for (const key of [
+      "fullName",
+      "cnic",
+      "ntn",
+      "phone",
+      "email",
+      "address",
+      "city",
+      "industry",
+      "notes",
+      "renewalDate",
+      "pocName",
+      "pocNumber",
+      "pocEmail",
+      "pocDesignation",
+      "pocDepartment",
+      "pocAddress",
+    ]) {
+      if (patch[key] === "") patch[key] = null;
+    }
 
     const [updated] = await db
       .update(clients)
