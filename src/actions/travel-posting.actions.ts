@@ -16,6 +16,7 @@ import { assertManagementOrAdmin } from "@/lib/rbac";
 import { assertDealAccess } from "@/lib/deal-access";
 import { safeActionHandler } from "@/lib/safe-action";
 import { normalizeTravelPostingImport } from "@/lib/travel-posting-import";
+import { syncTravelTransferAccounts } from "@/lib/services/travel-transfer-accounts.service";
 
 const moneyString = (fallback?: string) => {
   const base = z.string().transform((value) =>
@@ -112,6 +113,11 @@ const ImportTravelRowsSchema = z.object({
         transferRef: z.string().trim().optional().nullable(),
         amount: moneyString("0"),
         remarks: z.string().trim().optional().nullable(),
+        paymentDestination: z
+          .enum(["company", "insurance_company"], {
+            message: "Validation: Invalid payment destination",
+          })
+          .default("company"),
       }),
     )
     .max(1000)
@@ -201,13 +207,17 @@ export async function importTravelPostingRowsAction(
             transferRef: transfer.transferRef,
             amount: transfer.amount,
             remarks: transfer.remarks,
+            paymentDestination: transfer.paymentDestination,
             createdBy: scope.profileId,
           })),
         );
       }
     });
 
+    await syncTravelTransferAccounts(parsed.dealId);
     revalidatePath(`/deals/${parsed.dealId}`);
+    revalidatePath("/accounts/travel-transfers");
+    revalidatePath("/accounts/receivables");
     return { importedRows: rows.length, importedTransfers: transfers.length, skipped };
   });
 }
@@ -330,6 +340,11 @@ const AddTravelTransferSchema = z.object({
   transferRef: z.string().trim().optional().nullable(),
   amount: moneyString(),
   remarks: z.string().trim().optional().nullable(),
+  paymentDestination: z
+    .enum(["company", "insurance_company"], {
+      message: "Validation: Invalid payment destination",
+    })
+    .default("company"),
 });
 
 export async function addTravelTransferAction(input: z.infer<typeof AddTravelTransferSchema>) {
@@ -348,11 +363,15 @@ export async function addTravelTransferAction(input: z.infer<typeof AddTravelTra
         transferRef: parsed.transferRef || null,
         amount: amt.toFixed(2),
         remarks: parsed.remarks || null,
+        paymentDestination: parsed.paymentDestination,
         createdBy: scope.profileId,
       })
       .returning();
 
+    await syncTravelTransferAccounts(parsed.dealId);
     revalidatePath(`/deals/${parsed.dealId}`);
+    revalidatePath("/accounts/travel-transfers");
+    revalidatePath("/accounts/receivables");
     return created;
   });
 }
@@ -378,7 +397,10 @@ export async function deleteTravelTransferAction(input: z.infer<typeof DeleteTra
     if (!transfer) throw new Error("Not found: Transfer does not belong to this deal.");
 
     await db.delete(travelTransfers).where(eq(travelTransfers.id, transfer.id));
+    await syncTravelTransferAccounts(parsed.dealId);
     revalidatePath(`/deals/${parsed.dealId}`);
+    revalidatePath("/accounts/travel-transfers");
+    revalidatePath("/accounts/receivables");
     return { deleted: true };
   });
 }

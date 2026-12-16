@@ -43,6 +43,7 @@ import {
   validatePlanTotal,
   validateTravelTransferMatch,
 } from "@/lib/services/payment-schedule.service";
+import { effectiveDealPaymentDestination } from "@/lib/services/travel-transfer-accounts.service";
 import {
   installmentPaymentState,
   isPlanFullyPaid,
@@ -111,6 +112,11 @@ const TravelTransferSchema = z.object({
   transferRef: z.string().trim(),
   amount: MoneyStringSchema,
   remarks: z.string().trim().optional(),
+  paymentDestination: z
+    .enum(["company", "insurance_company"], {
+      message: "Validation: Invalid payment destination",
+    })
+    .default("company"),
 });
 
 const BulkPolicySchema = z.object({
@@ -150,6 +156,12 @@ const CreateDealSchema = z.object({
   // Policy fields
   policyNumber: z.string().trim().optional().nullable(),
   coverNoteNumber: z.string().trim().optional().nullable(),
+  /** Deal booking date / month selected while creating the deal. */
+  dealDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable(),
   policyStartDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -457,6 +469,24 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
     // 7. Create the deal and every dependent row atomically. A partial save
     // (deal without its policies / instalments / travel posting) is worse than
     // a clean failure, so everything happens inside one transaction.
+    const dealDate = parsed.dealDate ?? todayInKarachi();
+    // Old app tagged every instalment to the policy start year (fallback
+    // current year). Prefer the explicit policy start date, then deal date.
+    const paymentYear = Number(
+      (parsed.policyStartDate ?? parsed.dealDate ?? todayInKarachi()).slice(0, 4),
+    );
+    const validTravelTransfers = (parsed.travelTransfers ?? []).filter((t) =>
+      new Decimal(t.amount || 0).gt(0),
+    );
+    // Travel deals with company-destination transfers must stay in Accounts;
+    // only an all-direct-to-insurer set of transfers excludes the receivable.
+    const effectivePaymentDestination =
+      isTravelBulk && validTravelTransfers.length > 0
+        ? effectiveDealPaymentDestination(
+            validTravelTransfers.map((t) => t.paymentDestination),
+          )
+        : parsed.paymentDestination;
+
     const created = await withScopedTransaction(
       async (tx) => {
         const [deal] = await tx
@@ -499,14 +529,16 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             // Policy fields
             policyNumber: parsed.policyNumber ?? null,
             coverNoteNumber: parsed.coverNoteNumber ?? null,
+            dealDate,
             policyStartDate: parsed.policyStartDate ?? null,
             policyEndDate: parsed.policyEndDate ?? null,
             renewalDate: parsed.renewalDate ?? null,
 
             // Payment fields
-            paymentDestination: parsed.paymentDestination,
+            paymentDestination: effectivePaymentDestination,
             paymentMode: parsed.paymentMode ?? null,
             paymentSchedule: parsed.paymentSchedule ?? null,
+            paymentYear,
             paymentReceiveDate: parsed.paymentReceiveDate ?? null,
             transactionReference: parsed.transactionReference ?? null,
             paymentRemarks: parsed.paymentRemarks ?? null,
@@ -611,9 +643,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             (sum, p) => sum.plus(p.premium || 0),
             new Decimal(0),
           );
-          const transfers = (parsed.travelTransfers ?? []).filter((t) =>
-            new Decimal(t.amount || 0).gt(0),
-          );
+          const transfers = validTravelTransfers;
           const totalTransferred = transfers.reduce(
             (sum, t) => sum.plus(t.amount || 0),
             new Decimal(0),
@@ -665,6 +695,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
                 transferRef: transfer.transferRef || null,
                 amount: new Decimal(transfer.amount || 0).toFixed(2),
                 remarks: transfer.remarks || null,
+                paymentDestination: transfer.paymentDestination,
                 createdBy: session.profileId,
               })),
             );
@@ -1173,6 +1204,7 @@ const UpdateDealDetailsSchema = z.object({
   policyStartDate: z.string().optional().nullable(),
   policyEndDate: z.string().optional().nullable(),
   renewalDate: z.string().optional().nullable(),
+  dealDate: z.string().optional().nullable(),
   grossPremium: MoneyStringSchema,
   netPremium: MoneyStringSchema,
   commissionPercentage: MoneyStringSchema,
@@ -1268,6 +1300,16 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
         policyStartDate: parsed.policyStartDate || null,
         policyEndDate: parsed.policyEndDate || null,
         renewalDate: parsed.renewalDate || null,
+        dealDate: parsed.dealDate || existing.dealDate || null,
+        paymentYear: Number(
+          (
+            parsed.policyStartDate ||
+            parsed.dealDate ||
+            existing.policyStartDate ||
+            existing.dealDate ||
+            todayInKarachi()
+          ).slice(0, 4),
+        ),
         grossPremium: gross.toFixed(2),
         netPremium: net.toFixed(2),
         basePremium: net.toFixed(2),

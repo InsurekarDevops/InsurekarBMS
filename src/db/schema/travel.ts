@@ -23,6 +23,8 @@ export const travelTransfers = pgTable(
     transferRef: text("transfer_ref"),
     amount: numeric("amount", { precision: 15, scale: 2 }).notNull(),
     remarks: text("remarks"),
+    /** `company` = paid to company (receivable in Accounts); `insurance_company` = paid directly to insurer. */
+    paymentDestination: text("payment_destination").notNull().default("company"),
     createdBy: uuid("created_by").references(() => profiles.id, {
       onDelete: "set null",
     }),

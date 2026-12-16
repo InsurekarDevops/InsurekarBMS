@@ -17,6 +17,8 @@ export interface TravelImportRow {
   commissionPercentage: string;
 }
 
+export type TravelPaymentDestination = "company" | "insurance_company";
+
 export interface TravelImportTransfer {
   id: string;
   transferDate: string;
@@ -24,10 +26,54 @@ export interface TravelImportTransfer {
   transferRef: string;
   amount: string;
   remarks: string;
+  paymentDestination: TravelPaymentDestination;
 }
 
 type TravelPolicyRow = TravelImportRow;
 type TravelTransferRow = TravelImportTransfer;
+
+const normHeader = (value: unknown): string =>
+  String(value ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+
+function findCol(hdr: string[], candidates: string[], exclude: string[] = []): number {
+  // Candidate-first so a specific header ("Policy No") wins over a broader one
+  // that also contains a keyword ("Policy Issue Date").
+  for (const c of candidates) {
+    for (let i = 0; i < hdr.length; i++) {
+      const h = hdr[i];
+      if (!h) continue;
+      if (exclude.some((e) => h.includes(e))) continue;
+      if (h.includes(c)) return i;
+    }
+  }
+  return -1;
+}
+
+function parseTransferMode(value: unknown): TravelTransferMode {
+  const m = normHeader(value);
+  if (m.includes("cheque") || m.includes("check")) return "cheque";
+  if (m.includes("cash")) return "cash";
+  if (m.includes("online") || m.includes("card") || m.includes("ibft")) return "online";
+  if (m.includes("bank") || m.includes("transfer")) return "bank_transfer";
+  if (!m) return "bank_transfer";
+  if (m.includes("other")) return "other";
+  return "bank_transfer";
+}
+
+function parsePaymentDestination(value: unknown): TravelPaymentDestination {
+  const d = normHeader(value);
+  if (
+    d.includes("insurance") ||
+    d.includes("insurer") ||
+    d.includes("direct") ||
+    d.includes("insco")
+  ) {
+    return "insurance_company";
+  }
+  return "company";
+}
 
 function cleanNumber(val: unknown): string {
   if (val === null || val === undefined || val === "") return "0.00";
@@ -47,21 +93,6 @@ function cleanCommissionPct(val: unknown): string {
   // Excel percentage cells often store 20% as 0.20
   const pct = raw > 0 && raw < 1 ? raw * 100 : raw;
   return (Math.round(pct * 100) / 100).toFixed(2);
-}
-
-function cleanDate(val: unknown): string {
-  if (val === null || val === undefined || val === "") return "";
-  if (typeof val === "number" && val > 20000 && val < 80000) {
-    // Excel serial date
-    const utcDays = Math.floor(val - 25569);
-    const d = new Date(utcDays * 86400 * 1000);
-    if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
-  }
-  const s = String(val).trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
-  const d = new Date(s);
-  if (!Number.isNaN(d.getTime())) return d.toISOString().slice(0, 10);
-  return "";
 }
 
 export interface TravelImportResult {
@@ -85,7 +116,7 @@ export function normalizeImportDate(val: unknown): string {
   }
   const s = String(val).trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  const dmy = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})$/);
+  const dmy = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
   if (dmy) {
     const day = Number(dmy[1]);
     const month = Number(dmy[2]);
@@ -120,9 +151,9 @@ export function parseTravelImport(
       p.trim(),
     );
     if (i === 0 && /policy/i.test(line) && /premium/i.test(line)) continue;
-    let agent = parts[0] ?? "";
-    let rawDate = parts[1] ?? "";
-    let policyNumber = parts[2] ?? "";
+    const agent = parts[0] ?? "";
+    const rawDate = parts[1] ?? "";
+    const policyNumber = parts[2] ?? "";
     let rawPrem = parts[3] ?? "0";
     let rawComm = parts[4] ?? "0";
     if (!line.includes("\t") && parts.length > 5) {
@@ -151,119 +182,205 @@ export function parseTravelImport(
   return { rows, errors };
 }
 
+interface ParsedSheetGrid {
+  policies: TravelImportRow[];
+  transfers: TravelImportTransfer[];
+  errors: string[];
+  sawPolicyHeader: boolean;
+}
+
+function parseSheetGrid(
+  grid: unknown[][],
+  nextId: () => string,
+): ParsedSheetGrid {
+  const policies: TravelImportRow[] = [];
+  const transfers: TravelImportTransfer[] = [];
+  const errors: string[] = [];
+  let sawPolicyHeader = false;
+
+  let mode: "none" | "policy" | "transfer" = "none";
+  let cols = {
+    travelAgent: -1,
+    date: -1,
+    policy: -1,
+    premium: -1,
+    commission: -1,
+    payable: -1,
+    sr: -1,
+  };
+  let tCols = {
+    date: -1,
+    mode: -1,
+    ref: -1,
+    amount: -1,
+    remarks: -1,
+    destination: -1,
+  };
+
+  for (let r = 0; r < grid.length; r++) {
+    const rawRow = grid[r] ?? [];
+    const cells = rawRow.map((c) => String(c ?? "").trim());
+    const hdr = cells.map(normHeader);
+    const joined = hdr.join("|");
+    if (cells.every((c) => c === "")) continue;
+
+    const firstText = hdr.find((h) => h !== "") ?? "";
+    if (firstText.startsWith("total") || firstText.startsWith("grandtotal")) {
+      mode = "none";
+      continue;
+    }
+
+    const hasPremium = hdr.some((h) => h.includes("premium"));
+    const hasPolicy = hdr.some(
+      (h) => h.startsWith("policy") || h.includes("policyno") || h.includes("policynumber"),
+    );
+    if (hasPremium && (hasPolicy || joined.includes("payable"))) {
+      mode = "policy";
+      sawPolicyHeader = true;
+      cols = {
+        travelAgent: findCol(hdr, [
+          "travelagent",
+          "travelagents",
+          "travelagentname",
+          "agency",
+          "agentcompany",
+          "agentname",
+          "agent",
+        ]),
+        date: findCol(hdr, ["dateofissued", "dateissued", "issuedate", "issued", "date"]),
+        policy: findCol(hdr, ["policyno", "policynumber", "policy"]),
+        premium: findCol(hdr, ["premium"], ["net", "payable"]),
+        commission: findCol(hdr, ["commission", "comm"], ["payable"]),
+        payable: findCol(hdr, [
+          "payabletouic",
+          "payabletoinsurance",
+          "payable",
+          "netpayable",
+          "uic",
+        ]),
+        sr: findCol(hdr, ["srno", "sr", "serial", "sno"]),
+      };
+      continue;
+    }
+
+    const hasAmount = hdr.some((h) => h.includes("amount"));
+    const hasTid = hdr.some(
+      (h) =>
+        h.includes("tid") ||
+        h.includes("tdid") ||
+        h.includes("transactionid") ||
+        h.includes("trxid") ||
+        h.includes("reference") ||
+        h.includes("transferref") ||
+        h.includes("ref"),
+    );
+    const hasBank = hdr.some((h) => h.includes("bank"));
+    const hasMode = hdr.some(
+      (h) =>
+        h.includes("transfermode") ||
+        h.includes("paymentmode") ||
+        h.includes("mode") ||
+        h.includes("method"),
+    );
+    const hasDestination = hdr.some(
+      (h) => h.includes("destination") || h.includes("paidto"),
+    );
+    if (hasAmount && (hasTid || hasBank || hasMode || hasDestination)) {
+      mode = "transfer";
+      tCols = {
+        date: findCol(hdr, ["transferdate", "date"]),
+        mode:
+          findCol(hdr, ["transfermode", "paymentmode", "mode", "method", "bankname", "bank"]),
+        ref: findCol(hdr, [
+          "tid",
+          "tdid",
+          "transactionid",
+          "trxid",
+          "reference",
+          "transferref",
+          "ref",
+        ]),
+        amount: findCol(hdr, ["amount"]),
+        remarks: findCol(hdr, ["remarks", "remark", "notes", "comment", "agent"]),
+        destination: findCol(hdr, [
+          "paymentdestination",
+          "destination",
+          "paiddestination",
+          "paidto",
+        ]),
+      };
+      continue;
+    }
+
+    if (mode === "policy") {
+      const policy = cols.policy >= 0 ? cells[cols.policy] ?? "" : "";
+      const premium = cols.premium >= 0 ? cleanNumber(rawRow[cols.premium]) : "0.00";
+      const premiumNum = Number(premium);
+      if (!policy && premiumNum === 0) continue;
+      if (!policy) {
+        errors.push(`Row ${r + 1}: policy number is missing`);
+        continue;
+      }
+      let pct = 0;
+      if (cols.commission >= 0) {
+        pct = Number(cleanCommissionPct(rawRow[cols.commission]));
+      }
+      // Sheets sometimes carry only "Payable to UIC" (premium minus
+      // commission). Derive the commission % whenever the cell is missing,
+      // blank or zero and the payable is a sane deduction from the premium.
+      if (!(pct > 0) && cols.payable >= 0 && premiumNum > 0) {
+        const payable = Number(cleanNumber(rawRow[cols.payable]));
+        if (payable > 0 && payable <= premiumNum) {
+          pct = ((premiumNum - payable) / premiumNum) * 100;
+        }
+      }
+      if (!Number.isFinite(pct) || pct < 0) pct = 0;
+      policies.push({
+        id: nextId(),
+        serialNumber:
+          cols.sr >= 0 && cells[cols.sr]
+            ? cells[cols.sr]
+            : String(policies.length + 1),
+        travelAgentName: cols.travelAgent >= 0 ? cells[cols.travelAgent] ?? "" : "",
+        policyIssueDate: cols.date >= 0 ? normalizeImportDate(rawRow[cols.date]) : "",
+        policyNumber: policy,
+        premium,
+        commissionPercentage: (Math.round(pct * 100) / 100).toFixed(2),
+      });
+    } else if (mode === "transfer") {
+      const amount = tCols.amount >= 0 ? cleanNumber(rawRow[tCols.amount]) : "0.00";
+      if (Number(amount) <= 0) continue;
+      transfers.push({
+        id: nextId(),
+        transferDate: tCols.date >= 0 ? normalizeImportDate(rawRow[tCols.date]) : "",
+        transferMode: parseTransferMode(tCols.mode >= 0 ? cells[tCols.mode] : ""),
+        transferRef: tCols.ref >= 0 ? cells[tCols.ref] ?? "" : "",
+        amount,
+        remarks: tCols.remarks >= 0 ? cells[tCols.remarks] ?? "" : "",
+        paymentDestination:
+          tCols.destination >= 0 ? parsePaymentDestination(cells[tCols.destination]) : "company",
+      });
+    }
+  }
+
+  return { policies, transfers, errors, sawPolicyHeader };
+}
+
 export function parseTravelSheetRows(
   grid: unknown[][],
   nextId: () => string = () => crypto.randomUUID(),
 ): { policies: TravelImportRow[]; transfers: TravelImportTransfer[]; errors: string[] } {
-  const policies: TravelImportRow[] = [];
-  const transfers: TravelImportTransfer[] = [];
-  const errors: string[] = [];
-
-  let policyHeaderIdx = -1;
-  let colPolicyNo = -1;
-  let colPremium = -1;
-  let colComm = -1;
-  let colPayable = -1;
-  let colAgent = -1;
-  let colDate = -1;
-  let colSr = -1;
-
-  let transferHeaderIdx = -1;
-  let tColDate = -1;
-  let tColMode = -1;
-  let tColRef = -1;
-  let tColAmount = -1;
-  let tColRemarks = -1;
-
-  for (let r = 0; r < grid.length; r++) {
-    const row = (grid[r] ?? []).map((c) => String(c ?? "").trim().toLowerCase());
-    const hasPolicy = row.some((c) => c.includes("policy no") || c === "policy" || c.includes("policy #"));
-    const hasPremium = row.some((c) => c.includes("premium"));
-    if (policyHeaderIdx === -1 && hasPolicy && hasPremium) {
-      policyHeaderIdx = r;
-      colPolicyNo = row.findIndex((c) => c.includes("policy no") || c === "policy" || c.includes("policy #"));
-      colPremium = row.findIndex((c) => c.includes("premium"));
-      colComm = row.findIndex((c) => c.includes("comm"));
-      colPayable = row.findIndex((c) => c.includes("payable"));
-      colAgent = row.findIndex((c) => c.includes("agent"));
-      colDate = row.findIndex((c) => c.includes("issue") || c.includes("date"));
-      colSr = row.findIndex((c) => c.includes("sr") || c === "#");
-      continue;
-    }
-
-    const hasTid = row.some((c) => c.includes("tid") || c.includes("bank") || c.includes("ref"));
-    const hasAmt = row.some((c) => c.includes("amount"));
-    if (transferHeaderIdx === -1 && hasTid && hasAmt && r > policyHeaderIdx) {
-      transferHeaderIdx = r;
-      tColDate = row.findIndex((c) => c.includes("date"));
-      tColMode = row.findIndex((c) => c.includes("bank") || c.includes("mode"));
-      tColRef = row.findIndex((c) => c.includes("tid") || c.includes("ref"));
-      tColAmount = row.findIndex((c) => c.includes("amount"));
-      tColRemarks = row.findIndex((c) => c.includes("remark") || c.includes("agent"));
-      continue;
-    }
-
-    if (policyHeaderIdx !== -1 && transferHeaderIdx === -1) {
-      const rawRow = grid[r] ?? [];
-      const joined = row.join(" ");
-      if (!joined || /\btotal\b/i.test(joined)) continue;
-      const pNo = colPolicyNo >= 0 ? String(rawRow[colPolicyNo] ?? "").trim() : "";
-      const prem = colPremium >= 0 ? cleanNumber(rawRow[colPremium]) : "0.00";
-      if (!pNo && Number(prem) === 0) continue;
-      if (!pNo) {
-        errors.push(`Row ${r + 1}: policy number is missing`);
-        continue;
-      }
-      let commPct = colComm >= 0 ? cleanCommissionPct(rawRow[colComm]) : "0.00";
-      if (colComm < 0 && colPayable >= 0 && Number(prem) > 0) {
-        const pay = Number(cleanNumber(rawRow[colPayable]));
-        if (pay > 0 && pay <= Number(prem)) {
-          commPct = (((Number(prem) - pay) / Number(prem)) * 100).toFixed(2);
-        }
-      }
-      policies.push({
-        id: nextId(),
-        serialNumber:
-          colSr >= 0 && rawRow[colSr] ? String(rawRow[colSr]).trim() : String(policies.length + 1),
-        travelAgentName: colAgent >= 0 ? String(rawRow[colAgent] ?? "").trim() : "",
-        policyIssueDate: colDate >= 0 ? normalizeImportDate(rawRow[colDate]) : "",
-        policyNumber: pNo,
-        premium: prem,
-        commissionPercentage: commPct,
-      });
-    } else if (transferHeaderIdx !== -1) {
-      const rawRow = grid[r] ?? [];
-      const joined = row.join(" ");
-      if (!joined || /\btotal\b/i.test(joined)) continue;
-      const amt = tColAmount >= 0 ? cleanNumber(rawRow[tColAmount]) : "0";
-      if (Number(amt) <= 0) continue;
-      const rawMode = tColMode >= 0 ? String(rawRow[tColMode] ?? "").trim().toLowerCase() : "";
-      const mode: TravelTransferMode = rawMode.includes("cheque")
-        ? "cheque"
-        : rawMode.includes("cash")
-          ? "cash"
-          : rawMode.includes("online")
-            ? "online"
-            : "bank_transfer";
-      transfers.push({
-        id: nextId(),
-        transferDate: tColDate >= 0 ? normalizeImportDate(rawRow[tColDate]) : "",
-        transferMode: mode,
-        transferRef: tColRef >= 0 ? String(rawRow[tColRef] ?? "").trim() : "",
-        amount: amt,
-        remarks: tColRemarks >= 0 ? String(rawRow[tColRemarks] ?? "").trim() : "",
-      });
-    }
-  }
-
-  if (policyHeaderIdx === -1) {
+  const { policies, transfers, errors, sawPolicyHeader } = parseSheetGrid(grid, nextId);
+  if (!sawPolicyHeader) {
     errors.push("No policy header row found (expected Policy No and Premium).");
   }
-
   return { policies, transfers, errors };
 }
 
-export function parseTravelWorkbook(buffer: ArrayBuffer): TravelImportResult {
+export function parseTravelWorkbook(
+  buffer: ArrayBuffer,
+  nextId: () => string = () => crypto.randomUUID(),
+): TravelImportResult {
   const wb = XLSX.read(buffer, { type: "array" });
   const policies: TravelPolicyRow[] = [];
   const transfers: TravelTransferRow[] = [];
@@ -275,82 +392,9 @@ export function parseTravelWorkbook(buffer: ArrayBuffer): TravelImportResult {
       header: 1,
       defval: "",
     });
-
-    let policyHeaderIdx = -1;
-    let colPolicyNo = -1;
-    let colPremium = -1;
-    let colComm = -1;
-    let colAgent = -1;
-    let colDate = -1;
-    let colSr = -1;
-
-    let transferHeaderIdx = -1;
-    let tColDate = -1;
-    let tColMode = -1;
-    let tColRef = -1;
-    let tColAmount = -1;
-    let tColRemarks = -1;
-
-    for (let r = 0; r < grid.length; r++) {
-      const row = (grid[r] ?? []).map((c) => String(c ?? "").trim().toLowerCase());
-      const hasPolicy = row.some((c) => c.includes("policy no") || c === "policy" || c.includes("policy #"));
-      const hasPremium = row.some((c) => c.includes("premium"));
-      if (policyHeaderIdx === -1 && hasPolicy && hasPremium) {
-        policyHeaderIdx = r;
-        colPolicyNo = row.findIndex((c) => c.includes("policy no") || c === "policy" || c.includes("policy #"));
-        colPremium = row.findIndex((c) => c.includes("premium"));
-        colComm = row.findIndex((c) => c.includes("comm"));
-        colAgent = row.findIndex((c) => c.includes("agent"));
-        colDate = row.findIndex((c) => c.includes("issue") || c.includes("date"));
-        colSr = row.findIndex((c) => c.includes("sr") || c === "#");
-        continue;
-      }
-
-      const hasTid = row.some((c) => c.includes("tid") || c.includes("bank") || c.includes("ref"));
-      const hasAmt = row.some((c) => c.includes("amount"));
-      if (transferHeaderIdx === -1 && hasTid && hasAmt && r > policyHeaderIdx) {
-        transferHeaderIdx = r;
-        tColDate = row.findIndex((c) => c.includes("date"));
-        tColMode = row.findIndex((c) => c.includes("bank") || c.includes("mode"));
-        tColRef = row.findIndex((c) => c.includes("tid") || c.includes("ref"));
-        tColAmount = row.findIndex((c) => c.includes("amount"));
-        tColRemarks = row.findIndex((c) => c.includes("remark") || c.includes("agent"));
-        continue;
-      }
-
-      if (policyHeaderIdx !== -1 && transferHeaderIdx === -1) {
-        const rawRow = grid[r] ?? [];
-        const joined = row.join(" ");
-        if (!joined || /\btotal\b/i.test(joined)) continue;
-        const pNo = colPolicyNo >= 0 ? String(rawRow[colPolicyNo] ?? "").trim() : "";
-        const prem = colPremium >= 0 ? cleanNumber(rawRow[colPremium]) : "0";
-        if (!pNo && Number(prem) === 0) continue;
-        policies.push({
-          id: crypto.randomUUID(),
-          serialNumber:
-            colSr >= 0 && rawRow[colSr] ? String(rawRow[colSr]).trim() : String(policies.length + 1),
-          travelAgentName: colAgent >= 0 ? String(rawRow[colAgent] ?? "").trim() : "",
-          policyIssueDate: colDate >= 0 ? cleanDate(rawRow[colDate]) : "",
-          policyNumber: pNo,
-          premium: prem,
-          commissionPercentage: colComm >= 0 ? cleanCommissionPct(rawRow[colComm]) : "0",
-        });
-      } else if (transferHeaderIdx !== -1) {
-        const rawRow = grid[r] ?? [];
-        const joined = row.join(" ");
-        if (!joined || /\btotal\b/i.test(joined)) continue;
-        const amt = tColAmount >= 0 ? cleanNumber(rawRow[tColAmount]) : "0";
-        if (Number(amt) <= 0) continue;
-        transfers.push({
-          id: crypto.randomUUID(),
-          transferDate: tColDate >= 0 ? cleanDate(rawRow[tColDate]) : "",
-          transferMode: "bank_transfer",
-          transferRef: tColRef >= 0 ? String(rawRow[tColRef] ?? "").trim() : "",
-          amount: amt,
-          remarks: tColRemarks >= 0 ? String(rawRow[tColRemarks] ?? "").trim() : "",
-        });
-      }
-    }
+    const parsed = parseSheetGrid(grid, nextId);
+    policies.push(...parsed.policies);
+    transfers.push(...parsed.transfers);
   }
 
   if (policies.length === 0) {

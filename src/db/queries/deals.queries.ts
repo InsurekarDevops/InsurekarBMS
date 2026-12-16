@@ -5,7 +5,6 @@ import {
   count,
   desc,
   eq,
-  gte,
   ilike,
   inArray,
   isNull,
@@ -54,14 +53,18 @@ export function buildDealFilterWhere(filters: DealListFilters): SQL | undefined 
   if (filters.doId) parts.push(eq(deals.assignedDoId, filters.doId));
 
   if (filters.month) {
-    // Karachi is UTC+5 all year, so a fixed offset is exact and DST-free.
+    // Deal Date is the booking month the user picks at deal creation; older
+    // rows without one fall back to their creation date in Karachi (UTC+5).
     const [year, month] = filters.month.split("-").map(Number);
-    const start = new Date(`${filters.month}-01T00:00:00+05:00`);
-    const end =
+    const nextMonth =
       month === 12
-        ? new Date(`${year + 1}-01-01T00:00:00+05:00`)
-        : new Date(`${year}-${String(month + 1).padStart(2, "0")}-01T00:00:00+05:00`);
-    parts.push(gte(deals.createdAt, start), lt(deals.createdAt, end));
+        ? `${year + 1}-01-01`
+        : `${year}-${String(month + 1).padStart(2, "0")}-01`;
+    const dealMonth = sql`coalesce(${deals.dealDate}, (${deals.createdAt} at time zone 'Asia/Karachi')::date)`;
+    parts.push(
+      sql`${dealMonth} >= ${`${filters.month}-01`}::date`,
+      sql`${dealMonth} < ${nextMonth}::date`,
+    );
   }
 
   if (filters.q) {

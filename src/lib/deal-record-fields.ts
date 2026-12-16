@@ -400,6 +400,12 @@ export const dealRecordFields: Record<string, { key: string; type: string; requi
       "defaulted": true
     },
     {
+      "key": "deal_date",
+      "type": "date",
+      "required": false,
+      "defaulted": false
+    },
+    {
       "key": "policy_start_date",
       "type": "date",
       "required": false,

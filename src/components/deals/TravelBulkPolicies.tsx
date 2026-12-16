@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import * as React from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -70,12 +70,21 @@ export function emptyTransferRow(): TravelTransferRow {
     transferRef: "",
     amount: "0",
     remarks: "",
+    paymentDestination: "company",
   };
 }
 
+export const TRAVEL_PAYMENT_DESTINATIONS: Array<{
+  value: TravelTransferRow["paymentDestination"];
+  label: string;
+}> = [
+  { value: "company", label: "Paid to Company (receivable)" },
+  { value: "insurance_company", label: "Paid directly to Insurance Company" },
+];
+
 /**
  * Calculates payable to own company for a travel policy row.
- * Payable = Premium - (Premium × Commission% / 100)
+ * Payable = Premium - (Premium Ã— Commission% / 100)
  */
 export function payableOf(row: TravelPolicyRow): number {
   const premium = parseFloat(row.premium) || 0;
@@ -526,7 +535,7 @@ export function TravelBulkPolicies({
           )}
 
           {transfers.map((transfer, index) => (
-            <div key={transfer.id} className="grid grid-cols-12 gap-2 items-start">
+            <div key={transfer.id} className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-2 items-start">
               <div className="col-span-1 flex items-center justify-center pt-9">
                 <span className="text-xs font-medium text-muted-foreground">#{index + 1}</span>
               </div>
@@ -558,6 +567,27 @@ export function TravelBulkPolicies({
                     <SelectItem value="cash">Cash</SelectItem>
                     <SelectItem value="online">Online</SelectItem>
                     <SelectItem value="other">Other</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="col-span-2 space-y-1.5">
+                <Label className="text-xs">Payment Destination</Label>
+                <Select
+                  value={transfer.paymentDestination || "company"}
+                  onValueChange={(v) =>
+                    handleUpdateTransfer(transfer.id, "paymentDestination", v)
+                  }
+                  disabled={disabled}
+                >
+                  <SelectTrigger className="h-8 w-full text-xs">
+                    <SelectValue placeholder="Select..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {TRAVEL_PAYMENT_DESTINATIONS.map((option) => (
+                      <SelectItem key={option.value} value={option.value}>
+                        {option.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
               </div>
@@ -658,13 +688,13 @@ export function TravelBulkPolicies({
                     variant="outline"
                     className="bg-emerald-100 text-emerald-700 border-emerald-300 dark:bg-emerald-950 dark:text-emerald-400"
                   >
-                    ✓ MATCHED
+                    MATCHED
                   </Badge>
                   <span className="text-xs">Transfer total matches payable exactly</span>
                 </div>
               ) : (
                 <p className="text-xs text-amber-600 dark:text-amber-400 pt-1">
-                  ⚠️ Transfer total must match payable before saving.
+                  Transfer total must match payable before saving.
                 </p>
               )}
             </div>
@@ -689,8 +719,8 @@ export function TravelBulkPolicies({
           </DialogHeader>
           <div className="space-y-3">
             <p className="text-sm text-muted-foreground">
-              Upload the agent&apos;s Excel workbook (.xlsx / .xls / .csv) — policy rows and any
-              transfer rows are detected from their headers — or paste rows from Excel/Google
+              Upload the agent&apos;s Excel workbook (.xlsx / .xls / .csv) â€” policy rows and any
+              transfer rows are detected from their headers â€” or paste rows from Excel/Google
               Sheets. Paste columns in order:{" "}
               <span className="font-medium text-foreground">
                 Travel Agent, Issue Date, Policy Number, Premium, Commission %
@@ -756,3 +786,6 @@ export function TravelBulkPolicies({
     </div>
   );
 }
+
+
+

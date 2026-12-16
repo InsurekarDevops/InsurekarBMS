@@ -63,6 +63,41 @@ describe("parseTravelSheetRows", () => {
     expect(policies[0].commissionPercentage).toBe("20.00");
   });
 
+  it("derives commission from payable when the commission cell is blank or zero", () => {
+    const { policies, errors } = parseTravelSheetRows(
+      [
+        ["Sr. No.", "Travel Agent Name", "Date of Issue", "Policy No.", "Premium", "Commission %", "Payable to UIC"],
+        ["1", "Al-Haram Travel", "15/12/2026", "TP-10", 100000, "", 80000],
+        ["2", "Falcon Travel", "2026-12-14", "TP-11", 50000, 0, 42500],
+        ["3", "Star Travel", "2026-12-13", "TP-12", 60000, 15, 51000],
+      ],
+      nextId,
+    );
+    expect(errors).toEqual([]);
+    expect(policies.map((p) => p.commissionPercentage)).toEqual(["20.00", "15.00", "15.00"]);
+  });
+
+  it("parses transfer destination and multi-line headers", () => {
+    const { policies, transfers, errors } = parseTravelSheetRows(
+      [
+        ["Policy Number", "Premium (PKR)", "Payable to Insurance Co."],
+        ["TP-1", 100000, 80000],
+        ["Transfer Date", "Bank Name", "TID / Reference", "Amount", "Paid To", "Remarks"],
+        ["2026-12-15", "HBL", "TXN-1", 80000, "Paid directly to Insurance Company", "settled"],
+        ["2026-12-16", "Meezan", "TXN-2", 20000, "Paid to Company (receivable)", ""],
+      ],
+      nextId,
+    );
+    expect(errors).toEqual([]);
+    expect(policies[0].commissionPercentage).toBe("20.00");
+    expect(transfers).toHaveLength(2);
+    expect(transfers[0]).toMatchObject({
+      transferMode: "bank_transfer",
+      paymentDestination: "insurance_company",
+    });
+    expect(transfers[1]).toMatchObject({ paymentDestination: "company" });
+  });
+
   it("reports rows it cannot use and flags a missing header", () => {
     const missingHeader = parseTravelSheetRows([["a", "b"], ["c", "d"]], nextId);
     expect(missingHeader.errors[0]).toContain("No policy header row");

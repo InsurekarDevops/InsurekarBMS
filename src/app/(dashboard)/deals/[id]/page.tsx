@@ -287,6 +287,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         transferRef: t.transferRef,
         amount: String(t.amount),
         remarks: t.remarks,
+        paymentDestination: t.paymentDestination,
       }))}
       dealPolicies={policyItems.map((p) => ({
         id: p.id,
@@ -345,6 +346,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         teamName: deal.teamId ? (teamMap.get(deal.teamId) ?? "—") : "—",
         policyStartDate: toDateInput(deal.policyStartDate) || null,
         policyEndDate: toDateInput(deal.policyEndDate) || null,
+        dealDate: toDateInput(deal.dealDate) || null,
         renewalDate: toDateInput(deal.renewalDate) || null,
         paymentSchedule: deal.paymentSchedule,
         grossPremium: deal.grossPremium,

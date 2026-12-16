@@ -131,6 +131,8 @@ export const deals = pgTable(
     policyStartDate: date("policy_start_date"),
     policyEndDate: date("policy_end_date"),
     renewalDate: date("renewal_date"),
+    /** Deal booking date / month (defaults to creation date; used for monthly reporting). */
+    dealDate: date("deal_date"),
     paymentDestination: text("payment_destination").notNull().default("company"),
     paymentMode: text("payment_mode"),
     paymentSchedule: text("payment_schedule"),

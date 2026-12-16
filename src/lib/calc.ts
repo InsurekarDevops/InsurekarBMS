@@ -83,7 +83,9 @@ export function calculateDealFinancials(input: DealFinancialInputs): DealFinanci
   const mktTax = mktBefore * MARKETING_TAX_RATE;
   const mktAfter = mktBefore - mktTax;
 
-  const totalIncome = commAfter + mktAfter + loading - b2b;
+  // Client Premium & Commission formula:
+  // Total Income = Commission After Tax + Marketing Budget After Tax + Loading + B2B Commission
+  const totalIncome = commAfter + mktAfter + loading + b2b;
 
   const incomePct = gross > 0 ? (totalIncome / gross) * 100 : 0;
   const taggedPct = gross > 0 ? (incomePct / base) * 100 : 0;
@@ -120,9 +122,16 @@ export function aggregateDealFinancials(
 ) {
   const base = num(basePercentage) > 0 ? num(basePercentage) : DEFAULT_BASE_PERCENTAGE;
   type Acc = Record<
-    | "gross_premium" | "net_premium" | "commission_before_tax" | "commission_tax"
-    | "commission_after_tax" | "marketing_before_tax" | "marketing_tax"
-    | "marketing_after_tax" | "total_income" | "tagged_premium",
+    | "gross_premium"
+    | "net_premium"
+    | "commission_before_tax"
+    | "commission_tax"
+    | "commission_after_tax"
+    | "marketing_before_tax"
+    | "marketing_tax"
+    | "marketing_after_tax"
+    | "total_income"
+    | "tagged_premium",
     number
   >;
   const acc = deals.reduce<Acc>(
@@ -141,12 +150,20 @@ export function aggregateDealFinancials(
       return a;
     },
     {
-      gross_premium: 0, net_premium: 0, commission_before_tax: 0, commission_tax: 0,
-      commission_after_tax: 0, marketing_before_tax: 0, marketing_tax: 0,
-      marketing_after_tax: 0, total_income: 0, tagged_premium: 0,
+      gross_premium: 0,
+      net_premium: 0,
+      commission_before_tax: 0,
+      commission_tax: 0,
+      commission_after_tax: 0,
+      marketing_before_tax: 0,
+      marketing_tax: 0,
+      marketing_after_tax: 0,
+      total_income: 0,
+      tagged_premium: 0,
     },
   );
-  const income_percentage = acc.gross_premium > 0 ? (acc.total_income / acc.gross_premium) * 100 : 0;
+  const income_percentage =
+    acc.gross_premium > 0 ? (acc.total_income / acc.gross_premium) * 100 : 0;
   return {
     ...acc,
     gross_premium: round(acc.gross_premium),

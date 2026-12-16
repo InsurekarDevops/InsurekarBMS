@@ -17,6 +17,8 @@ export type TravelPostingTransferMode =
   | "online"
   | "other";
 
+export type TravelPostingPaymentDestination = "company" | "insurance_company";
+
 export interface TravelPostingRowInput {
   travelAgent: string;
   policyNumber?: string | null;
@@ -31,6 +33,8 @@ export interface TravelPostingTransferInput {
   transferRef?: string | null;
   amount: string;
   remarks?: string | null;
+  /** Where the money went; default `company` (receivable in Accounts). */
+  paymentDestination?: TravelPostingPaymentDestination;
 }
 
 export interface NormalizedTravelPostingRow {
@@ -51,6 +55,7 @@ export interface NormalizedTravelPostingTransfer {
   /** 2dp, ready for `numeric(14,2)`. */
   amount: string;
   remarks: string | null;
+  paymentDestination: TravelPostingPaymentDestination;
 }
 
 export interface NormalizedTravelPostingImport {
@@ -95,6 +100,7 @@ export function normalizeTravelPostingImport(input: {
       transferRef: transfer.transferRef || null,
       amount: amount.toFixed(2),
       remarks: transfer.remarks || null,
+      paymentDestination: transfer.paymentDestination ?? "company",
     });
   }
 

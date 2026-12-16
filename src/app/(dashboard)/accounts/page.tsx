@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import Decimal from "decimal.js";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   dealInstallments,
@@ -45,14 +45,19 @@ export default async function AccountsDashboardPage() {
         total: sql<string>`coalesce(sum(${receivables.totalAmount}), 0)::text`,
         outstanding: sql<string>`coalesce(sum(${receivables.outstandingAmount}), 0)::text`,
       })
-      .from(receivables),
+      .from(receivables)
+      .where(eq(receivables.excludedFromReceivable, false)),
     db
       .select({
         total: sql<string>`coalesce(sum(${payables.originalAmount}), 0)::text`,
         outstanding: sql<string>`coalesce(sum(${payables.outstandingAmount}), 0)::text`,
       })
       .from(payables),
-    db.select({ total: sql<string>`coalesce(sum(${payments.amount}), 0)::text` }).from(payments),
+    db
+      .select({ total: sql<string>`coalesce(sum(${payments.amount}), 0)::text` })
+      .from(payments)
+      .innerJoin(receivables, eq(payments.receivableId, receivables.id))
+      .where(eq(receivables.excludedFromReceivable, false)),
     db
       .select({ total: sql<string>`coalesce(sum(${taxRecords.amount}), 0)::text` })
       .from(taxRecords),

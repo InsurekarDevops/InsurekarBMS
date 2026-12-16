@@ -397,7 +397,7 @@ export function DashboardClient({
           month: b.label,
           premium: Number(mMetrics.wonGrossPremium),
           // Same engine as the KPI card: stored total_income (commission and
-          // marketing after tax, plus loading, less b2b) — not net × comm%.
+          // marketing after tax, plus loading and b2b) — not net × comm%.
           income: Number(mMetrics.totalIncome),
         };
       });
@@ -566,7 +566,10 @@ export function DashboardClient({
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
           <span className="flex-1">
             <strong>SLA delay alert:</strong>{" "}
-            <Link href="/tickets/sla" className="underline hover:text-rose-700 dark:hover:text-rose-200">
+            <Link
+              href="/tickets/sla"
+              className="underline hover:text-rose-700 dark:hover:text-rose-200"
+            >
               {slaDelayedCount} open {slaDelayedCount === 1 ? "ticket is" : "tickets are"} past
               their response/resolution SLA
             </Link>
@@ -607,11 +610,15 @@ export function DashboardClient({
                     {r.label}
                   </Link>
                 </span>
-                <span className="shrink-0 tabular-nums text-sky-700 dark:text-sky-300">{fmtDate(r.renewalDate)}</span>
+                <span className="shrink-0 tabular-nums text-sky-700 dark:text-sky-300">
+                  {fmtDate(r.renewalDate)}
+                </span>
               </li>
             ))}
             {renewalReminders.length > 6 && (
-              <li className="text-sky-700/80 dark:text-sky-300/80">+{renewalReminders.length - 6} more renewals</li>
+              <li className="text-sky-700/80 dark:text-sky-300/80">
+                +{renewalReminders.length - 6} more renewals
+              </li>
             )}
           </ul>
         )}
@@ -840,7 +847,10 @@ export function DashboardClient({
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <CardTitle className="text-base font-semibold">Pipeline by Stage</CardTitle>
-            <Link href="/deals" className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400">
+            <Link
+              href="/deals"
+              className="text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+            >
               View all deals →
             </Link>
           </div>
@@ -890,12 +900,24 @@ export function DashboardClient({
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50">
                     <tr>
-                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deal</th>
-                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Type</th>
-                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Gross</th>
-                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Net</th>
-                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tagged</th>
-                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Deal Date</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Deal
+                      </th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Type
+                      </th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Gross
+                      </th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Net
+                      </th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Tagged
+                      </th>
+                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        Deal Date
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -936,11 +958,21 @@ export function DashboardClient({
             <table className="w-full text-xs">
               <thead className="bg-muted/50 text-muted-foreground">
                 <tr>
-                  <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">User</th>
-                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Won Deals</th>
-                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Won Gross</th>
-                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Won Net</th>
-                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Tagged Business</th>
+                  <th className="text-left p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    User
+                  </th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Won Deals
+                  </th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Won Gross
+                  </th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Won Net
+                  </th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Tagged Business
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">

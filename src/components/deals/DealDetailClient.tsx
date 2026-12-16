@@ -78,14 +78,7 @@ const MONTH_NAMES = [
 ];
 
 /** Free-text payment modes; the accounting mapper matches on these keywords. */
-const PAYMENT_METHOD_OPTIONS = [
-  "Bank Transfer",
-  "IBFT",
-  "Cheque",
-  "Cash",
-  "Online",
-  "Other",
-];
+const PAYMENT_METHOD_OPTIONS = ["Bank Transfer", "IBFT", "Cheque", "Cash", "Online", "Other"];
 
 function formatTaggedMonth(
   taggedMonth: number | null,
@@ -135,6 +128,7 @@ interface DealInfo {
   teamName: string;
   policyStartDate: string | null;
   policyEndDate: string | null;
+  dealDate?: string | null;
   renewalDate?: string | null;
   paymentSchedule: string | null;
   grossPremium: string;
@@ -635,7 +629,7 @@ export function DealDetailClient({
 
     // Scale every deal-level figure to the premium this plan covers, using the
     // same order as calc.ts (commission + marketing, both taxed, plus loading,
-    // less the B2B commission). A plan that adds up to the gross premium — which
+    // plus the B2B commission). A plan that adds up to the gross premium — which
     // the save action now enforces — reads exactly like the deal-level card, and
     // a draft that does not yet match it stays proportionally honest.
     const ratio = incomeStats.gross.gt(0) ? grossAll.div(incomeStats.gross) : new Decimal(0);
@@ -647,7 +641,7 @@ export function DealDetailClient({
     const mktAfter = incomeStats.mktAfter.mul(ratio);
     const loading = incomeStats.loading.mul(ratio);
     const b2b = incomeStats.b2bComm.mul(ratio);
-    const totalIncome = commAfter.add(mktAfter).add(loading).sub(b2b);
+    const totalIncome = commAfter.add(mktAfter).add(loading).add(b2b);
     const tagged = incomeStats.taggedAuto.mul(ratio);
 
     return {
@@ -770,6 +764,7 @@ export function DealDetailClient({
               <InfoPair label="Stage" value={deal.stageName} />
               <InfoPair label="Assigned DO" value={deal.doName} />
               <InfoPair label="Team" value={deal.teamName} />
+              <InfoPair label="Deal Date" value={fmtDate(deal.dealDate)} />
               <InfoPair label="Policy Start" value={fmtDate(deal.policyStartDate)} />
               <InfoPair label="Policy End" value={fmtDate(deal.policyEndDate)} />
               <InfoPair label="Gross Premium" value={fmtPKR(totalGrossDisplay.toNumber())} />
@@ -984,7 +979,9 @@ export function DealDetailClient({
                           className="mt-1 block text-left text-xs text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground"
                           onClick={() => setPaymentRowIndex(idx)}
                         >
-                          {[row.paymentMode, row.transactionReference].filter(Boolean).join(" · ") ||
+                          {[row.paymentMode, row.transactionReference]
+                            .filter(Boolean)
+                            .join(" · ") ||
                             (row.receiptUrl ? "Proof attached" : "Add method / proof")}
                         </button>
                       </td>
@@ -1755,9 +1752,7 @@ export function DealDetailClient({
                     }}
                   />
                 )}
-                {proofBusy && (
-                  <p className="text-xs text-muted-foreground">Uploading proof...</p>
-                )}
+                {proofBusy && <p className="text-xs text-muted-foreground">Uploading proof...</p>}
               </div>
             </div>
             <DialogFooter>

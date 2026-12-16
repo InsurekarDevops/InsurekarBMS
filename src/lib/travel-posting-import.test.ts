@@ -53,6 +53,7 @@ describe("travel posting bulk import", () => {
           transferMode: "bank_transfer",
           transferRef: "TID-1",
           amount: "250000",
+          paymentDestination: "insurance_company",
         },
         { transferDate: "2026-12-16", transferMode: "cash", amount: "0" },
         { transferDate: "", transferMode: "cheque", amount: "90000" },
@@ -60,6 +61,7 @@ describe("travel posting bulk import", () => {
     });
     expect(result.transfers).toHaveLength(1);
     expect(result.transfers[0].amount).toBe("250000.00");
+    expect(result.transfers[0].paymentDestination).toBe("insurance_company");
     expect(result.skipped).toBe(2);
     expect(result.totalPremium).toBe("0.00");
   });

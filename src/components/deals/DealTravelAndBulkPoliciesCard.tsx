@@ -49,6 +49,13 @@ export interface TravelTransferItem {
   transferRef: string | null;
   amount: string;
   remarks: string | null;
+  paymentDestination: string;
+}
+
+export function travelDestinationLabel(destination: string): string {
+  return destination === "insurance_company"
+    ? "Paid directly to Insurance Company"
+    : "Paid to Company (receivable)";
 }
 
 export interface DealPolicyItem {
@@ -105,6 +112,7 @@ export function DealTravelAndBulkPoliciesCard({
 
   const [trDate, setTrDate] = useState(() => todayInKarachi());
   const [trMode, setTrMode] = useState<TravelTransferMode>("bank_transfer");
+  const [trDestination, setTrDestination] = useState<"company" | "insurance_company">("company");
   const [trRef, setTrRef] = useState("");
   const [trAmount, setTrAmount] = useState("");
   const [trRemarks, setTrRemarks] = useState("");
@@ -185,6 +193,7 @@ export function DealTravelAndBulkPoliciesCard({
           transferRef: transfer.transferRef || null,
           amount: transfer.amount || "0",
           remarks: transfer.remarks || null,
+          paymentDestination: transfer.paymentDestination,
         })),
       });
       if (res.error) {
@@ -475,7 +484,7 @@ export function DealTravelAndBulkPoliciesCard({
             </Badge>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-2">
               <Input type="date" value={trDate} onChange={(e) => setTrDate(e.target.value)} />
               <Select value={trMode} onValueChange={(v) => setTrMode(v as TravelTransferMode)}>
                 <SelectTrigger className="h-9 w-full text-sm">
@@ -487,6 +496,20 @@ export function DealTravelAndBulkPoliciesCard({
                   <SelectItem value="cash">Cash</SelectItem>
                   <SelectItem value="online">Online</SelectItem>
                   <SelectItem value="other">Other</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select
+                value={trDestination}
+                onValueChange={(v) => setTrDestination(v as "company" | "insurance_company")}
+              >
+                <SelectTrigger className="h-9 w-full text-sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="company">Paid to Company (receivable)</SelectItem>
+                  <SelectItem value="insurance_company">
+                    Paid directly to Insurance Company
+                  </SelectItem>
                 </SelectContent>
               </Select>
               <Input
@@ -518,6 +541,7 @@ export function DealTravelAndBulkPoliciesCard({
                         transferRef: trRef.trim() || null,
                         amount: trAmount.trim() || "0",
                         remarks: trRemarks.trim() || null,
+                        paymentDestination: trDestination,
                       });
                       if (res.error) {
                         toast.error(res.error);
@@ -543,6 +567,7 @@ export function DealTravelAndBulkPoliciesCard({
                       <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Date</th>
                       <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Mode / Bank</th>
                       <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">TID / Ref</th>
+                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Paid To</th>
                       <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Amount</th>
                       <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Remarks</th>
                       <th className="p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
@@ -553,7 +578,8 @@ export function DealTravelAndBulkPoliciesCard({
                       <tr key={t.id} className="border-t">
                         <td className="p-2">{t.transferDate}</td>
                         <td className="p-2">{t.transferMode}</td>
-                        <td className="p-2">{t.transferRef ?? "—"}</td>
+                        <td className="p-2">{t.transferRef ?? "-"}</td>
+                        <td className="p-2">{travelDestinationLabel(t.paymentDestination)}</td>
                         <td className="p-2 text-right tabular-nums">{fmtPKR(Number(t.amount))}</td>
                         <td className="p-2">{t.remarks ?? "—"}</td>
                         <td className="p-2 text-right">

@@ -112,6 +112,7 @@ export function NewDealClient({
       remarks: string;
     }>
   >([{ coverNote: "", policyNumber: "", grossPremium: "", netPremium: "", remarks: "" }]);
+  const [dealDate, setDealDate] = useState(() => todayInKarachi());
   const [policyStartDate, setPolicyStartDate] = useState("");
   const [policyEndDate, setPolicyEndDate] = useState("");
   const [renewalDate, setRenewalDate] = useState("");
@@ -337,6 +338,7 @@ export function NewDealClient({
       marketingBudgetPercentage: marketingPct,
       policyNumber: policyNumber || null,
       coverNoteNumber: coverNoteNumber || null,
+      dealDate: dealDate || null,
       policyType,
       policyStartDate: policyStartDate || null,
       policyEndDate: policyEndDate || null,
@@ -364,6 +366,7 @@ export function NewDealClient({
             transferRef: t.transferRef.trim(),
             amount: t.amount,
             remarks: t.remarks.trim() || undefined,
+            paymentDestination: t.paymentDestination,
           }))
         : undefined,
       bulkPolicies: isStandardBulk ? standardBulkRows : undefined,
@@ -587,6 +590,16 @@ export function NewDealClient({
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
                   placeholder="e.g., Lahore, Karachi..."
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="dealDate">Deal Date / Month</Label>
+                <Input
+                  id="dealDate"
+                  type="date"
+                  value={dealDate}
+                  onChange={(e) => setDealDate(e.target.value)}
                 />
               </div>
 

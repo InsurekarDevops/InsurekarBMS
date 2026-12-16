@@ -36,6 +36,7 @@ dist-ssr
 # ---------------------------------------------------------------------------
 .env.local
 .env.*.local
+legacy-export/
 .env.new
 .env.nextjs
 .env.production

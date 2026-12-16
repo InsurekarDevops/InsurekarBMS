@@ -1,5 +1,5 @@
 import "server-only";
-import { count, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   clients,
@@ -41,8 +41,19 @@ function buildReceivableScope(scope: ServerVisibilityScope) {
   return eq(receivables.assignedDoId, scope.profileId);
 }
 
+/**
+ * Travel deals paid directly to the insurance company have their receivable
+ * excluded from company Accounts (old `excluded_from_receivable` flag).
+ */
+function buildAccountsReceivableWhere(scope: ServerVisibilityScope) {
+  return and(
+    eq(receivables.excludedFromReceivable, false),
+    buildReceivableScope(scope),
+  );
+}
+
 export async function getReceivablesList(scope: ServerVisibilityScope, params?: PageQuery) {
-  const where = buildReceivableScope(scope);
+  const where = buildAccountsReceivableWhere(scope);
   const { limit, offset } = resolveWindow(params);
 
   const [items, totalRows] = await Promise.all([
@@ -74,7 +85,7 @@ export async function getReceivablesList(scope: ServerVisibilityScope, params?: 
 }
 
 export async function getInvoicesList(scope: ServerVisibilityScope, params?: PageQuery) {
-  const where = buildReceivableScope(scope);
+  const where = buildAccountsReceivableWhere(scope);
   const { limit, offset } = resolveWindow(params);
 
   const [items, totalRows] = await Promise.all([
@@ -163,7 +174,7 @@ export async function getInvoiceDealOptions() {
 }
 
 export async function getPaymentsList(scope: ServerVisibilityScope, params?: PageQuery) {
-  const where = buildReceivableScope(scope);
+  const where = buildAccountsReceivableWhere(scope);
   const { limit, offset } = resolveWindow(params);
 
   const [items, totalRows] = await Promise.all([
@@ -371,7 +382,8 @@ export async function getAccountsSummaryReport() {
         paid: sql<string>`COALESCE(SUM(${receivables.paidAmount}), 0)::text`,
         outstanding: sql<string>`COALESCE(SUM(${receivables.outstandingAmount}), 0)::text`,
       })
-      .from(receivables),
+      .from(receivables)
+      .where(eq(receivables.excludedFromReceivable, false)),
     db
       .select({
         count: count(),

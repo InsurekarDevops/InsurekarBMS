@@ -66,7 +66,7 @@ describe("computeUnifiedFinancialMetrics", () => {
     expect(summary.lostCount).toBe(1);
     expect(summary.wonGrossPremium).toBe("172500.50");
     expect(summary.wonNetPremium).toBe("150000.25");
-    // Income includes commission after tax + marketing after tax + loading − b2b,
+    // Income includes commission after tax + marketing after tax + loading + b2b,
     // not `net × commission%`.
     expect(summary.wonIncome).toBe(expectedIncome);
     expect(summary.totalIncome).toBe(expectedIncome);
@@ -149,47 +149,53 @@ describe("computeUnifiedFinancialMetrics", () => {
     };
     const full = financials(deal);
 
-    const half = computeUnifiedFinancialMetrics([deal], new Map([
-      [
-        "open",
+    const half = computeUnifiedFinancialMetrics(
+      [deal],
+      new Map([
         [
-          {
-            dealId: "open",
-            grossPremium: "50000.00",
-            netPremium: "40000.00",
-            paidAmount: "50000.00",
-            paymentStatus: "paid",
-          },
-          {
-            dealId: "open",
-            grossPremium: "50000.00",
-            netPremium: "40000.00",
-            paidAmount: "0.00",
-            paymentStatus: "pending",
-          },
+          "open",
+          [
+            {
+              dealId: "open",
+              grossPremium: "50000.00",
+              netPremium: "40000.00",
+              paidAmount: "50000.00",
+              paymentStatus: "paid",
+            },
+            {
+              dealId: "open",
+              grossPremium: "50000.00",
+              netPremium: "40000.00",
+              paidAmount: "0.00",
+              paymentStatus: "pending",
+            },
+          ],
         ],
-      ],
-    ]));
+      ]),
+    );
 
     expect(half.activeGrossPremium).toBe("100000.00");
     expect(half.activeIncome).toBe(new Decimal(full.total_income).div(2).toFixed(2));
     expect(half.activeTaggedPremium).toBe(new Decimal(full.tagged_premium).div(2).toFixed(2));
     expect(half.wonCount).toBe(0);
 
-    const nothingPaid = computeUnifiedFinancialMetrics([deal], new Map([
-      [
-        "open",
+    const nothingPaid = computeUnifiedFinancialMetrics(
+      [deal],
+      new Map([
         [
-          {
-            dealId: "open",
-            grossPremium: "100000.00",
-            netPremium: "80000.00",
-            paidAmount: "0.00",
-            paymentStatus: "pending",
-          },
+          "open",
+          [
+            {
+              dealId: "open",
+              grossPremium: "100000.00",
+              netPremium: "80000.00",
+              paidAmount: "0.00",
+              paymentStatus: "pending",
+            },
+          ],
         ],
-      ],
-    ]));
+      ]),
+    );
     expect(nothingPaid.activeIncome).toBe("0.00");
     expect(nothingPaid.activeTaggedPremium).toBe("0.00");
   });

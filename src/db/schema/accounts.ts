@@ -1,4 +1,4 @@
-import { pgTable, uuid, text, numeric, integer, date, timestamp, jsonb } from "drizzle-orm/pg-core";
+import { pgTable, uuid, text, numeric, integer, date, timestamp, jsonb, boolean } from "drizzle-orm/pg-core";
 import { payableCategoryEnum, invoiceStatusEnum } from "./enums";
 import { profiles, teams } from "./auth";
 import { clients } from "./clients";
@@ -24,6 +24,8 @@ export const receivables = pgTable("receivables", {
   installmentCount: integer("installment_count").notNull().default(1),
   firstDueDate: date("first_due_date"),
   status: text("status").notNull().default("open"),
+  /** Direct-to-insurer deals do not count as company receivables in Accounts. */
+  excludedFromReceivable: boolean("excluded_from_receivable").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
