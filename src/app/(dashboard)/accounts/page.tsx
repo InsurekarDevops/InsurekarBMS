@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import Decimal from "decimal.js";
 import { sql } from "drizzle-orm";
@@ -82,20 +81,6 @@ export default async function AccountsDashboardPage() {
     { label: "Total Expenses", value: fmtPKR(Number(totalExpenses.toFixed(2))) },
   ];
 
-  const navLinks = [
-    { href: "/accounts/receivables", label: "Premium Receivables" },
-    { href: "/accounts/payables", label: "Payables" },
-    { href: "/accounts/sales", label: "Sales" },
-    { href: "/accounts/tax", label: "Tax" },
-    { href: "/accounts/b2b", label: "B2B Commission" },
-    { href: "/accounts/installments", label: "Installments" },
-    { href: "/accounts/invoices", label: "Invoices" },
-    { href: "/accounts/approvals", label: "Invoice Approvals" },
-    { href: "/accounts/payments", label: "Payments" },
-    { href: "/accounts/expenses", label: "Expense Ledger" },
-    { href: "/accounts/reports", label: "Finance Reports" },
-  ];
-
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-6">
       <div>
@@ -103,18 +88,6 @@ export default async function AccountsDashboardPage() {
         <p className="text-sm text-muted-foreground">
           Receivables, payables, tax, installments, and collection overview.
         </p>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {navLinks.map((n) => (
-          <Link
-            key={n.href}
-            href={n.href}
-            className="rounded-md border bg-card px-3 py-1.5 text-xs font-medium hover:bg-muted transition-colors"
-          >
-            {n.label}
-          </Link>
-        ))}
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">

@@ -89,7 +89,11 @@ export function NewDealClient({
   const [companyId, setCompanyId] = useState("");
   const [typeId, setTypeId] = useState("");
   const [sourceId, setSourceId] = useState("");
-  const [assignedDoId, setAssignedDoId] = useState(role === "do" ? currentUserId : "");
+  const [assignedDoId, setAssignedDoId] = useState(
+    // A Team Lead's own deals are theirs unless they hand them to a DO, which
+    // is exactly what the server does with an empty producer.
+    role === "do" || role === "team_lead" ? currentUserId : "",
+  );
   const [grossPremium, setGrossPremium] = useState("0");
   const [netPremium, setNetPremium] = useState("0");
   const [commissionPct, setCommissionPct] = useState("0");

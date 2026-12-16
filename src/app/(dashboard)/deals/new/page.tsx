@@ -63,11 +63,20 @@ export default async function NewDealPage() {
       .orderBy(asc(leadSources.name)),
     scope.all
       ? db.select().from(profiles).orderBy(asc(profiles.fullName))
-      : scope.role === "team_lead" && scope.ledTeamIds.length > 0
+      : scope.role === "team_lead"
         ? db
             .select()
             .from(profiles)
-            .where(inArray(profiles.teamId, scope.ledTeamIds))
+            // A Team Lead keeps their own deals, so they must be selectable
+            // even before any team is attached to them.
+            .where(
+              scope.ledTeamIds.length > 0
+                ? or(
+                    inArray(profiles.teamId, scope.ledTeamIds),
+                    eq(profiles.id, scope.profileId),
+                  )
+                : eq(profiles.id, scope.profileId),
+            )
             .orderBy(asc(profiles.fullName))
         : Promise.resolve([]),
     db.query.appSettings.findFirst({

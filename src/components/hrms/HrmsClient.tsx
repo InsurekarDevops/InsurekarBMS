@@ -594,7 +594,7 @@ export function HrmsClient({
 
     setPrKpiRows([
       {
-        name: "Tagged premium vs target",
+        name: "Won gross premium vs target",
         weight: "40",
         managerScore: String(Math.round(achievement)),
         selfScore: String(Math.round(achievement)),
@@ -615,10 +615,15 @@ export function HrmsClient({
 
     setPrOkrRows([
       {
-        objective: "Achieve tagged premium target",
-        keyResult: "Tagged premium vs assigned quarterly target",
-        target: att.target !== "0.00" ? att.target : att.wonTagged,
-        actual: att.wonTagged,
+        // Targets are set (and achievement % is computed) in gross premium, so
+        // the OKR must compare the same figure. It used to measure tagged
+        // premium - a recognised-income derivative that is always smaller than
+        // gross - against a gross target, so the same person looked on/off
+        // track depending on which screen you opened.
+        objective: "Achieve gross premium target",
+        keyResult: "Won gross premium vs assigned quarterly target",
+        target: att.target !== "0.00" ? att.target : att.wonGross,
+        actual: att.wonGross,
       },
       {
         objective: "Grow revenue against compensation",

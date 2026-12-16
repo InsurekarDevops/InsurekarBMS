@@ -6,6 +6,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { tasks, tickets } from "@/db/schema";
 import { requireSession } from "@/lib/rbac";
+import { assertDealAccess } from "@/lib/deal-access";
 import { safeActionHandler } from "@/lib/safe-action";
 import {
   buildTicketNumber,
@@ -56,6 +57,10 @@ export async function createTaskAction(input: z.infer<typeof CreateTaskSchema>) 
   return safeActionHandler(async () => {
     const session = await requireSession();
     const parsed = CreateTaskSchema.parse(input);
+
+    // A task can point at a deal; do not let a crafted request attach work to
+    // (or read back the number of) a deal the caller cannot see.
+    if (parsed.dealId) await assertDealAccess(parsed.dealId);
 
     const [created] = await db
       .insert(tasks)

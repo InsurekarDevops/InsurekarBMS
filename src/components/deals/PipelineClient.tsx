@@ -276,7 +276,11 @@ export function PipelineClient({
 
   const activeDealRemarks = activeDeal ? (remarksByDeal.get(activeDeal.id) ?? []) : [];
 
-  const getAmt = (d: PipelineDeal) => (canSeeFinancials ? d.grossPremium : d.taggedPremium);
+  // Pipeline value is always the deal's gross premium. Tagged premium is a
+  // recognition figure (it moves with collections and caps at the income
+  // percentage), so using it here made stage totals and funnel columns show a
+  // smaller, unrelated "business" number than the deal is actually worth.
+  const getAmt = (d: PipelineDeal) => d.grossPremium;
 
   // Exports exactly the rows the filters (and the server-side scope) allow the
   // viewer to see, with the stage included so it reads stage-wise.
@@ -291,9 +295,9 @@ export function PipelineClient({
           : "—",
         assignedDo: d.assignedDoName || "—",
         city: d.city || (d.clientId ? clientMap.get(d.clientId)?.city : null) || "—",
-        premium: canSeeFinancials ? Number(d.grossPremium || 0) : Number(d.taggedPremium || 0),
+        premium: Number(d.grossPremium || 0),
       })),
-    [filteredDeals, stageNameMap, clientMap, canSeeFinancials],
+    [filteredDeals, stageNameMap, clientMap],
   );
 
   const renderDealCard = (d: PipelineDeal) => {
@@ -391,7 +395,7 @@ export function PipelineClient({
               { key: "city", header: "City" },
               {
                 key: "premium",
-                header: canSeeFinancials ? "Gross Premium (PKR)" : "Tagged Premium (PKR)",
+                header: "Gross Premium (PKR)",
               },
             ]}
             rows={exportRows}

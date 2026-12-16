@@ -40,6 +40,59 @@ export function installmentCollected(row: InstallmentPaymentInput): Decimal {
   return row.paymentStatus === "paid" ? due : new Decimal(0);
 }
 
+/**
+ * The paid figure to store for a row: an explicit amount wins; otherwise a row
+ * flagged `paid` is collected in full. Storing 0 for a paid row (which is what
+ * the status dropdown used to send) made the next read derive "due" again, so
+ * the collection only showed after the amount was retyped by hand.
+ */
+export function resolvePaidAmount(row: InstallmentPaymentInput): Decimal {
+  const raw = row.paidAmount == null ? "" : String(row.paidAmount).trim();
+  const explicit = raw ? new Decimal(raw) : new Decimal(0);
+  if (explicit.gt(0)) return explicit;
+  return row.paymentStatus === "paid" ? installmentDue(row) : new Decimal(0);
+}
+
+/**
+ * Per-instalment collection evidence (method, references, proof, remarks).
+ *
+ * `undefined` means the submitted row did not carry the field at all (an older
+ * payload), so the stored value is kept; `""` is the user clearing it. The plan
+ * save deletes and re-inserts rows, so this is what stops evidence being wiped
+ * on every save.
+ */
+export function mergeInstallmentEvidence(
+  next: string | null | undefined,
+  previous: string | null | undefined,
+): string | null {
+  if (next === undefined) return previous ?? null;
+  if (next === null) return null;
+  const trimmed = next.trim();
+  return trimmed ? trimmed : null;
+}
+
+/**
+ * The method / reference to book against Accounts for a plan save: the highest
+ * instalment that actually recorded one, so the ledger shows what the user
+ * typed on the row instead of a guess from the deal header.
+ */
+export function latestCollectionEvidence<
+  T extends {
+    paymentMode?: string | null;
+    transactionReference?: string | null;
+    installmentNumber?: number;
+  },
+>(rows: T[]): { paymentMode: string | null; transactionReference: string | null } {
+  const withEvidence = rows
+    .filter((row) => row.paymentMode || row.transactionReference)
+    .sort((a, b) => (a.installmentNumber ?? 0) - (b.installmentNumber ?? 0));
+  const last = withEvidence[withEvidence.length - 1];
+  return {
+    paymentMode: last?.paymentMode ?? null,
+    transactionReference: last?.transactionReference ?? null,
+  };
+}
+
 /** Still owed on this instalment. */
 export function installmentOutstanding(row: InstallmentPaymentInput): Decimal {
   return Decimal.max(0, installmentDue(row).minus(installmentCollected(row)));

@@ -57,11 +57,11 @@ import {
 } from "@/actions/documents.actions";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { fmtDate, fmtPKR } from "@/lib/format";
+import { todayInKarachi } from "@/lib/notifications";
 import { calculateDealFinancials } from "@/lib/calc";
 import { installmentCollected } from "@/lib/installments";
 import type { UserRole } from "@/lib/rbac";
 
-import { todayInKarachi } from "@/lib/notifications";
 const MONTH_NAMES = [
   "Jan",
   "Feb",
@@ -75,6 +75,16 @@ const MONTH_NAMES = [
   "Oct",
   "Nov",
   "Dec",
+];
+
+/** Free-text payment modes; the accounting mapper matches on these keywords. */
+const PAYMENT_METHOD_OPTIONS = [
+  "Bank Transfer",
+  "IBFT",
+  "Cheque",
+  "Cash",
+  "Online",
+  "Other",
 ];
 
 function formatTaggedMonth(
@@ -177,6 +187,12 @@ interface InstalmentRow {
   paymentStatus: string;
   taggedMonth: number | null;
   taggedYear: number | null;
+  /** Collection evidence recorded with the instalment. */
+  paymentMode: string | null;
+  transactionReference: string | null;
+  paymentReference: string | null;
+  receiptUrl: string | null;
+  paymentRemarks: string | null;
 }
 
 interface EditableInstalment {
@@ -189,6 +205,11 @@ interface EditableInstalment {
   paymentStatus: "paid" | "due" | "partial" | "overdue";
   taggedMonth: number | null;
   taggedYear: number | null;
+  paymentMode: string;
+  transactionReference: string;
+  paymentReference: string;
+  receiptUrl: string;
+  paymentRemarks: string;
 }
 
 interface DealDetailProps {
@@ -373,9 +394,16 @@ export function DealDetailClient({
               : "due",
       taggedMonth: i.taggedMonth,
       taggedYear: i.taggedYear,
+      paymentMode: i.paymentMode ?? "",
+      transactionReference: i.transactionReference ?? "",
+      paymentReference: i.paymentReference ?? "",
+      receiptUrl: i.receiptUrl ?? "",
+      paymentRemarks: i.paymentRemarks ?? "",
     })),
   );
   const [savingPlan, setSavingPlan] = useState(false);
+  const [paymentRowIndex, setPaymentRowIndex] = useState<number | null>(null);
+  const [proofBusy, setProofBusy] = useState(false);
   const [underwrittenPremium, setUnderwrittenPremium] = useState(deal.underwrittenPremium ?? "");
 
   const handleStageChange = async (nextStageId: string) => {
@@ -453,6 +481,33 @@ export function DealDetailClient({
     router.refresh();
   };
 
+  const updateRowField = (index: number, patch: Partial<EditableInstalment>) =>
+    setRows((prev) => prev.map((item, i) => (i === index ? { ...item, ...patch } : item)));
+
+  /**
+   * Receipts live in private storage. The uploaded key is kept on the row and
+   * persisted with the plan; viewing goes through the scope-checked
+   * `/api/documents/file` route rather than a public URL.
+   */
+  const handleProofUpload = async (file: File) => {
+    if (paymentRowIndex === null) return;
+    const index = paymentRowIndex;
+    setProofBusy(true);
+    const res = await uploadDocumentToR2({
+      file,
+      folder: "deals",
+      entityId: deal.id,
+      docType: "Instalment Receipt",
+    });
+    setProofBusy(false);
+    if (res.error || !res.key) {
+      toast.error(res.error ?? "Upload failed");
+      return;
+    }
+    updateRowField(index, { receiptUrl: res.key });
+    toast.success("Proof attached. Save the instalment plan to keep it.");
+  };
+
   const handleSavePlan = async () => {
     for (let idx = 0; idx < rows.length; idx++) {
       if (!/^\d+(\.\d{1,4})?$/.test(rows[idx].amount.trim())) {
@@ -473,6 +528,11 @@ export function DealDetailClient({
         paymentStatus: r.paymentStatus,
         taggedMonth: r.taggedMonth,
         taggedYear: r.taggedYear,
+        paymentMode: r.paymentMode.trim() || null,
+        transactionReference: r.transactionReference.trim() || null,
+        paymentReference: r.paymentReference.trim() || null,
+        receiptUrl: r.receiptUrl.trim() || null,
+        paymentRemarks: r.paymentRemarks.trim() || null,
       })),
       underwrittenPremium:
         canManage && underwrittenPremium.trim() ? underwrittenPremium.trim() : undefined,
@@ -917,20 +977,43 @@ export function DealDetailClient({
                           }
                           className="text-right tabular-nums"
                         />
+                        {/* Method / reference / proof for this collection. Kept
+                            on one extra line so the table layout is unchanged. */}
+                        <button
+                          type="button"
+                          className="mt-1 block text-left text-xs text-muted-foreground underline decoration-muted-foreground/40 underline-offset-2 hover:text-foreground"
+                          onClick={() => setPaymentRowIndex(idx)}
+                        >
+                          {[row.paymentMode, row.transactionReference].filter(Boolean).join(" · ") ||
+                            (row.receiptUrl ? "Proof attached" : "Add method / proof")}
+                        </button>
                       </td>
                       <td className="py-3 px-3 min-w-[130px]">
                         <Select
                           value={row.paymentStatus}
                           onValueChange={(v) =>
                             setRows((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? {
-                                      ...item,
-                                      paymentStatus: v as EditableInstalment["paymentStatus"],
-                                    }
-                                  : item,
-                              ),
+                              prev.map((item, i) => {
+                                if (i !== idx) return item;
+                                const nextStatus = v as EditableInstalment["paymentStatus"];
+                                // Marking a period Paid means "collected in full".
+                                // Leaving the amount at 0 used to save it as
+                                // "due", so the money only landed in Accounts
+                                // after the amount was retyped by hand.
+                                const collected = Number(item.paidAmount || "0");
+                                return {
+                                  ...item,
+                                  paymentStatus: nextStatus,
+                                  paidAmount:
+                                    nextStatus === "paid" && !(collected > 0)
+                                      ? item.amount
+                                      : item.paidAmount,
+                                  paidDate:
+                                    nextStatus === "paid" && !item.paidDate
+                                      ? todayInKarachi()
+                                      : item.paidDate,
+                                };
+                              }),
                             )
                           }
                         >
@@ -987,6 +1070,11 @@ export function DealDetailClient({
                     paymentStatus: "due",
                     taggedMonth: null,
                     taggedYear: null,
+                    paymentMode: "",
+                    transactionReference: "",
+                    paymentReference: "",
+                    receiptUrl: "",
+                    paymentRemarks: "",
                   },
                 ])
               }
@@ -1561,6 +1649,124 @@ export function DealDetailClient({
           previewUrl={`/api/documents/file?dealDocumentId=${previewDoc.id}`}
           downloadUrl={`/api/documents/file?dealDocumentId=${previewDoc.id}&download=1`}
         />
+      )}
+      {paymentRowIndex !== null && rows[paymentRowIndex] && (
+        <Dialog
+          open
+          onOpenChange={(v) => {
+            if (!v) setPaymentRowIndex(null);
+          }}
+        >
+          <DialogContent className="sm:max-w-[520px]">
+            <DialogHeader>
+              <DialogTitle>
+                Payment Details —{" "}
+                {rows[paymentRowIndex].label || `Instalment ${paymentRowIndex + 1}`}
+              </DialogTitle>
+              <DialogDescription>
+                Method, reference and proof for this collection. They are stored with the plan when
+                you press Save Instalment Plan.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label>Payment Method</Label>
+                <Select
+                  value={rows[paymentRowIndex].paymentMode}
+                  onValueChange={(v) => updateRowField(paymentRowIndex, { paymentMode: v })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select method" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {PAYMENT_METHOD_OPTIONS.map((mode) => (
+                      <SelectItem key={mode} value={mode}>
+                        {mode}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Transaction Reference</Label>
+                  <Input
+                    value={rows[paymentRowIndex].transactionReference}
+                    onChange={(e) =>
+                      updateRowField(paymentRowIndex, { transactionReference: e.target.value })
+                    }
+                    placeholder="TID / IBFT ref"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Cheque / Payment Reference</Label>
+                  <Input
+                    value={rows[paymentRowIndex].paymentReference}
+                    onChange={(e) =>
+                      updateRowField(paymentRowIndex, { paymentReference: e.target.value })
+                    }
+                    placeholder="Cheque no. or voucher"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <Label>Remarks</Label>
+                <Input
+                  value={rows[paymentRowIndex].paymentRemarks}
+                  onChange={(e) =>
+                    updateRowField(paymentRowIndex, { paymentRemarks: e.target.value })
+                  }
+                  placeholder="Optional collection notes"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Receipt / Proof</Label>
+                {rows[paymentRowIndex].receiptUrl ? (
+                  <div className="flex items-center gap-3 text-xs">
+                    <a
+                      className="underline underline-offset-2 hover:text-foreground"
+                      href={`/api/documents/file?key=${encodeURIComponent(
+                        rows[paymentRowIndex].receiptUrl,
+                      )}&name=receipt`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      View proof
+                    </a>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs text-muted-foreground hover:text-destructive"
+                      onClick={() => updateRowField(paymentRowIndex, { receiptUrl: "" })}
+                    >
+                      Remove
+                    </Button>
+                  </div>
+                ) : (
+                  <Input
+                    type="file"
+                    accept=".pdf,.png,.jpg,.jpeg,.webp"
+                    disabled={proofBusy}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) void handleProofUpload(file);
+                    }}
+                  />
+                )}
+                {proofBusy && (
+                  <p className="text-xs text-muted-foreground">Uploading proof...</p>
+                )}
+              </div>
+            </div>
+            <DialogFooter>
+              <Button type="button" onClick={() => setPaymentRowIndex(null)}>
+                Done
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   );

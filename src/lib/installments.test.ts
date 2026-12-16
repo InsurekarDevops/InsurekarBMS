@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import {
   installmentCollected,
   installmentDue,
@@ -8,6 +8,9 @@ import {
   latestPaidDate,
   planCollectedTotal,
   planOutstandingTotal,
+  resolvePaidAmount,
+  mergeInstallmentEvidence,
+  latestCollectionEvidence,
 } from "./installments";
 
 describe("installment payment helpers", () => {
@@ -35,6 +38,28 @@ describe("installment payment helpers", () => {
     const row = { amount: "30000.00", paidAmount: "0", paymentStatus: "paid" };
     expect(installmentCollected(row).toFixed(2)).toBe("30000.00");
     expect(installmentPaymentState(row)).toBe("paid");
+  });
+
+  it("stores the full amount when a row is flagged paid without an amount", () => {
+    // Exactly what the Paid dropdown used to submit (paidAmount 0): storing 0
+    // made the next read derive "due" and left the money out of Accounts.
+    expect(
+      resolvePaidAmount({ amount: "45000.00", paidAmount: "0", paymentStatus: "paid" }).toFixed(2),
+    ).toBe("45000.00");
+    expect(
+      resolvePaidAmount({ amount: "45000.00", paidAmount: "", paymentStatus: "paid" }).toFixed(2),
+    ).toBe("45000.00");
+  });
+
+  it("keeps explicit paid amounts and leaves unpaid rows at zero", () => {
+    expect(
+      resolvePaidAmount({ amount: "100000", paidAmount: "40000", paymentStatus: "partial" }).toFixed(
+        2,
+      ),
+    ).toBe("40000.00");
+    expect(resolvePaidAmount({ amount: "100000", paidAmount: "0", paymentStatus: "due" }).toFixed(2)).toBe(
+      "0.00",
+    );
   });
 
   it("reports unpaid rows as due with the full amount outstanding", () => {
@@ -81,5 +106,40 @@ describe("plan-level totals", () => {
     expect(latestPaidDate(annual)).toBe("2026-12-15");
     expect(latestPaidDate(quarterly)).toBe("2026-08-31");
     expect(latestPaidDate([])).toBeNull();
+  });
+});
+
+describe("per-instalment collection evidence", () => {
+  it("keeps the stored value when the row does not carry the field", () => {
+    expect(mergeInstallmentEvidence(undefined, "Bank Transfer")).toBe("Bank Transfer");
+    expect(mergeInstallmentEvidence(undefined, null)).toBeNull();
+  });
+
+  it("clears the field when the user empties it", () => {
+    expect(mergeInstallmentEvidence("", "Bank Transfer")).toBeNull();
+    expect(mergeInstallmentEvidence("   ", "TID-1")).toBeNull();
+  });
+
+  it("stores the submitted text, trimmed", () => {
+    expect(mergeInstallmentEvidence(" Cheque ", "Bank Transfer")).toBe("Cheque");
+  });
+});
+
+describe("latest collection evidence", () => {
+  it("uses the highest instalment that recorded a method or reference", () => {
+    expect(
+      latestCollectionEvidence([
+        { installmentNumber: 2, paymentMode: "Cheque", transactionReference: "CHQ-2" },
+        { installmentNumber: 1, paymentMode: null, transactionReference: null },
+        { installmentNumber: 3, paymentMode: null, transactionReference: null },
+      ]),
+    ).toEqual({ paymentMode: "Cheque", transactionReference: "CHQ-2" });
+  });
+
+  it("falls back to nothing when no row recorded evidence", () => {
+    expect(latestCollectionEvidence([{ installmentNumber: 1 }])).toEqual({
+      paymentMode: null,
+      transactionReference: null,
+    });
   });
 });

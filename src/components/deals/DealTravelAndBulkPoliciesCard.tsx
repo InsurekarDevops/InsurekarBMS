@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
-import { Check, Clock, Download, Plus, Trash2 } from "lucide-react";
+import { Check, Clock, Download, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
   addDealPolicyAction,
@@ -13,6 +13,7 @@ import {
   deleteDealPolicyAction,
   deleteTravelPostingRowAction,
   deleteTravelTransferAction,
+  importTravelPostingRowsAction,
   setTravelPostingSentStatusAction,
 } from "@/actions/travel-posting.actions";
 import { Badge } from "@/components/ui/badge";
@@ -27,6 +28,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
+import { parseTravelWorkbook } from "@/lib/travel-import";
 import type { TravelTransferMode } from "@/components/deals/TravelBulkPolicies";
 
 import { todayInKarachi } from "@/lib/notifications";
@@ -87,6 +89,7 @@ export function DealTravelAndBulkPoliciesCard({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [importing, setImporting] = useState(false);
 
   const [travelAgent, setTravelAgent] = useState("");
   const [policyNumber, setPolicyNumber] = useState("");
@@ -149,6 +152,59 @@ export function DealTravelAndBulkPoliciesCard({
       setTravelRemarks("");
       router.refresh();
     });
+  };
+
+  /**
+   * Bulk import straight onto the saved deal: the New Deal form already reads
+   * an agent's workbook, and this reuses that exact parser so the same sheet
+   * lands in Travel Posting without retyping it row by row.
+   */
+  const handleImportWorkbook = async (file: File) => {
+    if (importing) return;
+    setImporting(true);
+    try {
+      const result = parseTravelWorkbook(await file.arrayBuffer());
+      if (result.error) {
+        toast.error(result.error);
+        return;
+      }
+      const res = await importTravelPostingRowsAction({
+        dealId,
+        rows: result.policies.map((row) => ({
+          travelAgent: row.travelAgentName,
+          policyNumber: row.policyNumber || null,
+          premium: row.premium || "0",
+          commissionPercentage: row.commissionPercentage || "0",
+          remarks: null,
+        })),
+        transfers: result.transfers.map((transfer) => ({
+          // Sheets commonly list transfers without a date; the row is still
+          // real money, so it is booked on the import date rather than dropped.
+          transferDate: transfer.transferDate || todayInKarachi(),
+          transferMode: transfer.transferMode,
+          transferRef: transfer.transferRef || null,
+          amount: transfer.amount || "0",
+          remarks: transfer.remarks || null,
+        })),
+      });
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      const imported = res.data;
+      const parts = [
+        `${imported?.importedRows ?? 0} travel ${imported?.importedRows === 1 ? "row" : "rows"}`,
+      ];
+      if (imported?.importedTransfers) {
+        parts.push(`${imported.importedTransfers} transfers`);
+      }
+      toast.success(
+        `Imported ${parts.join(" and ")}${imported?.skipped ? ` (${imported.skipped} incomplete rows skipped)` : ""}.`,
+      );
+      router.refresh();
+    } finally {
+      setImporting(false);
+    }
   };
 
   const handleExportCsv = () => {
@@ -288,6 +344,23 @@ export function DealTravelAndBulkPoliciesCard({
                   Approve &gt;45%
                 </Button>
               )}
+              <label className="inline-flex items-center cursor-pointer">
+                <input
+                  type="file"
+                  accept=".xlsx,.xls,.csv"
+                  className="hidden"
+                  disabled={isPending || importing}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = "";
+                    if (file) void handleImportWorkbook(file);
+                  }}
+                />
+                <span className="inline-flex items-center justify-center rounded-md border border-input bg-background px-3 h-8 text-xs font-medium hover:bg-accent hover:text-accent-foreground">
+                  <Upload className="h-3.5 w-3.5 mr-1" />
+                  {importing ? "Importing..." : "Import Excel"}
+                </span>
+              </label>
               <Button size="sm" variant="outline" onClick={handleExportCsv}>
                 <Download className="h-3.5 w-3.5 mr-1" />
                 Export CSV

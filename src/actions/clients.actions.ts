@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 
 import { revalidatePath } from "next/cache";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -12,49 +12,14 @@ import {
   requireSession,
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
-
-const CreateClientSchema = z.object({
-  clientType: z.enum(["corporate", "individual"]).default("corporate"),
-  companyName: z.string().trim().min(1, "Validation: Company/Client name is required"),
-  fullName: z.string().trim().optional().nullable(),
-  cnic: z.string().trim().optional().nullable(),
-  ntn: z.string().trim().optional().nullable(),
-  phone: z.string().trim().optional().nullable(),
-  email: z.string().email().optional().nullable().or(z.literal("")),
-  address: z.string().trim().optional().nullable(),
-  city: z.string().trim().optional().nullable(),
-  industry: z.string().trim().optional().nullable(),
-  notes: z.string().trim().optional().nullable(),
-  renewalDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid renewal date")
-    .optional()
-    .nullable()
-    .or(z.literal("")),
-  // Point of contact — kept separate from the client's own phone/email so the
-  // person we actually call is not confused with the company switchboard.
-  pocName: z.string().trim().max(120).optional().nullable(),
-  pocNumber: z.string().trim().max(40).optional().nullable(),
-  pocEmail: z
-    .string()
-    .trim()
-    .email("Validation: Invalid POC email")
-    .max(160)
-    .optional()
-    .nullable()
-    .or(z.literal("")),
-  pocDesignation: z.string().trim().max(120).optional().nullable(),
-  pocDepartment: z.string().trim().max(120).optional().nullable(),
-  pocAddress: z.string().trim().max(500).optional().nullable(),
-});
-
-const UpdateClientDeltaSchema = z.object({
-  id: z.string().uuid("Validation: Invalid client ID"),
-  changes: CreateClientSchema.partial(),
-});
+import {
+  CreateClientSchema,
+  UpdateClientDeltaSchema,
+  type ClientDeltaChanges,
+} from "@/lib/client-edit";
 
 /** Only the changed fields, as accepted by {@link updateClientDeltaAction}. */
-export type ClientDeltaChanges = z.infer<typeof UpdateClientDeltaSchema>["changes"];
+export type { ClientDeltaChanges };
 
 export async function createClientAction(input: z.infer<typeof CreateClientSchema>) {
   return safeActionHandler(async () => {

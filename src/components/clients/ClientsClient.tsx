@@ -48,6 +48,7 @@ export interface ClientListItem {
   pocEmail: string | null;
   pocDesignation: string | null;
   pocDepartment: string | null;
+  pocAddress: string | null;
   city: string | null;
   renewalDate: string | null;
   createdAt: string;
@@ -70,7 +71,8 @@ type EditableKey =
   | "pocNumber"
   | "pocEmail"
   | "pocDesignation"
-  | "pocDepartment";
+  | "pocDepartment"
+  | "pocAddress";
 
 const EDITABLE_FIELDS: {
   key: EditableKey;
@@ -93,6 +95,7 @@ const EDITABLE_FIELDS: {
   { key: "pocEmail", label: "POC Email", type: "email" },
   { key: "pocDesignation", label: "POC Designation" },
   { key: "pocDepartment", label: "POC Department" },
+  { key: "pocAddress", label: "POC Address", wide: true },
 ];
 
 export function ClientsClient({
@@ -181,6 +184,7 @@ export function ClientsClient({
   const [pocEmail, setPocEmail] = useState("");
   const [pocDesignation, setPocDesignation] = useState("");
   const [pocDepartment, setPocDepartment] = useState("");
+  const [pocAddress, setPocAddress] = useState("");
 
   const corporateCount = typeCounts?.corporate ?? 0;
   const individualCount = typeCounts?.individual ?? 0;
@@ -280,6 +284,7 @@ export function ClientsClient({
     setPocEmail("");
     setPocDesignation("");
     setPocDepartment("");
+    setPocAddress("");
   };
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -312,6 +317,7 @@ export function ClientsClient({
       pocEmail: pocEmail.trim() || null,
       pocDesignation: pocDesignation.trim() || null,
       pocDepartment: pocDepartment.trim() || null,
+      pocAddress: pocAddress.trim() || null,
     });
     setBusy(false);
 
@@ -583,6 +589,15 @@ export function ClientsClient({
                     onChange={(e) => setPocDepartment(e.target.value)}
                   />
                 </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="c-poc-address">POC Address</Label>
+                  <Input
+                    id="c-poc-address"
+                    value={pocAddress}
+                    onChange={(e) => setPocAddress(e.target.value)}
+                    placeholder="Where to reach the contact"
+                  />
+                </div>
               </div>
             </div>
 
@@ -655,7 +670,10 @@ export function ClientsClient({
               <span className="text-sm font-medium">Point of Contact</span>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {EDITABLE_FIELDS.filter((f) => f.key.startsWith("poc")).map((field) => (
-                  <div key={field.key} className="space-y-1.5">
+                  <div
+                    key={field.key}
+                    className={field.wide ? "space-y-1.5 sm:col-span-2" : "space-y-1.5"}
+                  >
                     <Label htmlFor={`e-${field.key}`}>{field.label}</Label>
                     <Input
                       id={`e-${field.key}`}
@@ -712,7 +730,14 @@ export function ClientsClient({
               {filtered.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="font-semibold text-foreground">
-                    {c.companyName || c.fullName || "—"}
+                    <div>{c.companyName || c.fullName || "—"}</div>
+                    {(c.pocName || c.pocDesignation) && (
+                      <div className="text-xs font-normal text-muted-foreground truncate max-w-[220px]">
+                        {c.pocName}
+                        {c.pocName && c.pocDesignation ? " · " : ""}
+                        {c.pocDesignation}
+                      </div>
+                    )}
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={c.clientType} />

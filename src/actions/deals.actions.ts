@@ -33,6 +33,7 @@ import {
 } from "@/lib/rbac";
 import { levelAllows } from "@/lib/permissions";
 import { safeActionHandler } from "@/lib/safe-action";
+import { resolveDealProducer } from "@/lib/deal-assignment";
 import {
   allocateNetPremium,
   deriveTaggedPeriod,
@@ -46,7 +47,10 @@ import {
   installmentPaymentState,
   isPlanFullyPaid,
   latestPaidDate,
+  mergeInstallmentEvidence,
+  latestCollectionEvidence,
   planCollectedTotal,
+  resolvePaidAmount,
 } from "@/lib/installments";
 import { getDealCorrectionField, isCorrectableDealField } from "@/lib/deal-correction";
 import { toDateInput } from "@/lib/format";
@@ -361,7 +365,34 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
     // user creating a deal no longer becomes the DO by default: with no DO
     // chosen the deal lands unassigned so the Team Lead decides who owns it
     // (/leads/unassigned).
-    const assignedDoId = session.role === "do" ? session.profileId : (parsed.assignedDoId ?? null);
+    //
+    // A Team Lead is different: they work their own deals too, so with nobody
+    // chosen the deal is their own production (`assignedTo || user.id`, the
+    // same rule as the old app) instead of silently landing unassigned. When
+    // they do pick a DO it must be someone on a team they lead — otherwise a
+    // crafted request could credit production to any employee.
+    const producer = resolveDealProducer({
+      role: session.role,
+      profileId: session.profileId,
+      requestedDoId: parsed.assignedDoId,
+    });
+    const assignedDoId = producer.assignedDoId;
+
+    // Only a Team Lead's pick needs the team check; the pure helper decides
+    // *whether* to check, the database confirms the person exists and belongs
+    // to a team the caller leads.
+    if (producer.validateTeam && assignedDoId) {
+      const ownTeamIds = new Set(
+        [...scope.ledTeamIds, scope.teamId].filter((id): id is string => Boolean(id)),
+      );
+      const target = await db.query.profiles.findFirst({
+        where: eq(profiles.id, assignedDoId),
+        columns: { id: true, teamId: true },
+      });
+      if (!target || !target.teamId || !ownTeamIds.has(target.teamId)) {
+        throw new Error("Forbidden: You can only assign a deal to a DO on your own team.");
+      }
+    }
 
     const doProfile = assignedDoId
       ? await db.query.profiles.findFirst({
@@ -369,6 +400,12 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
           with: { team: true },
         })
       : undefined;
+
+    // A posted producer must be a real profile; otherwise the deal would fail
+    // on the foreign key with an opaque database error.
+    if (assignedDoId && !doProfile) {
+      throw new Error("Validation: The selected DO does not exist.");
+    }
 
     // 6. Snapshot base_percentage immutably at deal creation
     const baseSetting = await db.query.appSettings.findFirst({
@@ -436,7 +473,12 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             sourceId: parsed.sourceId ?? null,
             assignedDoId,
             teamId: doProfile?.teamId ?? session.teamId,
-            teamLeadId: doProfile?.team?.leadId ?? null,
+            // A Team Lead creating a deal supervises it, whether they kept it
+            // for themselves or handed it to one of their DOs.
+            teamLeadId:
+              session.role === "team_lead"
+                ? session.profileId
+                : (doProfile?.team?.leadId ?? null),
             city: parsed.city ?? null,
 
             // Financial fields (bulk totals are derived server-side from the rows)
@@ -933,6 +975,34 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
       { userId: scope.profileId, role: scope.role },
     );
 
+    // The database creates the receivable when a deal turns Won. If the plan
+    // already collected part of the premium, book that money now instead of
+    // leaving the receivable open until the plan is saved again.
+    if (targetStage?.isWon) {
+      const planRows = await db
+        .select()
+        .from(dealInstallments)
+        .where(eq(dealInstallments.dealId, parsed.dealId));
+      const planCollected = planCollectedTotal(planRows);
+      if (planCollected.gt(0)) {
+        const settlement = await postPlanCollectionToReceivable({
+          dealId: parsed.dealId,
+          collected: planCollected,
+          collectedOn: latestPaidDate(planRows) ?? todayInKarachi(),
+          paymentMode: updated?.paymentMode ?? existing.paymentMode ?? null,
+          transactionReference:
+            updated?.transactionReference ?? existing.transactionReference ?? null,
+          actorId: scope.profileId,
+          notes: "Recorded from the deal's instalment plan when the deal was marked Won.",
+        });
+        if (settlement.posted) {
+          revalidatePath("/accounts/installments");
+          revalidatePath("/accounts/receivables");
+          revalidatePath("/accounts/payments");
+        }
+      }
+    }
+
     revalidatePath(`/deals/${parsed.dealId}`);
     revalidatePath("/deals");
     revalidatePath("/dashboard");
@@ -1357,6 +1427,14 @@ const SaveInstalmentRowSchema = z.object({
   paidDate: z.string().optional().nullable(),
   paidAmount: MoneyStringSchema.optional().nullable(),
   paymentStatus: z.enum(["pending", "paid", "partial", "overdue", "due"]).default("due"),
+  // Per-instalment collection evidence. The columns already existed but were
+  // never written, so every save wiped them: a claim of "paid" had no method,
+  // reference or proof behind it.
+  paymentMode: z.string().trim().max(40).optional().nullable(),
+  transactionReference: z.string().trim().max(120).optional().nullable(),
+  paymentReference: z.string().trim().max(120).optional().nullable(),
+  receiptUrl: z.string().trim().max(500).optional().nullable(),
+  paymentRemarks: z.string().trim().max(500).optional().nullable(),
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
 });
@@ -1440,9 +1518,14 @@ export async function saveDealInstallmentsAction(
         parsed.installments.map((row, idx) => {
           const prev = row.id ? existingById.get(row.id) : undefined;
           const amt = new Decimal(row.amount).toFixed(2);
-          const paidAmtDec = new Decimal(
-            row.paidAmount ?? (row.paymentStatus === "paid" ? amt : "0"),
-          );
+          // "Paid" is the instruction, the amount is its default (see
+          // resolvePaidAmount): the status dropdown sends 0, and saving that
+          // back used to turn a paid period into "due" until it was retyped.
+          const paidAmtDec = resolvePaidAmount({
+            amount: amt,
+            paidAmount: row.paidAmount,
+            paymentStatus: row.paymentStatus,
+          });
           // One shared definition of paid/partial/due (src/lib/installments.ts).
           const state = installmentPaymentState({
             amount: amt,
@@ -1477,6 +1560,19 @@ export async function saveDealInstallmentsAction(
             collectionStatus: state,
             dueDate: row.dueDate || null,
             paidDate: effectivePaidDate,
+            // `undefined` means "row did not carry the field" (e.g. an older
+            // client), whereas "" is the user clearing it.
+            paymentMode: mergeInstallmentEvidence(row.paymentMode, prev?.paymentMode),
+            transactionReference: mergeInstallmentEvidence(
+              row.transactionReference,
+              prev?.transactionReference,
+            ),
+            paymentReference: mergeInstallmentEvidence(
+              row.paymentReference,
+              prev?.paymentReference,
+            ),
+            receiptUrl: mergeInstallmentEvidence(row.receiptUrl, prev?.receiptUrl),
+            paymentRemarks: mergeInstallmentEvidence(row.paymentRemarks, prev?.paymentRemarks),
             taggedMonth: isPaid ? (row.taggedMonth ?? derived.taggedMonth) : null,
             taggedYear: isPaid ? (row.taggedYear ?? derived.taggedYear) : null,
             createdBy: scope.profileId,
@@ -1626,6 +1722,38 @@ export async function saveDealInstallmentsAction(
       }
     }
 
+    // Whatever the stage, money the plan says was collected is real money and
+    // must reach Accounts. This used to run only for a fully paid plan saved by
+    // Admin/Management, so a paid annual deal (or any partial collection) kept
+    // showing as outstanding until someone retyped the amount. The helper books
+    // only the difference against the receivable, so it cannot double-post what
+    // the Won promotion above already recorded.
+    const planCollected = planCollectedTotal(savedPlan);
+    if (planCollected.gt(0)) {
+      // Prefer the method / reference recorded on the instalment rows; the
+      // deal header is only a fallback for plans saved before that existed.
+      const evidence = latestCollectionEvidence(savedPlan);
+      const settlement = await postPlanCollectionToReceivable({
+        dealId: parsed.dealId,
+        collected: planCollected,
+        collectedOn: latestPaidDate(savedPlan) ?? todayInKarachi(),
+        paymentMode: evidence.paymentMode ?? existingDeal.paymentMode,
+        transactionReference: evidence.transactionReference ?? existingDeal.transactionReference,
+        actorId: scope.profileId,
+        notes: "Recorded from the deal's instalment plan.",
+      });
+      if (settlement.posted) {
+        message = `Plan saved and Rs ${settlement.amount} recorded as received.`;
+        revalidatePath("/dashboard");
+        revalidateTag("dashboard", { expire: 0 });
+        revalidatePath("/accounts/installments");
+        revalidatePath("/accounts/receivables");
+        revalidatePath("/accounts/payments");
+      } else if (settlement.denied) {
+        message ??= `Plan saved and collected Rs ${planCollected.toFixed(2)}. Accounts must record the receipt (you cannot post payments).`;
+      }
+    }
+
     revalidatePath(`/deals/${parsed.dealId}`);
     revalidatePath("/deals");
     revalidatePath("/accounts/installments");
@@ -1644,6 +1772,76 @@ function toPaymentMethod(
   if (value.includes("online") || value.includes("card")) return "online";
   if (value.includes("bank")) return "bank_transfer";
   return "other";
+}
+
+/**
+ * Books what an instalment plan says has been collected against the deal's
+ * receivable, through a real `payments` row so the FIFO / commission-payable
+ * triggers run instead of the figures being rewritten.
+ *
+ * Idempotent: only the gap between the plan total and the amount the receivable
+ * has already received is posted, so saving the same plan twice (or marking the
+ * deal Won after collecting) cannot double-count a rupee.
+ */
+async function postPlanCollectionToReceivable(params: {
+  dealId: string;
+  collected: Decimal;
+  collectedOn: string;
+  paymentMode: string | null;
+  transactionReference: string | null;
+  actorId: string;
+  notes: string;
+}): Promise<{ posted: boolean; amount?: string; denied?: boolean }> {
+  const receivable = await db.query.receivables.findFirst({
+    where: eq(receivables.dealId, params.dealId),
+  });
+  // No receivable yet: the deal is not Won, so there is nothing to settle.
+  if (!receivable) return { posted: false };
+
+  const gap = Decimal.min(
+    params.collected.minus(new Decimal(receivable.paidAmount ?? "0")),
+    new Decimal(receivable.outstandingAmount ?? "0"),
+  );
+  if (gap.lte(0)) return { posted: false };
+
+  // Posting money is an Accounts operation, never an implicit side effect of
+  // editing a plan for a role that cannot add payments.
+  const level = await getPermissionLevel("operations.payments");
+  if (!levelAllows(level, "add")) return { posted: false, denied: true };
+
+  const method = toPaymentMethod(params.paymentMode);
+  await db.transaction(async (tx) => {
+    const [payment] = await tx
+      .insert(payments)
+      .values({
+        receivableId: receivable.id,
+        amount: gap.toFixed(2),
+        paymentDate: params.collectedOn,
+        paymentMethod: method,
+        transactionReference: params.transactionReference,
+        receivedBy: params.actorId,
+        notes: params.notes,
+      })
+      .returning();
+    await tx.insert(accountsAuditLog).values({
+      entityType: "payment",
+      entityId: payment.id,
+      action: "create",
+      actorId: params.actorId,
+      newValue: {
+        receivableId: receivable.id,
+        receivableNumber: receivable.receivableNumber,
+        dealId: params.dealId,
+        amount: gap.toFixed(2),
+        paymentDate: params.collectedOn,
+        paymentMethod: method,
+        transactionReference: params.transactionReference,
+        source: "deal_installment_plan",
+      },
+    });
+  });
+
+  return { posted: true, amount: gap.toFixed(2) };
 }
 
 const AssignDealOwnerSchema = z.object({

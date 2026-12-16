@@ -118,6 +118,11 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         paymentStatus: dealInstallments.paymentStatus,
         taggedMonth: dealInstallments.taggedMonth,
         taggedYear: dealInstallments.taggedYear,
+        paymentMode: dealInstallments.paymentMode,
+        transactionReference: dealInstallments.transactionReference,
+        paymentReference: dealInstallments.paymentReference,
+        receiptUrl: dealInstallments.receiptUrl,
+        paymentRemarks: dealInstallments.paymentRemarks,
       })
       .from(dealInstallments)
       .where(eq(dealInstallments.dealId, deal.id))
@@ -404,6 +409,11 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         paymentStatus: i.paymentStatus,
         taggedMonth: i.taggedMonth,
         taggedYear: i.taggedYear,
+        paymentMode: i.paymentMode,
+        transactionReference: i.transactionReference,
+        paymentReference: i.paymentReference,
+        receiptUrl: i.receiptUrl,
+        paymentRemarks: i.paymentRemarks,
       }))}
       stageHistory={historyRows.map((h) => ({
         id: h.id,
