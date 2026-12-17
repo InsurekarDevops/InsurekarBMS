@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { appSettings, profiles } from "@/db/schema";
 import { assertAdmin, requireSession } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
+import { formatAuthProviderError, strongPasswordSchema } from "@/lib/password-policy";
 
 const UpdateProfileSchema = z.object({
   fullName: z.string().trim().min(1, "Validation: Full name is required").max(160),
@@ -52,7 +53,7 @@ export async function updateMyProfileAction(input: z.infer<typeof UpdateProfileS
 const ChangePasswordSchema = z
   .object({
     currentPassword: z.string().min(1, "Validation: Current password is required"),
-    newPassword: z.string().min(8, "Validation: Password must be at least 8 characters").max(128),
+    newPassword: strongPasswordSchema,
     confirmPassword: z.string().min(1, "Validation: Confirm password is required"),
   })
   .refine((d) => d.newPassword === d.confirmPassword, {
@@ -93,15 +94,11 @@ export async function changeMyPasswordAction(input: z.infer<typeof ChangePasswor
         }
       }
     } catch (err) {
-      const clerkErr = err as {
-        clerkError?: boolean;
-        errors?: Array<{ longMessage?: string; message?: string }>;
-      };
-      const msg = clerkErr?.errors?.[0]?.longMessage || clerkErr?.errors?.[0]?.message;
-      if (clerkErr?.clerkError && msg) {
-        throw new Error(`Validation: ${msg}`);
-      }
-      throw err;
+      const friendly = formatAuthProviderError(
+        err,
+        "Unable to update password. Please choose a different password that meets all requirements.",
+      );
+      throw new Error(friendly.startsWith("Validation:") ? friendly : `Validation: ${friendly}`);
     }
 
     await db

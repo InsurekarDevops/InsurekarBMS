@@ -13,17 +13,11 @@ import {
   assertUserLockChangeAllowed,
   assertUserRoleChangeAllowed,
 } from "@/lib/services/user-lifecycle.service";
+import { formatAuthProviderError, strongPasswordSchema } from "@/lib/password-policy";
 
-function toClerkValidationError(err: unknown, fallback: string): Error {
-  const clerkErr = err as {
-    clerkError?: boolean;
-    errors?: Array<{ longMessage?: string; message?: string }>;
-  };
-  const msg = clerkErr?.errors?.[0]?.longMessage || clerkErr?.errors?.[0]?.message;
-  if (clerkErr?.clerkError && msg) {
-    return new Error(`Validation: ${msg}`);
-  }
-  return err instanceof Error ? err : new Error(fallback);
+function toAuthValidationError(err: unknown, fallback: string): Error {
+  const friendly = formatAuthProviderError(err, fallback);
+  return new Error(friendly.startsWith("Validation:") ? friendly : `Validation: ${friendly}`);
 }
 
 const CreateTeamSchema = z.object({
@@ -216,7 +210,7 @@ export async function deleteTeamAction(teamId: string) {
 const CreateUserSchema = z.object({
   fullName: z.string().trim().min(1, "Validation: Full name is required"),
   email: z.string().trim().email("Validation: Valid email is required"),
-  password: z.string().min(8, "Validation: Password must be at least 8 characters").max(128),
+  password: strongPasswordSchema,
   phone: z.string().trim().optional().nullable(),
   designation: z.string().trim().optional().nullable(),
   role: z.enum(["admin", "management", "team_lead", "do"]).default("do"),
@@ -304,7 +298,7 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
 
     if (priorClerkUserId && clerkMatch && priorClerkUserId !== clerkMatch.id) {
       throw new Error(
-        "Validation: This email already belongs to another Clerk identity. Resolve the duplicate first.",
+        "Validation: This email is already associated with another account. Resolve the duplicate first.",
       );
     }
     if (clerkMatch) {
@@ -348,7 +342,10 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
         });
       }
     } catch (err) {
-      throw toClerkValidationError(err, "Validation: Unable to set user password.");
+      throw toAuthValidationError(
+        err,
+        "Unable to set user password. Please choose a different password that meets all requirements.",
+      );
     }
 
     // The Clerk webhook may have created the row already (createUser fires
@@ -605,7 +602,7 @@ export async function updateUserAction(input: {
 
 const ResetUserPasswordSchema = z.object({
   userId: z.string().uuid("Validation: Invalid user ID"),
-  newPassword: z.string().min(8, "Validation: Password must be at least 8 characters").max(128),
+  newPassword: strongPasswordSchema,
 });
 
 export async function resetUserPasswordAction(input: z.infer<typeof ResetUserPasswordSchema>) {
@@ -671,7 +668,10 @@ export async function resetUserPasswordAction(input: z.infer<typeof ResetUserPas
         });
       }
     } catch (err) {
-      throw toClerkValidationError(err, "Validation: Password rejected by authentication policy.");
+      throw toAuthValidationError(
+        err,
+        "Unable to update password. Please choose a different password that meets all requirements.",
+      );
     }
 
     await db
@@ -722,7 +722,7 @@ export async function deleteUserAction(userId: string) {
         // JIT would recreate it from the `invited` metadata on the next sign-in.
         console.error("[deleteUserAction] Clerk deletion failed:", err);
         throw new Error(
-          "Validation: Could not revoke the authentication identity. The user was not deleted; retry when Clerk is reachable.",
+          "Validation: Could not revoke the authentication identity. The user was not deleted; please try again shortly.",
         );
       }
     }

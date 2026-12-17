@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { PASSWORD_POLICY_HINT, validatePassword } from "@/lib/password-policy";
 import { toast } from "sonner";
 import { Bell, Eye, EyeOff, Lock, Monitor, Shield, User } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -102,6 +103,7 @@ export function SettingsClient({
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [savingPassword, setSavingPassword] = useState(false);
 
   // Notification prefs state
@@ -131,14 +133,19 @@ export function SettingsClient({
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 8) {
-      toast.error("Password must be at least 8 characters.");
+    const policyErr = validatePassword(newPassword);
+    if (policyErr) {
+      setPasswordError(policyErr);
+      toast.error(policyErr);
       return;
     }
     if (newPassword !== confirmPassword) {
-      toast.error("Passwords do not match.");
+      const mismatchErr = "Passwords do not match.";
+      setPasswordError(mismatchErr);
+      toast.error(mismatchErr);
       return;
     }
+    setPasswordError(null);
     setSavingPassword(true);
     const res = await changeMyPasswordAction({
       currentPassword,
@@ -147,6 +154,7 @@ export function SettingsClient({
     });
     setSavingPassword(false);
     if (res.error) {
+      setPasswordError(res.error);
       toast.error(res.error);
       return;
     }
@@ -154,6 +162,7 @@ export function SettingsClient({
     setCurrentPassword("");
     setNewPassword("");
     setConfirmPassword("");
+    setPasswordError(null);
   };
 
   const handleSavePrefs = async (e: React.FormEvent) => {
@@ -275,9 +284,7 @@ export function SettingsClient({
             <CardContent className="p-6 space-y-5">
               <div>
                 <h2 className="text-base font-semibold">Change password</h2>
-                <p className="text-xs text-muted-foreground">
-                  Choose a strong password (min 8 characters).
-                </p>
+                <p className="text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
               </div>
               <form onSubmit={handleUpdatePassword} className="space-y-4">
                 <div className="space-y-1.5">
@@ -285,7 +292,10 @@ export function SettingsClient({
                   <PasswordInputField
                     id="s-current-pass"
                     value={currentPassword}
-                    onChange={setCurrentPassword}
+                    onChange={(v) => {
+                      setCurrentPassword(v);
+                      if (passwordError) setPasswordError(null);
+                    }}
                     placeholder="Enter your current password"
                   />
                 </div>
@@ -294,8 +304,11 @@ export function SettingsClient({
                   <PasswordInputField
                     id="s-new-pass"
                     value={newPassword}
-                    onChange={setNewPassword}
-                    placeholder="Minimum 8 characters"
+                    onChange={(v) => {
+                      setNewPassword(v);
+                      if (passwordError) setPasswordError(null);
+                    }}
+                    placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -303,10 +316,16 @@ export function SettingsClient({
                   <PasswordInputField
                     id="s-conf-pass"
                     value={confirmPassword}
-                    onChange={setConfirmPassword}
+                    onChange={(v) => {
+                      setConfirmPassword(v);
+                      if (passwordError) setPasswordError(null);
+                    }}
                     placeholder="Re-enter new password"
                   />
                 </div>
+                {passwordError && (
+                  <p className="text-xs font-medium text-destructive">{passwordError}</p>
+                )}
                 <Button type="submit" disabled={savingPassword}>
                   {savingPassword ? "Updating..." : "Update password"}
                 </Button>

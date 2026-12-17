@@ -976,35 +976,47 @@ export function DashboardClient({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {staffOptions.map((u) => {
-                  const userDeals = filteredDeals.filter((d) => d.assignedDoId === u.value);
-                  const um = computeUnifiedFinancialMetrics(
-                    userDeals,
-                    installments.reduce((m, i) => {
-                      const arr = m.get(i.dealId) ?? [];
-                      arr.push(i);
-                      m.set(i.dealId, arr);
-                      return m;
-                    }, new Map<string, typeof installments>()),
-                    defaultBasePercentage,
-                  );
-                  if (um.wonCount === 0 && Number(um.wonGrossPremium) === 0) return null;
-                  return (
-                    <tr key={u.value} className="hover:bg-muted/30">
-                      <td className="p-3 font-medium">{u.label}</td>
-                      <td className="p-3 text-right tabular-nums">{um.wonCount}</td>
-                      <td className="p-3 text-right tabular-nums">
-                        {fmtPKR(Number(um.wonGrossPremium))}
-                      </td>
-                      <td className="p-3 text-right tabular-nums">
-                        {fmtPKR(Number(um.wonNetPremium))}
-                      </td>
-                      <td className="p-3 text-right font-semibold tabular-nums">
-                        {fmtPKR(Number(um.wonTaggedPremium))}
-                      </td>
-                    </tr>
-                  );
-                })}
+                {(() => {
+                  const instByDeal = installments.reduce((m, i) => {
+                    const arr = m.get(i.dealId) ?? [];
+                    arr.push(i);
+                    m.set(i.dealId, arr);
+                    return m;
+                  }, new Map<string, typeof installments>());
+
+                  return staffOptions
+                    .map((u) => {
+                      const userDeals = filteredDeals.filter((d) => d.assignedDoId === u.value);
+                      const um = computeUnifiedFinancialMetrics(
+                        userDeals,
+                        instByDeal,
+                        defaultBasePercentage,
+                      );
+                      return { u, um };
+                    })
+                    .filter(({ um }) => um.wonCount > 0 || Number(um.wonGrossPremium) > 0)
+                    .sort((a, b) => {
+                      const taggedDiff =
+                        Number(b.um.wonTaggedPremium) - Number(a.um.wonTaggedPremium);
+                      if (taggedDiff !== 0) return taggedDiff;
+                      return Number(b.um.wonGrossPremium) - Number(a.um.wonGrossPremium);
+                    })
+                    .map(({ u, um }) => (
+                      <tr key={u.value} className="hover:bg-muted/30">
+                        <td className="p-3 font-medium">{u.label}</td>
+                        <td className="p-3 text-right tabular-nums">{um.wonCount}</td>
+                        <td className="p-3 text-right tabular-nums">
+                          {fmtPKR(Number(um.wonGrossPremium))}
+                        </td>
+                        <td className="p-3 text-right tabular-nums">
+                          {fmtPKR(Number(um.wonNetPremium))}
+                        </td>
+                        <td className="p-3 text-right font-semibold tabular-nums">
+                          {fmtPKR(Number(um.wonTaggedPremium))}
+                        </td>
+                      </tr>
+                    ));
+                })()}
               </tbody>
             </table>
           </CardContent>

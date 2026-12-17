@@ -8,12 +8,16 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import {
+  formatAuthProviderError,
+  PASSWORD_POLICY_HINT,
+  validatePassword,
+} from "@/lib/password-policy";
 import { toast } from "sonner";
 import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 
 function getClerkErrorMessage(err: unknown, fallback: string): string {
-  const clerkErr = err as { errors?: Array<{ longMessage?: string }> };
-  return clerkErr.errors?.[0]?.longMessage || fallback;
+  return formatAuthProviderError(err, fallback);
 }
 
 function PasswordInput({ className, ...props }: React.ComponentProps<typeof Input>) {
@@ -152,6 +156,11 @@ export default function SignInPage() {
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isLoaded) return;
+    const policyErr = validatePassword(newPassword);
+    if (policyErr) {
+      toast.error(policyErr);
+      return;
+    }
     setBusy(true);
     try {
       const result = await signIn.attemptFirstFactor({
@@ -405,11 +414,13 @@ export default function SignInPage() {
                     id="new-password"
                     required
                     minLength={8}
+                    placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     autoComplete="new-password"
                     className="h-11"
                   />
+                  <p className="text-[11px] text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
                 </div>
                 <Button type="submit" className="h-11 w-full" disabled={busy}>
                   {busy ? "Updating password..." : "Set new password"}

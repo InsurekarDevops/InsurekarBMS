@@ -21,6 +21,7 @@ import {
 } from "@/actions/admin.actions";
 import { updateEmployeeProfileDetailsAction } from "@/actions/employee-profile.actions";
 import { fmtDate } from "@/lib/format";
+import { PASSWORD_POLICY_HINT, validatePassword } from "@/lib/password-policy";
 
 export interface UserRowItem {
   id: string;
@@ -62,6 +63,7 @@ export function UsersClient({
   const [reuseProfileId, setReuseProfileId] = useState("");
   const [password, setPassword] = useState("");
   const [showCreatePass, setShowCreatePass] = useState(false);
+  const [createPassError, setCreatePassError] = useState<string | null>(null);
   const [phone, setPhone] = useState("");
   const [designation, setDesignation] = useState("");
   const [department, setDepartment] = useState("");
@@ -95,6 +97,7 @@ export function UsersClient({
   };
   const [resetPass, setResetPass] = useState("");
   const [showResetPass, setShowResetPass] = useState(false);
+  const [resetPassError, setResetPassError] = useState<string | null>(null);
 
   const deleteTarget = users.find((u) => u.id === deleteId) ?? null;
 
@@ -115,10 +118,13 @@ export function UsersClient({
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!fullName.trim() || !email.trim() || busy) return;
-    if (password.length < 8) {
-      toast.error("Password must be at least 8 characters.");
+    const passwordErr = validatePassword(password);
+    if (passwordErr) {
+      setCreatePassError(passwordErr);
+      toast.error(passwordErr);
       return;
     }
+    setCreatePassError(null);
     setBusy(true);
     const res = await createUserAction({
       fullName: fullName.trim(),
@@ -132,6 +138,7 @@ export function UsersClient({
     });
     setBusy(false);
     if (res.error) {
+      setCreatePassError(res.error);
       toast.error(res.error);
       return;
     }
@@ -170,10 +177,13 @@ export function UsersClient({
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!resetUser || busy) return;
-    if (resetPass.length < 8) {
-      toast.error("Password must be at least 8 characters.");
+    const passwordErr = validatePassword(resetPass);
+    if (passwordErr) {
+      setResetPassError(passwordErr);
+      toast.error(passwordErr);
       return;
     }
+    setResetPassError(null);
     setBusy(true);
     const res = await resetUserPasswordAction({
       userId: resetUser.id,
@@ -181,12 +191,14 @@ export function UsersClient({
     });
     setBusy(false);
     if (res.error) {
+      setResetPassError(res.error);
       toast.error(res.error);
       return;
     }
     toast.success(`Password updated for ${resetUser.fullName}.`);
     setResetUser(null);
     setResetPass("");
+    setResetPassError(null);
     router.refresh();
   };
 
@@ -466,9 +478,12 @@ export function UsersClient({
                     id="u-pass"
                     type={showCreatePass ? "text" : "password"}
                     minLength={8}
-                    placeholder="Min 8 characters"
+                    placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      if (createPassError) setCreatePassError(null);
+                    }}
                     required
                     className="pr-10"
                   />
@@ -481,6 +496,10 @@ export function UsersClient({
                     {showCreatePass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
+                <p className="text-[11px] text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
+                {createPassError && (
+                  <p className="text-xs font-medium text-destructive">{createPassError}</p>
+                )}
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="u-phone">Phone</Label>
@@ -599,7 +618,11 @@ export function UsersClient({
       <Dialog
         open={!!resetUser}
         onOpenChange={(value) => {
-          if (!value && !busy) setResetUser(null);
+          if (!value && !busy) {
+            setResetUser(null);
+            setResetPass("");
+            setResetPassError(null);
+          }
         }}
       >
         <DialogContent className="sm:max-w-[440px]">
@@ -621,9 +644,12 @@ export function UsersClient({
                   id="reset-user-pass"
                   type={showResetPass ? "text" : "password"}
                   minLength={8}
-                  placeholder="Min 8 characters"
+                  placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
                   value={resetPass}
-                  onChange={(e) => setResetPass(e.target.value)}
+                  onChange={(e) => {
+                    setResetPass(e.target.value);
+                    if (resetPassError) setResetPassError(null);
+                  }}
                   required
                   className="pr-10"
                 />
@@ -636,52 +662,21 @@ export function UsersClient({
                   {showResetPass ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="u-dept">Department</Label>
-                <Input
-                  id="u-dept"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="u-join">Joining Date</Label>
-                <Input
-                  id="u-join"
-                  type="date"
-                  value={joiningDate}
-                  onChange={(e) => setJoiningDate(e.target.value)}
-                />
-              </div>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="u-cnic">CNIC Number</Label>
-                <Input
-                  id="u-cnic"
-                  placeholder="XXXXX-XXXXXXX-X"
-                  value={cnicNumber}
-                  onChange={(e) => setCnicNumber(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="u-cnic-exp">CNIC Expiry Date</Label>
-                <Input
-                  id="u-cnic-exp"
-                  type="date"
-                  value={cnicExpiryDate}
-                  onChange={(e) => setCnicExpiryDate(e.target.value)}
-                />
-              </div>
+              <p className="text-[11px] text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
+              {resetPassError && (
+                <p className="text-xs font-medium text-destructive">{resetPassError}</p>
+              )}
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <Button
                 type="button"
                 variant="outline"
                 disabled={busy}
-                onClick={() => setResetUser(null)}
+                onClick={() => {
+                  setResetUser(null);
+                  setResetPass("");
+                  setResetPassError(null);
+                }}
               >
                 Cancel
               </Button>
