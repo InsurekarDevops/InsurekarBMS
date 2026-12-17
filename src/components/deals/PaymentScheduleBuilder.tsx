@@ -17,6 +17,7 @@ import { DateField } from "@/components/shared/DateField";
 import { Plus, Trash2 } from "lucide-react";
 import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
 import { todayInKarachi } from "@/lib/notifications";
+import { planCollectedTotal, planDueTotal, planOutstandingTotal } from "@/lib/installments";
 
 export type PaymentScheduleType = "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom";
 
@@ -243,15 +244,11 @@ export function PaymentScheduleBuilder({
   };
 
   const summary = React.useMemo(() => {
-    let totalDue = 0;
-    let totalPaid = 0;
-    for (const row of customInstallments) {
-      const amt = parseFloat(row.amount) || 0;
-      const paid = row.paymentStatus === "paid" ? parseFloat(row.paidAmount || row.amount) || 0 : 0;
-      totalDue += amt;
-      totalPaid += paid;
-    }
-    const outstanding = Math.max(0, totalDue - totalPaid);
+    // Shared helpers: partial rows count what was received, paid rows without
+    // an amount count in full, and collected is capped at the amount due.
+    const totalDue = planDueTotal(customInstallments).toNumber();
+    const totalPaid = planCollectedTotal(customInstallments).toNumber();
+    const outstanding = planOutstandingTotal(customInstallments).toNumber();
     return { totalDue, totalPaid, outstanding };
   }, [customInstallments]);
 

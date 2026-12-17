@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, notInArray, count } from "drizzle-orm";
 import { unstable_cache } from "next/cache";
+import Decimal from "decimal.js";
 import { db, withDbRetry } from "@/db";
 import {
   appSettings,
@@ -10,6 +11,7 @@ import {
   insuranceCompanies,
   profiles,
   tickets,
+  userTargets,
 } from "@/db/schema";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
 import { buildClientScopeWhere } from "@/db/queries/clients.queries";
@@ -23,8 +25,15 @@ import { toDateInput } from "@/lib/format";
 import {
   DashboardClient,
   type DashboardDealRow,
+  type DashboardTargetAlert,
   type RenewalReminderRow,
 } from "@/components/dashboard/DashboardClient";
+import {
+  buildUserProductionScopes,
+  computeAchievement,
+  type AchievementDeal,
+} from "@/lib/services/target-achievement.service";
+import { computePendingTarget } from "@/lib/services/yearly-target.service";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +60,7 @@ const loadDashboardData = unstable_cache(
 
 async function fetchDashboardData(scope: ServerVisibilityScope) {
   const whereClause = buildDealScopeWhere(scope);
+  const currentTargetMonth = `${todayInKarachi().slice(0, 7)}-01`;
 
   return Promise.all([
     db
@@ -72,6 +82,7 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
         policyEndDate: deals.policyEndDate,
         renewalDate: deals.renewalDate,
         paymentSchedule: deals.paymentSchedule,
+        paymentReceiveDate: deals.paymentReceiveDate,
         assignedDoId: deals.assignedDoId,
         teamLeadId: deals.teamLeadId,
         teamId: deals.teamId,
@@ -86,10 +97,12 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
     db
       .select({
         dealId: dealInstallments.dealId,
+        amount: dealInstallments.amount,
         grossPremium: dealInstallments.grossPremium,
         netPremium: dealInstallments.netPremium,
         paidAmount: dealInstallments.paidAmount,
         paymentStatus: dealInstallments.paymentStatus,
+        paidDate: dealInstallments.paidDate,
       })
       .from(dealInstallments)
       .innerJoin(deals, eq(dealInstallments.dealId, deals.id))
@@ -140,13 +153,33 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
       })
       .from(clients)
       .where(and(buildClientScopeWhere(scope), isNotNull(clients.renewalDate))),
+    db.query.userTargets.findFirst({
+      where: and(
+        eq(userTargets.userId, scope.profileId),
+        eq(userTargets.periodMonth, currentTargetMonth),
+      ),
+      columns: { targetAmount: true },
+    }),
+    db.query.profiles.findFirst({
+      where: eq(profiles.id, scope.profileId),
+      columns: { yearlyTarget: true, yearlyTargetYear: true },
+    }),
   ]);
 }
 
 export default async function DashboardPage() {
   const scope = await getServerVisibilityScope();
-  const [dealRows, instRows, stages, insurers, settingRow, staffRows, renewalClientRows] =
-    await loadDashboardData(scope);
+  const [
+    dealRows,
+    instRows,
+    stages,
+    insurers,
+    settingRow,
+    staffRows,
+    renewalClientRows,
+    currentTargetRow,
+    targetProfileRow,
+  ] = await loadDashboardData(scope);
 
   // Management gets an SLA-delay alert: open tickets whose SLA due time has
   // passed, computed server-side so the count never depends on client clocks.
@@ -208,6 +241,7 @@ export default async function DashboardPage() {
     isWon: !!d.stageId && wonSet.has(d.stageId),
     isLost: !!d.stageId && lostSet.has(d.stageId),
     paymentSchedule: d.paymentSchedule,
+    paymentReceiveDate: toDateInput(d.paymentReceiveDate) || null,
     assignedDoId: d.assignedDoId,
     teamLeadId: d.teamLeadId,
     teamId: d.teamId,
@@ -231,6 +265,70 @@ export default async function DashboardPage() {
     label: p.fullName || p.email,
     sublabel: p.email,
   }));
+
+  // Pending target popup for the signed-in employee. Achievement uses the same
+  // production scopes as the Targets screen (a Team Lead counts every branch
+  // they lead plus their own production), and dates are bucketed in PKT.
+  let targetAlert: DashboardTargetAlert | null = null;
+  const monthlyTargetValue = currentTargetRow ? String(currentTargetRow.targetAmount) : null;
+  if (monthlyTargetValue && Number(monthlyTargetValue) > 0) {
+    const scopedTeamIds = [
+      ...scope.ledTeamIds,
+      ...(scope.role === "team_lead" && scope.teamId ? [scope.teamId] : []),
+    ];
+    const scopes = buildUserProductionScopes(scope.role, scope.profileId, scopedTeamIds);
+    const currentYearKey = todayKey.slice(0, 4);
+    const currentMonthKey = todayKey.slice(0, 7);
+    const toAch = (d: (typeof serializedDeals)[number]): AchievementDeal => ({
+      assignedDoId: d.assignedDoId,
+      teamLeadId: d.teamLeadId,
+      teamId: d.teamId,
+      grossPremium: d.grossPremium,
+      isWon: d.isWon && Boolean(d.stageId && wonSet.has(d.stageId)),
+    });
+    const wonDealRows = serializedDeals.filter((d) => d.isWon);
+    const monthDeals = wonDealRows
+      .filter((d) => todayInKarachi(new Date(d.createdAt)).slice(0, 7) === currentMonthKey)
+      .map(toAch);
+    const monthlyAchieved = computeAchievement(monthDeals, scopes).amount;
+    const monthlyPending = computePendingTarget(monthlyTargetValue, monthlyAchieved);
+
+    const yearlyTargetValue =
+      targetProfileRow?.yearlyTarget && Number(targetProfileRow.yearlyTarget) > 0
+        ? String(targetProfileRow.yearlyTarget)
+        : null;
+    const yearlyTargetYear = targetProfileRow?.yearlyTargetYear ?? null;
+    let yearlyAchieved: string | null = null;
+    let yearlyPending: string | null = null;
+    let yearlyPercent: number | null = null;
+    if (yearlyTargetValue && String(yearlyTargetYear) === currentYearKey) {
+      const yearDeals = wonDealRows
+        .filter((d) => todayInKarachi(new Date(d.createdAt)).slice(0, 4) === currentYearKey)
+        .map(toAch);
+      yearlyAchieved = computeAchievement(yearDeals, scopes).amount;
+      const pending = computePendingTarget(yearlyTargetValue, yearlyAchieved);
+      yearlyPending = pending.pending;
+      yearlyPercent = pending.percent;
+    }
+
+    if (monthlyPending.isPending) {
+      targetAlert = {
+        monthLabel: new Date(`${currentMonthKey}-01T00:00:00`).toLocaleString("en-US", {
+          month: "long",
+          year: "numeric",
+        }),
+        monthlyTarget: new Decimal(monthlyTargetValue).toFixed(2),
+        monthlyAchieved,
+        monthlyPending: monthlyPending.pending,
+        monthlyPercent: monthlyPending.percent,
+        yearlyTarget: yearlyTargetValue,
+        yearlyTargetYear: yearlyTargetValue ? yearlyTargetYear : null,
+        yearlyAchieved,
+        yearlyPending,
+        yearlyPercent,
+      };
+    }
+  }
 
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -272,13 +370,17 @@ export default async function DashboardPage() {
       currentTeamId={scope.teamId}
       deals={serializedDeals}
       stages={serializedStages}
-      installments={instRows}
+      installments={instRows.map((i) => ({
+        ...i,
+        paidDate: toDateInput(i.paidDate) || null,
+      }))}
       staffOptions={staffOptions}
       defaultBasePercentage={settingRow?.value ?? "13"}
       renewalReminders={renewalReminders}
       slaDelayedCount={slaDelayedCount}
       initialNotifications={initialNotifications}
       initialUnreadCount={initialUnreadCount}
+      targetAlert={targetAlert}
     />
   );
 }

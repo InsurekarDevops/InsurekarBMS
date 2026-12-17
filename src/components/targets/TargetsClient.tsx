@@ -18,6 +18,8 @@ export interface TargetRowData {
   targetId: string | null;
   targetAmount: string;
   achieved: string;
+  yearlyTarget: string | null;
+  yearlyTargetYear: number | null;
 }
 
 function pctClass(pct: number): string {
@@ -67,7 +69,15 @@ function TargetRow({ row, periodMonth }: { row: TargetRowData; periodMonth: stri
 
   return (
     <tr className="border-t hover:bg-muted/30">
-      <td className="px-4 py-2.5 font-medium">{row.fullName}</td>
+      <td className="px-4 py-2.5 font-medium">
+        <div>{row.fullName}</div>
+        {row.yearlyTarget && Number(row.yearlyTarget) > 0 && (
+          <div className="text-xs font-normal text-muted-foreground">
+            Yearly target{row.yearlyTargetYear ? ` (${row.yearlyTargetYear})` : ""}:{" "}
+            {fmtPKR(Number(row.yearlyTarget))}
+          </div>
+        )}
+      </td>
       <td className="px-4 py-2.5 text-muted-foreground">{row.roleLabel}</td>
       <td className="px-4 py-2.5 text-right">
         <div className="w-40 ml-auto">

@@ -66,6 +66,21 @@ describe("Monthly target achievement attribution", () => {
     expect(result.dealCount).toBe(1);
   });
 
+  it("rolls every branch a multi-branch Team Lead supervises without double counting personal deals", () => {
+    const multiBranchDeals = [
+      deal("mb1", DO_1_ID, TL_ID, TEAM_A, "1000.00"),
+      deal("mb2", DO_2_ID, TL_ID, TEAM_B, "2000.00"),
+      deal("mb3", TL_ID, TL_ID, TEAM_A, "500.00"),
+      deal("mb4", DO_2_ID, "tl-002", TEAM_B, "250.00"),
+    ];
+    const result = computeAchievement(
+      multiBranchDeals,
+      buildUserProductionScopes("team_lead", TL_ID, [TEAM_A, TEAM_B]),
+    );
+    expect(result.amount).toBe("3750.00");
+    expect(result.dealCount).toBe(4);
+  });
+
   it("computes achievement percentage with Decimal.js and safe zero handling", () => {
     expect(achievementPercent("15000.55", "30000")).toBe(50);
     expect(achievementPercent("0", "50000")).toBe(0);

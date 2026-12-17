@@ -1,5 +1,6 @@
 import Decimal from "decimal.js";
 import { calculateDealFinancials } from "@/lib/calc";
+import { planCollectedRatio } from "@/lib/installments";
 
 export interface FinancialDealInput {
   id: string;
@@ -20,10 +21,13 @@ export interface FinancialDealInput {
 
 export interface FinancialInstallmentInput {
   dealId: string;
+  /** Premium that falls due for this instalment (preferred by the shared helpers). */
+  amount?: string | number | null;
   grossPremium: string | number;
   netPremium: string | number;
   paidAmount: string | number;
   paymentStatus: string;
+  paidDate?: string | null;
 }
 
 export interface FinancialMetricsSummary {
@@ -96,30 +100,18 @@ export function computeUnifiedFinancialMetrics(
     const fullIncome = new Decimal(storedOr(deal.totalIncome, calc.total_income));
     const fullTagged = new Decimal(storedOr(deal.taggedPremium, calc.tagged_premium));
 
-    const dealInstallments = installmentsByDeal.get(deal.id) ?? [];
-    let paidRatio = new Decimal(1);
-    if (dealInstallments.length > 0) {
-      let planGross = new Decimal(0);
-      let paidGross = new Decimal(0);
-      for (const inst of dealInstallments) {
-        const amount = new Decimal(inst.grossPremium || 0).gt(0)
-          ? new Decimal(inst.grossPremium || 0)
-          : new Decimal(inst.netPremium || 0);
-        planGross = planGross.plus(amount);
-        const paid = new Decimal(inst.paidAmount || 0);
-        const isPaid = inst.paymentStatus === "paid" || paid.gt(0);
-        if (isPaid) paidGross = paidGross.plus(paid.gt(0) ? paid : amount);
-      }
-      paidRatio = planGross.gt(0)
-        ? Decimal.min(1, paidGross.div(planGross))
-        : new Decimal(0);
-    }
+    // Paid-instalment recognition uses the same shared helpers as the plan
+    // summary: `amount` (else gross, else net) is due, partial payments count
+    // what was actually received, and a legacy `paid` flag without an amount
+    // counts as fully collected.
+    const paidRatio = planCollectedRatio(installmentsByDeal.get(deal.id) ?? []);
 
-    // Won business is closed business: full income and full tagging. Anything
-    // still open is recognised only up to what has actually been collected, so
-    // an unpaid plan can never inflate income or tagged premium.
-    const dealIncome = deal.isWon ? fullIncome : fullIncome.times(paidRatio);
-    const dealTagged = deal.isWon ? fullTagged : fullTagged.times(paidRatio);
+    // Income and Tagged Premium are recognised only up to what has actually
+    // been collected on an instalment plan ("tag only when paid"). A
+    // single-payment deal has no instalments and therefore keeps the full
+    // deal-level figures. Gross and Net Premium above stay the sold figures.
+    const dealIncome = fullIncome.times(paidRatio);
+    const dealTagged = fullTagged.times(paidRatio);
 
     activeGross = activeGross.plus(soldGross);
     activeTagged = activeTagged.plus(dealTagged);

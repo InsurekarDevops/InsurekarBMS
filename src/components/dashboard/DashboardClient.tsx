@@ -17,7 +17,7 @@ import {
   type FinancialDealInput,
   type FinancialInstallmentInput,
 } from "@/lib/services/financial-metrics.service";
-import { installmentOutstanding } from "@/lib/installments";
+import { installmentCollected, installmentOutstanding, planCollectedRatio } from "@/lib/installments";
 import {
   DashboardCharts,
   type InsurerChartPoint,
@@ -72,6 +72,19 @@ export interface DashboardStageRow {
   isLost: boolean;
 }
 
+export interface DashboardTargetAlert {
+  monthLabel: string;
+  monthlyTarget: string;
+  monthlyAchieved: string;
+  monthlyPending: string;
+  monthlyPercent: number;
+  yearlyTarget: string | null;
+  yearlyTargetYear: number | null;
+  yearlyAchieved: string | null;
+  yearlyPending: string | null;
+  yearlyPercent: number | null;
+}
+
 interface DashboardClientProps {
   role: "admin" | "management" | "team_lead" | "do";
   currentUserId: string;
@@ -86,6 +99,7 @@ interface DashboardClientProps {
   slaDelayedCount?: number;
   initialNotifications?: NotificationItem[];
   initialUnreadCount?: number;
+  targetAlert?: DashboardTargetAlert | null;
 }
 
 type FilterMode = "all" | "my_personal" | "team_do_rollup" | "specific_do";
@@ -133,9 +147,11 @@ export function DashboardClient({
   slaDelayedCount = 0,
   initialNotifications = [],
   initialUnreadCount = 0,
+  targetAlert = null,
 }: DashboardClientProps) {
   const router = useRouter();
   const [slaAlertDismissed, setSlaAlertDismissed] = useState(false);
+  const [targetAlertDismissed, setTargetAlertDismissed] = useState(false);
   const [filterMode, setFilterMode] = useState<FilterMode>(role === "do" ? "my_personal" : "all");
   const [selectedDoId, setSelectedDoId] = useState<string>("");
   const [periodMode, setPeriodMode] = useState<"month" | "quarter" | "year">("year");
@@ -237,10 +253,12 @@ export function DashboardClient({
       ) {
         return true;
       }
-      const dealInsts = (instMap.get(d.id) ?? []) as Array<
-        FinancialInstallmentInput & { paidDate?: string | null }
-      >;
-      const paidInsts = dealInsts.filter((i) => i.paymentStatus === "paid" && Boolean(i.paidDate));
+      const dealInsts = instMap.get(d.id) ?? [];
+      // Shared paid definition: partial receipts count too, not only rows
+      // whose status was flipped to `paid`.
+      const paidInsts = dealInsts.filter(
+        (i) => installmentCollected(i).gt(0) && Boolean(i.paidDate),
+      );
       if (paidInsts.length > 0) {
         return paidInsts.some((i) => matchesDate(i.paidDate));
       }
@@ -541,7 +559,9 @@ export function DashboardClient({
               dealType: d.dealType,
               grossPremium: Number(d.grossPremium || 0),
               netPremium: Number(d.netPremium || 0),
-              taggedPremium: Number(d.taggedPremium || 0),
+              taggedPremium:
+                Number(d.taggedPremium || 0) *
+                planCollectedRatio(installmentsMap.get(d.id) ?? []).toNumber(),
               createdAt: String(d.createdAt).slice(0, 10),
             }))}
           />
@@ -870,6 +890,72 @@ export function DashboardClient({
         </CardContent>
       </Card>
 
+      <Dialog
+        open={Boolean(targetAlert) && !targetAlertDismissed}
+        onOpenChange={(open) => {
+          if (!open) setTargetAlertDismissed(true);
+        }}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Pending Target</DialogTitle>
+          </DialogHeader>
+          {targetAlert && (
+            <div className="space-y-4 text-sm">
+              <div className="space-y-2">
+                <p className="font-medium">{targetAlert.monthLabel} Target</p>
+                <div className="grid grid-cols-2 gap-y-1.5">
+                  <span className="text-muted-foreground">Target</span>
+                  <span className="text-right tabular-nums">
+                    {fmtPKR(Number(targetAlert.monthlyTarget))}
+                  </span>
+                  <span className="text-muted-foreground">Achieved</span>
+                  <span className="text-right tabular-nums">
+                    {fmtPKR(Number(targetAlert.monthlyAchieved))}
+                  </span>
+                  <span className="text-muted-foreground">Pending</span>
+                  <span className="text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                    {fmtPKR(Number(targetAlert.monthlyPending))}
+                  </span>
+                  <span className="text-muted-foreground">Achievement</span>
+                  <span className="text-right tabular-nums">{targetAlert.monthlyPercent}%</span>
+                </div>
+              </div>
+              {targetAlert.yearlyTarget && (
+                <div className="space-y-2 border-t pt-3">
+                  <p className="font-medium">
+                    Yearly Target{targetAlert.yearlyTargetYear ? ` (${targetAlert.yearlyTargetYear})` : ""}
+                  </p>
+                  <div className="grid grid-cols-2 gap-y-1.5">
+                    <span className="text-muted-foreground">Target</span>
+                    <span className="text-right tabular-nums">
+                      {fmtPKR(Number(targetAlert.yearlyTarget))}
+                    </span>
+                    <span className="text-muted-foreground">Achieved</span>
+                    <span className="text-right tabular-nums">
+                      {fmtPKR(Number(targetAlert.yearlyAchieved ?? 0))}
+                    </span>
+                    <span className="text-muted-foreground">Pending</span>
+                    <span className="text-right font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+                      {fmtPKR(Number(targetAlert.yearlyPending ?? 0))}
+                    </span>
+                    <span className="text-muted-foreground">Achievement</span>
+                    <span className="text-right tabular-nums">
+                      {targetAlert.yearlyPercent ?? 0}%
+                    </span>
+                  </div>
+                </div>
+              )}
+              <div className="flex justify-end">
+                <Button size="sm" onClick={() => setTargetAlertDismissed(true)}>
+                  Close
+                </Button>
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={Boolean(drillDown)} onOpenChange={(open) => !open && setDrillDown(null)}>
         <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
@@ -932,7 +1018,12 @@ export function DashboardClient({
                         <td className="p-2 text-right">{fmtPKR(Number(d.grossPremium || 0))}</td>
                         <td className="p-2 text-right">{fmtPKR(Number(d.netPremium || 0))}</td>
                         <td className="p-2 text-right">
-                          {fmtPKR(d.isWon ? Number(d.taggedPremium || 0) : 0)}
+                          {fmtPKR(
+                            d.isWon
+                              ? Number(d.taggedPremium || 0) *
+                                  planCollectedRatio(installmentsMap.get(d.id) ?? []).toNumber()
+                              : 0,
+                          )}
                         </td>
                         <td className="p-2 text-right">
                           {new Date(d.createdAt).toLocaleDateString()}

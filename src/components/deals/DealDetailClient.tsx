@@ -59,7 +59,10 @@ import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import { todayInKarachi } from "@/lib/notifications";
 import { calculateDealFinancials } from "@/lib/calc";
-import { installmentCollected } from "@/lib/installments";
+import {
+  buildDealPlanSummary,
+  recognizeDealIncomeForPlan,
+} from "@/lib/services/deal-plan-financials.service";
 import type { UserRole } from "@/lib/rbac";
 
 const MONTH_NAMES = [
@@ -596,76 +599,23 @@ export function DealDetailClient({
     };
   }, [deal]);
 
-  const planSummary = useMemo(() => {
-    if (rows.length === 0) {
-      return {
-        collected: new Decimal(0),
-        outstanding: incomeStats.gross,
-        grossAll: incomeStats.gross,
-        netAll: incomeStats.net,
-        b2b: incomeStats.b2bComm,
-        tagged: incomeStats.taggedAuto,
-        commBefore: incomeStats.commBefore,
-        commTax: incomeStats.commTax,
-        commAfter: incomeStats.commAfter,
-        mktBefore: incomeStats.mktBefore,
-        mktTax: incomeStats.mktTax,
-        mktAfter: incomeStats.mktAfter,
-        loading: incomeStats.loading,
-        totalIncome: incomeStats.totalIncome,
-      };
-    }
+  // "Tag only when paid": a deal with instalments recognises commission,
+  // marketing, total income and tagged premium only up to the collected share
+  // of the plan. A single-payment deal (no rows) keeps the full deal figures.
+  const recognized = useMemo(
+    () => recognizeDealIncomeForPlan(incomeStats, rows),
+    [rows, incomeStats],
+  );
 
-    let collected = new Decimal(0);
-    let grossAll = new Decimal(0);
-    for (const r of rows) {
-      const amt = toDec(r.amount);
-      grossAll = grossAll.add(amt);
-      // Shared definition: a row marked paid without an amount counts fully,
-      // a partial payment counts whatever was actually received.
-      collected = collected.add(installmentCollected(r));
-    }
-    const outstanding = Decimal.max(0, grossAll.sub(collected));
-
-    // Scale every deal-level figure to the premium this plan covers, using the
-    // same order as calc.ts (commission + marketing, both taxed, plus loading,
-    // plus the B2B commission). A plan that adds up to the gross premium — which
-    // the save action now enforces — reads exactly like the deal-level card, and
-    // a draft that does not yet match it stays proportionally honest.
-    const ratio = incomeStats.gross.gt(0) ? grossAll.div(incomeStats.gross) : new Decimal(0);
-    const commBefore = incomeStats.commBefore.mul(ratio);
-    const commTax = incomeStats.commTax.mul(ratio);
-    const commAfter = incomeStats.commAfter.mul(ratio);
-    const mktBefore = incomeStats.mktBefore.mul(ratio);
-    const mktTax = incomeStats.mktTax.mul(ratio);
-    const mktAfter = incomeStats.mktAfter.mul(ratio);
-    const loading = incomeStats.loading.mul(ratio);
-    const b2b = incomeStats.b2bComm.mul(ratio);
-    const totalIncome = commAfter.add(mktAfter).add(loading).add(b2b);
-    const tagged = incomeStats.taggedAuto.mul(ratio);
-
-    return {
-      collected,
-      outstanding,
-      grossAll,
-      netAll: incomeStats.net.mul(ratio),
-      b2b,
-      tagged,
-      commBefore,
-      commTax,
-      commAfter,
-      mktBefore,
-      mktTax,
-      mktAfter,
-      loading,
-      totalIncome,
-    };
-  }, [rows, incomeStats]);
+  const planSummary = useMemo(
+    () => buildDealPlanSummary(recognized, rows),
+    [rows, recognized],
+  );
 
   // The deal's Gross Premium is the premium on the deal — never the sum of
   // whatever instalments happen to exist (a 24,500 plan used to rewrite an
   // 820,000 deal's headline figure).
-  const totalGrossDisplay = incomeStats.gross;
+  const totalGrossDisplay = recognized.gross;
 
   return (
     <div className="p-6 max-w-[1440px] mx-auto space-y-5">
@@ -715,7 +665,7 @@ export function DealDetailClient({
                   { label: "City", value: deal.city || "—" },
                   { label: "Assigned DO", value: deal.doName },
                   { label: "Gross Premium", value: fmtPKR(totalGrossDisplay.toNumber()) },
-                  { label: "Tagged Premium", value: fmtPKR(incomeStats.taggedAuto.toNumber()) },
+                  { label: "Tagged Premium", value: fmtPKR(recognized.taggedAuto.toNumber()) },
                 ],
               })
             }
@@ -791,24 +741,24 @@ export function DealDetailClient({
               {!canManage ? (
                 <IncomeRow
                   label="Tagged Premium (auto)"
-                  value={fmtPKR(incomeStats.taggedAuto.toNumber())}
+                  value={fmtPKR(recognized.taggedAuto.toNumber())}
                   bold
                 />
               ) : (
                 <>
-                  <IncomeRow label="Gross Premium" value={fmtPKR(incomeStats.gross.toNumber())} />
-                  <IncomeRow label="Net Premium" value={fmtPKR(incomeStats.net.toNumber())} />
+                  <IncomeRow label="Gross Premium" value={fmtPKR(recognized.gross.toNumber())} />
+                  <IncomeRow label="Net Premium" value={fmtPKR(recognized.net.toNumber())} />
                   <IncomeRow
                     label="Tagged Premium (auto)"
-                    value={fmtPKR(incomeStats.taggedAuto.toNumber())}
+                    value={fmtPKR(recognized.taggedAuto.toNumber())}
                     bold
                   />
-                  <IncomeRow label="Commission %" value={`${incomeStats.commPct.toFixed(2)}%`} />
-                  <IncomeRow label="Marketing %" value={`${incomeStats.mktPct.toFixed(2)}%`} />
-                  <IncomeRow label="Loading" value={fmtPKR(incomeStats.loading.toNumber())} />
+                  <IncomeRow label="Commission %" value={`${recognized.commPct.toFixed(2)}%`} />
+                  <IncomeRow label="Marketing %" value={`${recognized.mktPct.toFixed(2)}%`} />
+                  <IncomeRow label="Loading" value={fmtPKR(recognized.loading.toNumber())} />
                   <IncomeRow
                     label="B2B Commission"
-                    value={fmtPKR(incomeStats.b2bComm.toNumber())}
+                    value={fmtPKR(recognized.b2bComm.toNumber())}
                   />
                   <div className="flex items-center justify-between gap-4 py-1 text-sm">
                     <span className="text-muted-foreground">Name of B2B Commission Taker</span>
@@ -819,41 +769,41 @@ export function DealDetailClient({
 
                   <IncomeRow
                     label="Commission Before Tax"
-                    value={fmtPKR(incomeStats.commBefore.toNumber())}
+                    value={fmtPKR(recognized.commBefore.toNumber())}
                   />
                   <IncomeRow
                     label="Commission Tax (17%)"
-                    value={fmtPKR(incomeStats.commTax.toNumber())}
+                    value={fmtPKR(recognized.commTax.toNumber())}
                   />
                   <IncomeRow
                     label="Commission After Tax"
-                    value={fmtPKR(incomeStats.commAfter.toNumber())}
+                    value={fmtPKR(recognized.commAfter.toNumber())}
                   />
                   <IncomeRow
                     label="Marketing Before Tax"
-                    value={fmtPKR(incomeStats.mktBefore.toNumber())}
+                    value={fmtPKR(recognized.mktBefore.toNumber())}
                   />
                   <IncomeRow
                     label="Marketing Tax (9%)"
-                    value={fmtPKR(incomeStats.mktTax.toNumber())}
+                    value={fmtPKR(recognized.mktTax.toNumber())}
                   />
                   <IncomeRow
                     label="Marketing After Tax"
-                    value={fmtPKR(incomeStats.mktAfter.toNumber())}
+                    value={fmtPKR(recognized.mktAfter.toNumber())}
                   />
                   <IncomeRow
                     label="Total Income"
-                    value={fmtPKR(incomeStats.totalIncome.toNumber())}
+                    value={fmtPKR(recognized.totalIncome.toNumber())}
                     bold
                   />
-                  <IncomeRow label="Income %" value={`${incomeStats.incomePct.toFixed(2)}%`} />
+                  <IncomeRow label="Income %" value={`${recognized.incomePct.toFixed(2)}%`} />
                   <IncomeRow
-                    label={`Tagged Premium % (base ${incomeStats.basePct.toFixed(0)}%)`}
-                    value={`${incomeStats.taggedPct.toFixed(2)}%`}
+                    label={`Tagged Premium % (base ${recognized.basePct.toFixed(0)}%)`}
+                    value={`${recognized.taggedPct.toFixed(2)}%`}
                   />
                   <IncomeRow
                     label="Tagged Premium"
-                    value={fmtPKR(incomeStats.taggedAuto.toNumber())}
+                    value={fmtPKR(recognized.taggedAuto.toNumber())}
                     bold
                   />
                 </>
@@ -1129,10 +1079,10 @@ export function DealDetailClient({
             <SummaryBox label="Total Income" value={fmtPKR(planSummary.totalIncome.toNumber())} />
           </div>
 
-          {rows.length > 0 && planSummary.grossAll.minus(incomeStats.gross).abs().gt("0.01") && (
+          {rows.length > 0 && planSummary.grossAll.minus(recognized.gross).abs().gt("0.01") && (
             <p className="text-xs text-destructive">
               Instalments total {fmtPKR(planSummary.grossAll.toNumber())} but this deal&apos;s Gross
-              Premium is {fmtPKR(incomeStats.gross.toNumber())}. Adjust the amounts so the plan adds
+              Premium is {fmtPKR(recognized.gross.toNumber())}. Adjust the amounts so the plan adds
               up to the gross premium before saving.
             </p>
           )}

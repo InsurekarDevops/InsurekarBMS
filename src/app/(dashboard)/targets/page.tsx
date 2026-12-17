@@ -103,6 +103,8 @@ export default async function TargetsPage({
             fullName: profiles.fullName,
             email: profiles.email,
             teamId: profiles.teamId,
+            yearlyTarget: profiles.yearlyTarget,
+            yearlyTargetYear: profiles.yearlyTargetYear,
           })
           .from(profiles)
           .where(inArray(profiles.id, eligibleUserIds))
@@ -139,6 +141,8 @@ export default async function TargetsPage({
       targetId: target?.id ?? null,
       targetAmount: target?.targetAmount ?? "",
       achieved,
+      yearlyTarget: profile.yearlyTarget ? String(profile.yearlyTarget) : null,
+      yearlyTargetYear: profile.yearlyTargetYear ?? null,
     };
   });
 

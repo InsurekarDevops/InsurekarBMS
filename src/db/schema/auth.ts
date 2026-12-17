@@ -61,6 +61,9 @@ export const profiles = pgTable(
     isLocked: boolean("is_locked").notNull().default(false),
     mustResetPassword: boolean("must_reset_password").notNull().default(false),
     cnicReminderSentAt: timestamp("cnic_reminder_sent_at", { withTimezone: true }),
+    /** Annual target split into 12 `user_targets` rows for `yearlyTargetYear`. */
+    yearlyTarget: numeric("yearly_target", { precision: 14, scale: 2 }),
+    yearlyTargetYear: integer("yearly_target_year"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },

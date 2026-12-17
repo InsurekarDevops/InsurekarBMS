@@ -110,6 +110,23 @@ export function planCollectedTotal(rows: readonly InstallmentPaymentInput[]): De
   return rows.reduce((sum, row) => sum.plus(installmentCollected(row)), new Decimal(0));
 }
 
+/** Total premium that falls due across a plan. */
+export function planDueTotal(rows: readonly InstallmentPaymentInput[]): Decimal {
+  return rows.reduce((sum, row) => sum.plus(installmentDue(row)), new Decimal(0));
+}
+
+/**
+ * Collected share of a plan as a 0..1 ratio. Deals without instalments are
+ * single-payment deals and count as fully collected (ratio 1); a plan whose
+ * rows carry no premium due contributes nothing (ratio 0).
+ */
+export function planCollectedRatio(rows: readonly InstallmentPaymentInput[]): Decimal {
+  if (rows.length === 0) return new Decimal(1);
+  const due = planDueTotal(rows);
+  if (due.lte(0)) return new Decimal(0);
+  return Decimal.min(1, planCollectedTotal(rows).div(due));
+}
+
 /** Money still owed across a plan. */
 export function planOutstandingTotal(rows: readonly InstallmentPaymentInput[]): Decimal {
   return rows.reduce((sum, row) => sum.plus(installmentOutstanding(row)), new Decimal(0));

@@ -92,7 +92,7 @@ describe("computeUnifiedFinancialMetrics", () => {
     expect(summary.wonTaggedPremium).toBe("430961.54");
   });
 
-  it("keeps the full premium for a Won deal and ignores unpaid instalments", () => {
+  it("keeps sold premium on a Won instalment deal but recognises income/tagged only when collected", () => {
     const deals: FinancialDealInput[] = [
       {
         id: "inst-deal",
@@ -104,6 +104,7 @@ describe("computeUnifiedFinancialMetrics", () => {
         isLost: false,
       },
     ];
+    const full = financials(deals[0]);
 
     const installments = new Map<string, FinancialInstallmentInput[]>([
       [
@@ -111,6 +112,7 @@ describe("computeUnifiedFinancialMetrics", () => {
         [
           {
             dealId: "inst-deal",
+            amount: "50000.00",
             grossPremium: "50000.00",
             netPremium: "40000.00",
             paidAmount: "50000.00",
@@ -118,6 +120,7 @@ describe("computeUnifiedFinancialMetrics", () => {
           },
           {
             dealId: "inst-deal",
+            amount: "50000.00",
             grossPremium: "50000.00",
             netPremium: "40000.00",
             paidAmount: "0.00",
@@ -128,13 +131,127 @@ describe("computeUnifiedFinancialMetrics", () => {
     ]);
 
     const summary = computeUnifiedFinancialMetrics(deals, installments);
-    // A half-collected Won deal still sold 100,000 — it must not report 50,000.
+    // A half-collected Won deal still sold 100,000 — gross/net stay full, but
+    // "tag only when paid" recognises half the income and tagged premium.
     expect(summary.wonGrossPremium).toBe("100000.00");
     expect(summary.wonNetPremium).toBe("80000.00");
-    expect(summary.wonIncome).toBe(new Decimal(financials(deals[0]).total_income).toFixed(2));
-    expect(summary.wonTaggedPremium).toBe(
-      new Decimal(financials(deals[0]).tagged_premium).toFixed(2),
+    expect(summary.wonIncome).toBe(new Decimal(full.total_income).div(2).toFixed(2));
+    expect(summary.wonTaggedPremium).toBe(new Decimal(full.tagged_premium).div(2).toFixed(2));
+
+    const fullyPaid = computeUnifiedFinancialMetrics(
+      deals,
+      new Map([
+        [
+          "inst-deal",
+          [
+            {
+              dealId: "inst-deal",
+              amount: "50000.00",
+              grossPremium: "50000.00",
+              netPremium: "40000.00",
+              paidAmount: "50000.00",
+              paymentStatus: "paid",
+            },
+            {
+              dealId: "inst-deal",
+              amount: "50000.00",
+              grossPremium: "50000.00",
+              netPremium: "40000.00",
+              paidAmount: "50000.00",
+              paymentStatus: "paid",
+            },
+          ],
+        ],
+      ]),
     );
+    expect(fullyPaid.wonIncome).toBe(new Decimal(full.total_income).toFixed(2));
+    expect(fullyPaid.wonTaggedPremium).toBe(new Decimal(full.tagged_premium).toFixed(2));
+  });
+
+  it("uses `amount` (shared due helper) and caps partial/overpaid rows per instalment", () => {
+    const deal: FinancialDealInput = {
+      id: "quarterly",
+      grossPremium: "100000.00",
+      netPremium: "80000.00",
+      basePercentage: "13",
+      commissionPercentage: "10",
+      isWon: true,
+      isLost: false,
+    };
+    const full = financials(deal);
+    const summary = computeUnifiedFinancialMetrics(
+      [deal],
+      new Map([
+        [
+          "quarterly",
+          [
+            {
+              dealId: "quarterly",
+              amount: "25000.00",
+              grossPremium: "40000.00",
+              netPremium: "0",
+              paidAmount: "30000.00",
+              paymentStatus: "partial",
+            },
+            {
+              dealId: "quarterly",
+              amount: "25000.00",
+              grossPremium: "0",
+              netPremium: "0",
+              paidAmount: "0.00",
+              paymentStatus: "due",
+            },
+          ],
+        ],
+      ]),
+    );
+    // Due = 25,000 + 25,000; collected is capped at 25,000 for the first row.
+    expect(summary.wonIncome).toBe(new Decimal(full.total_income).div(2).toFixed(2));
+    expect(summary.wonTaggedPremium).toBe(new Decimal(full.tagged_premium).div(2).toFixed(2));
+  });
+
+  it("hews to the paid share even when legacy instalment rows double the deal gross", () => {
+    const deal: FinancialDealInput = {
+      id: "legacy-doubled",
+      grossPremium: "773235.00",
+      netPremium: "700000.00",
+      basePercentage: "13",
+      commissionPercentage: "10",
+      isWon: true,
+      isLost: false,
+    };
+    const full = financials(deal);
+    const summary = computeUnifiedFinancialMetrics(
+      [deal],
+      new Map([
+        [
+          "legacy-doubled",
+          [
+            {
+              dealId: "legacy-doubled",
+              amount: "773235.00",
+              grossPremium: "773235.00",
+              netPremium: "700000.00",
+              paidAmount: "773235.00",
+              paymentStatus: "paid",
+            },
+            {
+              dealId: "legacy-doubled",
+              amount: "773235.00",
+              grossPremium: "773235.00",
+              netPremium: "0.00",
+              paidAmount: "0.00",
+              paymentStatus: "due",
+            },
+          ],
+        ],
+      ]),
+    );
+    // One of two equal rows is paid: 50% collected, never 200% because the
+    // legacy plan's total is double the deal's own Gross Premium.
+    expect(summary.wonGrossPremium).toBe("773235.00");
+    expect(summary.wonIncome).toBe(new Decimal(full.total_income).div(2).toFixed(2));
+    expect(summary.wonTaggedPremium).toBe(new Decimal(full.tagged_premium).div(2).toFixed(2));
   });
 
   it("recognises income and tagging on open deals only up to what was collected", () => {

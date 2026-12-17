@@ -74,6 +74,8 @@ export default async function HrmsEmployeeDetailPage({
         dateOfBirth: profileRow.dateOfBirth ? String(profileRow.dateOfBirth) : null,
         address: profileRow.address,
         emergencyContact: profileRow.emergencyContact,
+        yearlyTarget: profileRow.yearlyTarget ? String(profileRow.yearlyTarget) : null,
+        yearlyTargetYear: profileRow.yearlyTargetYear ?? null,
       }}
       documents={docRows.map((d) => ({
         id: d.id,

@@ -60,8 +60,9 @@ export async function createTeamAction(input: z.infer<typeof CreateTeamSchema>) 
 /**
  * Assigning a lead must complete the setup: the user's role and
  * `profiles.team_id` are what RBAC/scopes actually read, so writing only
- * `teams.lead_id` left a "lead" who had no supervisory access. A person can
- * lead only one team, so any previous team pointer is released first.
+ * `teams.lead_id` left a "lead" who had no supervisory access. A person may
+ * lead multiple branches, so other teams they already lead keep their pointer;
+ * `profiles.team_id` stays their primary membership when one is already set.
  */
 async function assignTeamLead(teamId: string, leadId: string): Promise<void> {
   let clerkUserId: string | null = null;
@@ -80,14 +81,14 @@ async function assignTeamLead(teamId: string, leadId: string): Promise<void> {
       throw new Error("Validation: A locked or terminated user cannot lead a team.");
     }
 
-    // One lead, one team: release any other pointer instead of leaving the
-    // old team's `lead_id` aimed at a person who now leads elsewhere.
-    await tx
-      .update(teams)
-      .set({ leadId: null, updatedAt: new Date() })
-      .where(and(eq(teams.leadId, leadId), ne(teams.id, teamId)));
+    // A lead can supervise more than one branch: claim this team without
+    // releasing any other team they already lead. Keep their existing home
+    // team membership if they have one; only fill it when it is empty.
     await tx.update(teams).set({ leadId, updatedAt: new Date() }).where(eq(teams.id, teamId));
-    await tx.update(profiles).set({ teamId, updatedAt: new Date() }).where(eq(profiles.id, leadId));
+    await tx
+      .update(profiles)
+      .set({ teamId, updatedAt: new Date() })
+      .where(and(eq(profiles.id, leadId), isNull(profiles.teamId)));
 
     // Never demote an admin/management user who happens to lead a team.
     const currentRole = lead.roles[0]?.role ?? "do";
@@ -439,19 +440,19 @@ async function syncTeamLeadForProfile(
   role: "admin" | "management" | "team_lead" | "do",
   teamId: string | null,
 ): Promise<void> {
-  if (role === "team_lead" && teamId) {
-    // A lead belongs to exactly one team; release any other pointer.
-    await db
-      .update(teams)
-      .set({ leadId: null, updatedAt: new Date() })
-      .where(and(eq(teams.leadId, profileId), ne(teams.id, teamId)));
-    await db
-      .update(teams)
-      .set({ leadId: profileId, updatedAt: new Date() })
-      .where(eq(teams.id, teamId));
+  if (role === "team_lead") {
+    // Assigning a lead to a team claims that team without releasing any other
+    // branch they already lead. A lead with no home team keeps existing
+    // pointers as-is instead of losing every supervisory scope.
+    if (teamId) {
+      await db
+        .update(teams)
+        .set({ leadId: profileId, updatedAt: new Date() })
+        .where(eq(teams.id, teamId));
+    }
     return;
   }
-  // Demoted or moved: they can no longer be the lead of any team.
+  // Demoted: they can no longer be the lead of any team.
   await db
     .update(teams)
     .set({ leadId: null, updatedAt: new Date() })

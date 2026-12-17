@@ -35,6 +35,19 @@ describe("buildDealScopeWhere", () => {
     expect(compiled.sql).toContain('"deals"."team_lead_id" =');
   });
 
+  it("includes every branch in scope for a multi-branch team_lead", () => {
+    const sqlWhere = buildDealScopeWhere({
+      all: false,
+      role: "team_lead",
+      profileId: "u-tl",
+      teamId: "t-1",
+      ledTeamIds: ["t-1", "t-2"],
+    });
+    const compiled = dialect.sqlToQuery(sqlWhere!);
+    expect(compiled.sql).toContain('"deals"."team_id" in');
+    expect(compiled.params).toEqual(expect.arrayContaining(["t-1", "t-2"]));
+  });
+
   it("enforces deleted_at IS NULL and strict assigned_do_id for do", () => {
     const sqlWhere = buildDealScopeWhere({
       all: false,

@@ -21,6 +21,8 @@ import {
   recordEmployeeDocumentAction,
   updateEmployeeProfileDetailsAction,
 } from "@/actions/employee-profile.actions";
+import { setYearlyTargetAction } from "@/actions/targets.actions";
+import { MoneyInput } from "@/components/shared/MoneyInput";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -56,6 +58,8 @@ export interface EmployeeProfileData {
   dateOfBirth: string | null;
   address: string | null;
   emergencyContact: string | null;
+  yearlyTarget: string | null;
+  yearlyTargetYear: number | null;
 }
 
 export interface EmployeeDocItem {
@@ -110,6 +114,11 @@ export function EmployeeProfileClient({
     emergencyContact: profile.emergencyContact ?? "",
   });
 
+  const [yearlyTarget, setYearlyTarget] = useState(profile.yearlyTarget ?? "");
+  const [yearlyTargetYear, setYearlyTargetYear] = useState(
+    String(profile.yearlyTargetYear ?? new Date().getFullYear()),
+  );
+
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [uploadPercent, setUploadPercent] = useState<number>(0);
 
@@ -156,6 +165,18 @@ export function EmployeeProfileClient({
 
   const handleSaveProfile = () => {
     startTransition(async () => {
+      const cleanedTarget = yearlyTarget.replace(/,/g, "").trim();
+      const targetAmount = cleanedTarget ? Number(cleanedTarget) : 0;
+      const targetYear = Number(yearlyTargetYear);
+      if (!Number.isFinite(targetAmount) || targetAmount < 0) {
+        toast.error("Enter a valid yearly target amount.");
+        return;
+      }
+      if (targetAmount > 0 && (!Number.isInteger(targetYear) || targetYear < 2000 || targetYear > 2100)) {
+        toast.error("Enter a valid target year.");
+        return;
+      }
+
       const res = await updateEmployeeProfileDetailsAction({
         profileId: profile.id,
         fullName: form.fullName,
@@ -174,6 +195,26 @@ export function EmployeeProfileClient({
         toast.error(res.error);
         return;
       }
+
+      if (canManage) {
+        const savedTarget = Number(profile.yearlyTarget ?? 0);
+        const savedYear = profile.yearlyTargetYear ?? new Date().getFullYear();
+        const targetChanged =
+          savedTarget !== targetAmount || (targetAmount > 0 && savedYear !== targetYear);
+        if (targetChanged) {
+          const targetRes = await setYearlyTargetAction({
+            profileId: profile.id,
+            year: targetAmount > 0 ? targetYear : savedYear,
+            yearlyTarget: targetAmount,
+          });
+          if (targetRes.error) {
+            toast.error(targetRes.error);
+            router.refresh();
+            return;
+          }
+        }
+      }
+
       toast.success("Employee profile saved.");
       router.refresh();
     });
@@ -470,6 +511,30 @@ export function EmployeeProfileClient({
               disabled={!canManage}
               value={form.address}
               onChange={(e) => setForm({ ...form, address: e.target.value })}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Yearly Target (PKR)</Label>
+            <MoneyInput
+              value={yearlyTarget}
+              showInWords={false}
+              disabled={!canManage}
+              onChange={(e) => setYearlyTarget(e.target.value)}
+              aria-label="Yearly Target"
+            />
+            <p className="text-[11px] text-muted-foreground">
+              Split evenly over 12 monthly targets.
+            </p>
+          </div>
+          <div className="space-y-1">
+            <Label className="text-xs">Target Year</Label>
+            <Input
+              disabled={!canManage}
+              type="number"
+              min={2000}
+              max={2100}
+              value={yearlyTargetYear}
+              onChange={(e) => setYearlyTargetYear(e.target.value)}
             />
           </div>
         </CardContent>

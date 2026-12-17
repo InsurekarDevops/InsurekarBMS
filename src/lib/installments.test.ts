@@ -6,6 +6,7 @@ import {
   installmentPaymentState,
   isPlanFullyPaid,
   latestPaidDate,
+  planCollectedRatio,
   planCollectedTotal,
   planOutstandingTotal,
   resolvePaidAmount,
@@ -100,6 +101,17 @@ describe("plan-level totals", () => {
 
   it("never calls an empty plan paid", () => {
     expect(isPlanFullyPaid([])).toBe(false);
+  });
+
+  it("computes collected ratio from due (amount first) with partial rows counted", () => {
+    expect(planCollectedRatio([]).toFixed(4)).toBe("1.0000");
+    expect(planCollectedRatio(quarterly).toFixed(4)).toBe("0.3750");
+    expect(
+      planCollectedRatio([
+        { amount: "25000.00", grossPremium: "40000.00", paidAmount: "30000.00" },
+        { amount: "25000.00", paidAmount: "0" },
+      ]).toFixed(4),
+    ).toBe("0.5000");
   });
 
   it("uses the latest paid date as the collection date", () => {
