@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { aggregateDealFinancials, calculateDealFinancials, DEFAULT_BASE_PERCENTAGE } from "./calc";
+import {
+  aggregateDealFinancials,
+  calculateDealFinancials,
+  round,
+  DEFAULT_BASE_PERCENTAGE,
+} from "./calc";
 
 describe("calculateDealFinancials", () => {
   it("Test Case 1 — standard deal", () => {
@@ -116,8 +121,11 @@ describe("calculateDealFinancials", () => {
 
   it("supports decimal percentages, small and very large premiums", () => {
     const small = calculateDealFinancials({ gross_premium: 100, commission_percentage: 12.375 });
+    // Commission before tax rounds to 12.38; tax is 17% of the rounded amount
+    // (2.10), leaving 10.28 (previously 10.27 from tax on the unrounded base).
     expect(small.commission_before_tax).toBe(12.38);
-    expect(small.commission_after_tax).toBe(10.27);
+    expect(small.commission_tax).toBe(2.1);
+    expect(small.commission_after_tax).toBe(10.28);
 
     const large = calculateDealFinancials({
       gross_premium: 5_000_000_000,
@@ -130,6 +138,80 @@ describe("calculateDealFinancials", () => {
   it("uses the default base percentage when none is supplied", () => {
     const f = calculateDealFinancials({ gross_premium: 1_000_000, commission_percentage: 10 });
     expect(f.base_percentage).toBe(13);
+  });
+
+  it("Total Income equals the sum of the rounded displayed components", () => {
+    // Previously DB/calc rounded once at the end and could differ by PKR 0.01
+    // from the displayed component columns.
+    const f = calculateDealFinancials({
+      gross_premium: 10_806,
+      commission_percentage: 15,
+      marketing_budget_percentage: 10,
+      loading: 0,
+      b2b_commission: 1_620.9,
+      base_percentage: 13,
+    });
+    expect(f.commission_before_tax).toBe(1_620.9);
+    expect(f.commission_tax).toBe(275.55);
+    expect(f.commission_after_tax).toBe(1_345.35);
+    expect(f.marketing_before_tax).toBe(1_080.6);
+    expect(f.marketing_tax).toBe(97.25);
+    expect(f.marketing_after_tax).toBe(983.35);
+    expect(f.total_income).toBe(3_949.6);
+    expect(
+      round(f.commission_after_tax + f.marketing_after_tax + f.loading + f.b2b_commission, 2),
+    ).toBe(f.total_income);
+  });
+
+  it("Commission/Marketing After Tax equal Before Tax minus Tax exactly", () => {
+    const samples = [
+      { gross_premium: 79_357, commission_percentage: 38, marketing_budget_percentage: 10 },
+      { gross_premium: 10_806, commission_percentage: 15, marketing_budget_percentage: 10 },
+      { gross_premium: 9_381, commission_percentage: 15, marketing_budget_percentage: 10 },
+      { gross_premium: 6_532, commission_percentage: 15, marketing_budget_percentage: 10 },
+      { gross_premium: 316_726, commission_percentage: 25, marketing_budget_percentage: 10 },
+    ];
+    for (const sample of samples) {
+      const f = calculateDealFinancials(sample);
+      expect(round(f.commission_before_tax - f.commission_tax, 2)).toBe(f.commission_after_tax);
+      expect(round(f.marketing_before_tax - f.marketing_tax, 2)).toBe(f.marketing_after_tax);
+    }
+  });
+
+  it("returns Income % and Tagged Premium % at 6 decimals from rounded values", () => {
+    const f = calculateDealFinancials({
+      gross_premium: 3_000,
+      commission_percentage: 10,
+      base_percentage: 13,
+    });
+    // Commission before tax 300.00, tax 51.00, after 249.00
+    // Income % = 249 / 3000 * 100 = 8.3; tagged % = 8.3 / 13 * 100 = 63.846154
+    expect(f.income_percentage).toBe(8.3);
+    expect(f.tagged_premium_percentage).toBe(63.846154);
+    expect(f.tagged_premium).toBe(1_915.38);
+  });
+
+  it("clamps negative money and percentage inputs to zero", () => {
+    const f = calculateDealFinancials({
+      gross_premium: 1_000_000,
+      net_premium: -100,
+      commission_percentage: -10,
+      marketing_budget_percentage: -5,
+      loading: -1_000,
+      b2b_commission: -2_000,
+      base_percentage: -13,
+    });
+    expect(f.gross_premium).toBe(1_000_000);
+    expect(f.net_premium).toBe(0);
+    expect(f.commission_percentage).toBe(0);
+    expect(f.marketing_budget_percentage).toBe(0);
+    expect(f.loading).toBe(0);
+    expect(f.b2b_commission).toBe(0);
+    expect(f.commission_before_tax).toBe(0);
+    expect(f.commission_after_tax).toBe(0);
+    expect(f.marketing_after_tax).toBe(0);
+    expect(f.total_income).toBe(0);
+    expect(f.base_percentage).toBe(DEFAULT_BASE_PERCENTAGE);
   });
 });
 

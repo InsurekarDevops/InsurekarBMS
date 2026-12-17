@@ -5,12 +5,17 @@
  * operations, exports, bulk & travel policies) MUST use calculateDealFinancials().
  * Never recreate these formulas anywhere else.
  *
- * Mirrors the database generated columns on public.deals exactly.
+ * Mirrors the database generated columns on public.deals exactly:
+ * every displayed component is rounded to 2dp first and downstream values
+ * (Total Income, Income %, Tagged Premium %, Tagged Premium) are derived from
+ * those rounded components. Percentages are stored/returned at 6dp.
  */
 
-/** Tax deducted from commission (17%). */
+import Decimal from "decimal.js";
+
+/** Tax deducted from commission (17%). Fixed per client specification. */
 export const COMMISSION_TAX_RATE = 0.17;
-/** Tax deducted from marketing budget (9%). */
+/** Tax deducted from marketing budget (9%). Fixed per client specification. */
 export const MARKETING_TAX_RATE = 0.09;
 /** Fallback base percentage when the configurable app setting is unavailable. */
 export const DEFAULT_BASE_PERCENTAGE = 13;
@@ -54,61 +59,102 @@ export function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-/** Round to `d` decimals (used only for final output values). */
+/** Exact decimal coercion that keeps string precision and maps invalid input to 0. */
+function dec(v: unknown): Decimal {
+  if (v instanceof Decimal) return v;
+  if (typeof v === "string") {
+    const trimmed = v.trim();
+    if (trimmed !== "") {
+      try {
+        const d = new Decimal(trimmed);
+        if (d.isFinite()) return d;
+      } catch {
+        // fall through to zero
+      }
+    }
+    return new Decimal(0);
+  }
+  if (typeof v === "number") {
+    return Number.isFinite(v) ? new Decimal(v) : new Decimal(0);
+  }
+  if (v === null || v === undefined) return new Decimal(0);
+  try {
+    const d = new Decimal(String(v));
+    return d.isFinite() ? d : new Decimal(0);
+  } catch {
+    return new Decimal(0);
+  }
+}
+
+function roundDp(d: Decimal, dp: number): Decimal {
+  return d.toDecimalPlaces(dp, Decimal.ROUND_HALF_UP);
+}
+
+/** Round to `d` decimals using Postgres-compatible half-up rounding. */
 export function round(n: number, d = 2): number {
   if (!Number.isFinite(n)) return 0;
-  const p = Math.pow(10, d);
-  return Math.round((n + Number.EPSILON) * p) / p;
+  return roundDp(dec(n), d).toNumber();
 }
 
 /**
- * The authoritative calculation. Full precision throughout; rounding applied
- * only to the returned values (money → 2dp, percentages → 6dp).
+ * The authoritative calculation. Each component is rounded to 2dp (matching
+ * Postgres numeric columns), and downstream values use the rounded amounts so
+ * the displayed ledger always adds up. Non-negative inputs are clamped to zero
+ * to mirror the database triggers.
  */
 export function calculateDealFinancials(input: DealFinancialInputs): DealFinancials {
-  const gross = Math.max(0, num(input.gross_premium));
-  const net = Math.max(0, num(input.net_premium));
-  const commPct = num(input.commission_percentage);
-  const mktPct = num(input.marketing_budget_percentage);
-  const loading = num(input.loading);
-  const b2b = num(input.b2b_commission);
-  const baseRaw = num(input.base_percentage);
-  const base = baseRaw > 0 ? baseRaw : DEFAULT_BASE_PERCENTAGE;
+  const zero = new Decimal(0);
+  const gross = Decimal.max(zero, dec(input.gross_premium));
+  const net = Decimal.max(zero, dec(input.net_premium));
+  const commPct = Decimal.max(zero, dec(input.commission_percentage));
+  const mktPct = Decimal.max(zero, dec(input.marketing_budget_percentage));
+  const loading = roundDp(Decimal.max(zero, dec(input.loading)), 2);
+  const b2b = roundDp(Decimal.max(zero, dec(input.b2b_commission)), 2);
+  const baseRaw = dec(input.base_percentage);
+  const base = baseRaw.gt(0) ? baseRaw : new Decimal(DEFAULT_BASE_PERCENTAGE);
 
-  const commBefore = (gross * commPct) / 100;
-  const commTax = commBefore * COMMISSION_TAX_RATE;
-  const commAfter = commBefore - commTax;
+  const commBefore = roundDp(gross.times(commPct).div(100), 2);
+  const commTax = roundDp(commBefore.times(COMMISSION_TAX_RATE), 2);
+  const commAfter = commBefore.minus(commTax);
 
-  const mktBefore = (gross * mktPct) / 100;
-  const mktTax = mktBefore * MARKETING_TAX_RATE;
-  const mktAfter = mktBefore - mktTax;
+  const mktBefore = roundDp(gross.times(mktPct).div(100), 2);
+  const mktTax = roundDp(mktBefore.times(MARKETING_TAX_RATE), 2);
+  const mktAfter = mktBefore.minus(mktTax);
 
   // Client Premium & Commission formula:
   // Total Income = Commission After Tax + Marketing Budget After Tax + Loading + B2B Commission
-  const totalIncome = commAfter + mktAfter + loading + b2b;
+  const totalIncome = roundDp(commAfter.plus(mktAfter).plus(loading).plus(b2b), 2);
 
-  const incomePct = gross > 0 ? (totalIncome / gross) * 100 : 0;
-  const taggedPct = gross > 0 ? (incomePct / base) * 100 : 0;
-  const tagged = gross > 0 ? (taggedPct < 100 ? (taggedPct / 100) * gross : gross) : 0;
+  const incomePct = gross.gt(0)
+    ? roundDp(totalIncome.div(gross).times(100), 6)
+    : zero;
+  const taggedPct =
+    gross.gt(0) && base.gt(0) ? roundDp(incomePct.div(base).times(100), 6) : zero;
+  const tagged =
+    gross.gt(0) && base.gt(0)
+      ? taggedPct.lt(100)
+        ? roundDp(taggedPct.div(100).times(gross), 2)
+        : roundDp(gross, 2)
+      : zero;
 
   return {
-    gross_premium: round(gross),
-    commission_percentage: commPct,
-    marketing_budget_percentage: mktPct,
-    loading: round(loading),
-    b2b_commission: round(b2b),
-    base_percentage: base,
-    commission_before_tax: round(commBefore),
-    commission_tax: round(commTax),
-    commission_after_tax: round(commAfter),
-    marketing_before_tax: round(mktBefore),
-    marketing_tax: round(mktTax),
-    marketing_after_tax: round(mktAfter),
-    net_premium: round(net),
-    total_income: round(totalIncome),
-    income_percentage: round(incomePct, 6),
-    tagged_premium_percentage: round(taggedPct, 6),
-    tagged_premium: round(tagged),
+    gross_premium: roundDp(gross, 2).toNumber(),
+    commission_percentage: commPct.toNumber(),
+    marketing_budget_percentage: mktPct.toNumber(),
+    loading: loading.toNumber(),
+    b2b_commission: b2b.toNumber(),
+    base_percentage: base.toNumber(),
+    commission_before_tax: commBefore.toNumber(),
+    commission_tax: commTax.toNumber(),
+    commission_after_tax: commAfter.toNumber(),
+    marketing_before_tax: mktBefore.toNumber(),
+    marketing_tax: mktTax.toNumber(),
+    marketing_after_tax: mktAfter.toNumber(),
+    net_premium: roundDp(net, 2).toNumber(),
+    total_income: totalIncome.toNumber(),
+    income_percentage: incomePct.toNumber(),
+    tagged_premium_percentage: taggedPct.toNumber(),
+    tagged_premium: tagged.toNumber(),
   };
 }
 
@@ -120,8 +166,9 @@ export function aggregateDealFinancials(
   deals: DealFinancialInputs[],
   basePercentage: number = DEFAULT_BASE_PERCENTAGE,
 ) {
-  const base = num(basePercentage) > 0 ? num(basePercentage) : DEFAULT_BASE_PERCENTAGE;
-  type Acc = Record<
+  const baseDec = dec(basePercentage);
+  const base = baseDec.gt(0) ? baseDec : new Decimal(DEFAULT_BASE_PERCENTAGE);
+  type AccKey =
     | "gross_premium"
     | "net_premium"
     | "commission_before_tax"
@@ -131,53 +178,52 @@ export function aggregateDealFinancials(
     | "marketing_tax"
     | "marketing_after_tax"
     | "total_income"
-    | "tagged_premium",
-    number
+    | "tagged_premium";
+  const keys: AccKey[] = [
+    "gross_premium",
+    "net_premium",
+    "commission_before_tax",
+    "commission_tax",
+    "commission_after_tax",
+    "marketing_before_tax",
+    "marketing_tax",
+    "marketing_after_tax",
+    "total_income",
+    "tagged_premium",
+  ];
+  const acc = Object.fromEntries(keys.map((k) => [k, new Decimal(0)])) as Record<
+    AccKey,
+    Decimal
   >;
-  const acc = deals.reduce<Acc>(
-    (a, d) => {
-      const f = calculateDealFinancials({ ...d, base_percentage: d.base_percentage ?? base });
-      a.gross_premium += f.gross_premium;
-      a.net_premium += f.net_premium;
-      a.commission_before_tax += f.commission_before_tax;
-      a.commission_tax += f.commission_tax;
-      a.commission_after_tax += f.commission_after_tax;
-      a.marketing_before_tax += f.marketing_before_tax;
-      a.marketing_tax += f.marketing_tax;
-      a.marketing_after_tax += f.marketing_after_tax;
-      a.total_income += f.total_income;
-      a.tagged_premium += f.tagged_premium;
-      return a;
-    },
-    {
-      gross_premium: 0,
-      net_premium: 0,
-      commission_before_tax: 0,
-      commission_tax: 0,
-      commission_after_tax: 0,
-      marketing_before_tax: 0,
-      marketing_tax: 0,
-      marketing_after_tax: 0,
-      total_income: 0,
-      tagged_premium: 0,
-    },
-  );
-  const income_percentage =
-    acc.gross_premium > 0 ? (acc.total_income / acc.gross_premium) * 100 : 0;
+
+  for (const d of deals) {
+    const f = calculateDealFinancials({ ...d, base_percentage: d.base_percentage ?? base.toNumber() });
+    for (const key of keys) {
+      acc[key] = acc[key].plus(new Decimal(f[key]));
+    }
+  }
+
+  const incomePct = acc.gross_premium.gt(0)
+    ? roundDp(acc.total_income.div(acc.gross_premium).times(100), 6)
+    : new Decimal(0);
+  const taggedPct =
+    acc.gross_premium.gt(0) && base.gt(0)
+      ? roundDp(incomePct.div(base).times(100), 6)
+      : new Decimal(0);
+
   return {
-    ...acc,
-    gross_premium: round(acc.gross_premium),
-    net_premium: round(acc.net_premium),
-    commission_before_tax: round(acc.commission_before_tax),
-    commission_tax: round(acc.commission_tax),
-    commission_after_tax: round(acc.commission_after_tax),
-    marketing_before_tax: round(acc.marketing_before_tax),
-    marketing_tax: round(acc.marketing_tax),
-    marketing_after_tax: round(acc.marketing_after_tax),
-    total_income: round(acc.total_income),
-    tagged_premium: round(acc.tagged_premium),
-    base_percentage: base,
-    income_percentage: round(income_percentage, 6),
-    tagged_premium_percentage: round((income_percentage / base) * 100, 6),
+    gross_premium: roundDp(acc.gross_premium, 2).toNumber(),
+    net_premium: roundDp(acc.net_premium, 2).toNumber(),
+    commission_before_tax: roundDp(acc.commission_before_tax, 2).toNumber(),
+    commission_tax: roundDp(acc.commission_tax, 2).toNumber(),
+    commission_after_tax: roundDp(acc.commission_after_tax, 2).toNumber(),
+    marketing_before_tax: roundDp(acc.marketing_before_tax, 2).toNumber(),
+    marketing_tax: roundDp(acc.marketing_tax, 2).toNumber(),
+    marketing_after_tax: roundDp(acc.marketing_after_tax, 2).toNumber(),
+    total_income: roundDp(acc.total_income, 2).toNumber(),
+    tagged_premium: roundDp(acc.tagged_premium, 2).toNumber(),
+    base_percentage: base.toNumber(),
+    income_percentage: incomePct.toNumber(),
+    tagged_premium_percentage: taggedPct.toNumber(),
   };
 }

@@ -71,8 +71,8 @@ export const deals = pgTable(
     basePercentage: numeric("base_percentage", { precision: 7, scale: 4 }),
     basePremium: numeric("base_premium", { precision: 14, scale: 2 }),
     taggedPremiumPercentage: numeric("tagged_premium_percentage", {
-      precision: 7,
-      scale: 4,
+      precision: 14,
+      scale: 6,
     }),
     taggedPremium: numeric("tagged_premium", { precision: 14, scale: 2 }),
 
@@ -125,7 +125,7 @@ export const deals = pgTable(
     b2bTransferStatus: text("b2b_transfer_status").notNull().default("pending"),
     b2bTransferDate: date("b2b_transfer_date"),
 
-    incomePercentage: numeric("income_percentage", { precision: 7, scale: 4 }),
+    incomePercentage: numeric("income_percentage", { precision: 14, scale: 6 }),
     totalIncome: numeric("total_income", { precision: 14, scale: 2 }),
 
     policyStartDate: date("policy_start_date"),

@@ -976,10 +976,10 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
         patch.netPremium = new Decimal(parsed.netPremium ?? existing.netPremium ?? "0").toFixed(2);
         patch.commissionPercentage = new Decimal(
           parsed.commissionPercentage ?? existing.commissionPercentage ?? "0",
-        ).toFixed(3);
+        ).toFixed(4);
         patch.marketingBudgetPercentage = new Decimal(
           parsed.marketingBudgetPercentage ?? existing.marketingBudgetPercentage ?? "0",
-        ).toFixed(3);
+        ).toFixed(4);
         patch.loading = new Decimal(parsed.loading ?? existing.loading ?? "0").toFixed(2);
         patch.b2bCommission = new Decimal(
           parsed.b2bCommission ?? existing.b2bCommission ?? "0",
