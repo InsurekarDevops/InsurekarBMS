@@ -119,6 +119,7 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
             email: profiles.email,
           })
           .from(profiles)
+          .orderBy(asc(profiles.fullName))
       : scope.role === "team_lead" && scope.ledTeamIds.length > 0
         ? db
             .select({
@@ -128,6 +129,7 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
             })
             .from(profiles)
             .where(inArray(profiles.teamId, scope.ledTeamIds))
+            .orderBy(asc(profiles.fullName))
         : Promise.resolve([]),
     db
       .select({

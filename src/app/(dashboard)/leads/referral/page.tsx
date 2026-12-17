@@ -1,4 +1,4 @@
-import { desc, eq, inArray, or } from "drizzle-orm";
+import { asc, desc, eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
 import { profiles, referralLeads, referralPartners, userRoles } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
@@ -34,7 +34,8 @@ export default async function ReferralLeadsPage() {
         email: profiles.email,
         teamId: profiles.teamId,
       })
-      .from(profiles),
+      .from(profiles)
+      .orderBy(asc(profiles.fullName)),
     db.select().from(userRoles),
     db.select({ id: referralPartners.id, name: referralPartners.name }).from(referralPartners),
   ]);

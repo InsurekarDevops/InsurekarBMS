@@ -1,7 +1,7 @@
 "use server";
 
 import Decimal from "decimal.js";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
@@ -81,7 +81,11 @@ export async function generateMonthlyPayrollAction(input: {
       })
       .parse(input);
 
-    const activeStaff = await db.select().from(profiles).where(eq(profiles.isLocked, false));
+    const activeStaff = await db
+      .select()
+      .from(profiles)
+      .where(eq(profiles.isLocked, false))
+      .orderBy(asc(profiles.fullName));
 
     const existingRuns = await db
       .select({ profileId: payrollRuns.profileId })

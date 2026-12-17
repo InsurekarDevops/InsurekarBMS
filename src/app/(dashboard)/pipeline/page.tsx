@@ -41,7 +41,7 @@ export default async function PipelinePage() {
         city: clients.city,
       })
       .from(clients),
-    db.select({ id: profiles.id, fullName: profiles.fullName }).from(profiles),
+    db.select({ id: profiles.id, fullName: profiles.fullName }).from(profiles).orderBy(asc(profiles.fullName)),
   ]);
 
   const dealIds = dealRows.map((d) => d.id);

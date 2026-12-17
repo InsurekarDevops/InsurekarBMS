@@ -34,7 +34,8 @@ export default async function TasksPage() {
         fullName: profiles.fullName,
         email: profiles.email,
       })
-      .from(profiles),
+      .from(profiles)
+      .orderBy(asc(profiles.fullName)),
   ]);
 
   const clientMap = new Map(

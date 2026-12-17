@@ -1,4 +1,4 @@
-import { isNull } from "drizzle-orm";
+import { asc, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { clients, dealStages, insuranceCompanies, profiles } from "@/db/schema";
 import { getPaginatedDeals } from "@/db/queries/deals.queries";
@@ -47,7 +47,8 @@ export default async function DealsPage({
         fullName: profiles.fullName,
         email: profiles.email,
       })
-      .from(profiles),
+      .from(profiles)
+      .orderBy(asc(profiles.fullName)),
   ]);
 
   return (

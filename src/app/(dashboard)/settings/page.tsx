@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { auth, clerkClient } from "@clerk/nextjs/server";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { appSettings, profiles } from "@/db/schema";
 import { requireSession } from "@/lib/rbac";
@@ -64,7 +64,8 @@ export default async function SettingsPage() {
           fullName: profiles.fullName,
           email: profiles.email,
         })
-        .from(profiles);
+        .from(profiles)
+        .orderBy(asc(profiles.fullName));
 
       const clerkUsers = allProfiles.filter((p) => Boolean(p.clerkUserId));
       const sessionLists = await Promise.all(

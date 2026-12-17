@@ -77,7 +77,7 @@ export default async function HrmsSectionPage({
   // Load sequentially: Supavisor (transaction mode) rejects bursts of
   // simultaneously opened connections with "write CONNECT_TIMEOUT", which used
   // to take the whole page down. Sequential awaits reuse one pooled connection.
-  const allProfiles = await db.select().from(profiles);
+  const allProfiles = await db.select().from(profiles).orderBy(asc(profiles.fullName));
   const allEmpProfiles = await db.select().from(employeeProfiles);
 
   const allDependents: (typeof employeeDependents.$inferSelect)[] =

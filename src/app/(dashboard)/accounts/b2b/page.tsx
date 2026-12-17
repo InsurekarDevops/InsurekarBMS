@@ -1,4 +1,4 @@
-import { desc, gt, inArray } from "drizzle-orm";
+import { asc, desc, gt, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { deals, clients, profiles } from "@/db/schema";
 import { assertManagementOrAdmin } from "@/lib/rbac";
@@ -75,6 +75,7 @@ export default async function B2BCommissionPage() {
           })
           .from(profiles)
           .where(inArray(profiles.id, takerIds))
+          .orderBy(asc(profiles.fullName))
       : Promise.resolve([]),
   ]);
 

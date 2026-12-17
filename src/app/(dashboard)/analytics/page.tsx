@@ -81,7 +81,8 @@ export default async function AnalyticsPage() {
           fullName: profiles.fullName,
           email: profiles.email,
         })
-        .from(profiles),
+        .from(profiles)
+        .orderBy(asc(profiles.fullName)),
       db.select({ id: teams.id, name: teams.name }).from(teams),
     ]);
 

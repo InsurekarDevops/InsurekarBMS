@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { desc, lt } from "drizzle-orm";
+import { asc, desc, lt } from "drizzle-orm";
 import { db } from "@/db";
 import {
   dealStageHistory,
@@ -49,7 +49,8 @@ export default async function ActivityLogPage() {
           email: profiles.email,
           teamId: profiles.teamId,
         })
-        .from(profiles),
+        .from(profiles)
+        .orderBy(asc(profiles.fullName)),
       db.select({ id: teams.id, name: teams.name }).from(teams),
       db.select({ id: deals.id, dealNumber: deals.dealNumber }).from(deals),
       db.select({ id: dealStages.id, name: dealStages.name }).from(dealStages),
