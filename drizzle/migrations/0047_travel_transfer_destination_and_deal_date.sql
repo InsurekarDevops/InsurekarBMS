@@ -27,6 +27,11 @@ SET payment_year = EXTRACT(
 )::int
 WHERE payment_year IS NULL;
 
+-- Ensure the Accounts exclusion flag exists before aligning it (present in
+-- environments where the schema was applied manually, missing on fresh builds).
+ALTER TABLE public.receivables
+  ADD COLUMN IF NOT EXISTS excluded_from_receivable boolean NOT NULL DEFAULT false;
+
 -- Align direct-payment exclusion on existing receivables with deal destination.
 UPDATE public.receivables r
 SET excluded_from_receivable = (COALESCE(d.payment_destination, 'company') = 'insurance_company')
