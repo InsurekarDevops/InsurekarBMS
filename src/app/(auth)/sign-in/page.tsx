@@ -4,6 +4,7 @@ import { useSignIn } from "@clerk/nextjs/legacy";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { consumeExpiredFlag, markActivityNow } from "@/components/SessionTimeout";
+import { markLoginPopupPending } from "@/lib/notification-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,6 +79,7 @@ export default function SignInPage() {
       if (result.status === "complete") {
         await setActive({ session: result.createdSessionId });
         markActivityNow();
+        markLoginPopupPending();
         router.push("/dashboard");
       } else if (
         result.status === "needs_second_factor" ||
@@ -101,6 +103,7 @@ export default function SignInPage() {
       const clerkErr = err as { errors?: Array<{ code?: string }> };
       if (clerkErr.errors?.[0]?.code === "session_exists") {
         markActivityNow();
+        markLoginPopupPending();
         router.push("/dashboard");
         return;
       }
@@ -122,6 +125,7 @@ export default function SignInPage() {
       if (result.status === "complete") {
         await setActive({ session: result.createdSessionId });
         markActivityNow();
+        markLoginPopupPending();
         router.push("/dashboard");
       } else {
         toast.error("Additional verification required. Please contact administrator.");
@@ -172,6 +176,7 @@ export default function SignInPage() {
       if (result.status === "complete") {
         await setActive({ session: result.createdSessionId });
         markActivityNow();
+        markLoginPopupPending();
         toast.success("Password updated. Signing you in...");
         router.push("/dashboard");
       } else {

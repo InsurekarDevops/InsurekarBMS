@@ -123,7 +123,7 @@ export function RenewalsClient({
             Track upcoming, due, expired and completed policy renewals.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
             size="sm"
@@ -157,7 +157,7 @@ export function RenewalsClient({
         </div>
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <SearchInput
           value={search}
           onChange={setSearch}
@@ -179,12 +179,13 @@ export function RenewalsClient({
             searchPlaceholder="Search DOs..."
           />
         ) : null}
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <Input
             type="date"
             value={from}
             onChange={(event) => setFrom(event.target.value)}
             aria-label="Policy end date from"
+            className="min-w-0 flex-1"
           />
           <span className="text-xs text-muted-foreground">to</span>
           <Input
@@ -192,6 +193,7 @@ export function RenewalsClient({
             value={to}
             onChange={(event) => setTo(event.target.value)}
             aria-label="Policy end date to"
+            className="min-w-0 flex-1"
           />
         </div>
       </div>

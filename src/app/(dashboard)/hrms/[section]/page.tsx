@@ -25,6 +25,7 @@ import {
   userTargets,
 } from "@/db/schema";
 import { getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import { getDealPlanRatios } from "@/db/queries/deals.queries";
 import { HrmsClient, type HrmsSection } from "@/components/hrms/HrmsClient";
 
 export const dynamic = "force-dynamic";
@@ -184,6 +185,7 @@ export default async function HrmsSectionPage({
     sectionKey === "performance"
       ? await db
           .select({
+            id: deals.id,
             assignedDoId: deals.assignedDoId,
             grossPremium: deals.grossPremium,
             netPremium: deals.netPremium,
@@ -202,6 +204,13 @@ export default async function HrmsSectionPage({
             ),
           )
       : [];
+
+  const attainmentPlanRatios =
+    sectionKey === "performance"
+      ? await getDealPlanRatios(attainmentDeals.map((d) => d.id))
+      : new Map<string, Decimal>();
+  const attainmentRatio = (dealId: string) =>
+    attainmentPlanRatios.get(dealId) ?? new Decimal(1);
 
   const attainmentTargets =
     sectionKey === "performance"
@@ -326,11 +335,15 @@ export default async function HrmsSectionPage({
             new Decimal(0),
           );
           const wonTagged = won.reduce(
-            (acc, d) => acc.plus(new Decimal(d.taggedPremium ?? 0)),
+            (acc, d) =>
+              acc.plus(
+                new Decimal(d.taggedPremium ?? 0).times(attainmentRatio(d.id)),
+              ),
             new Decimal(0),
           );
           const revenue = won.reduce(
-            (acc, d) => acc.plus(new Decimal(d.totalIncome ?? 0)),
+            (acc, d) =>
+              acc.plus(new Decimal(d.totalIncome ?? 0).times(attainmentRatio(d.id))),
             new Decimal(0),
           );
           const pipelineValue = pipeline.reduce(

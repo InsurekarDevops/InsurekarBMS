@@ -6,8 +6,7 @@ import { safeActionHandler } from "@/lib/safe-action";
 import { requireSession } from "@/lib/rbac";
 import { todayInKarachi } from "@/lib/notifications";
 import {
-  countUnreadNotifications,
-  listNotificationsForUser,
+  getNotificationsWithUnread,
   markAllNotificationsRead,
   markNotificationRead,
 } from "@/db/queries/notifications.queries";
@@ -22,11 +21,7 @@ export async function getMyNotificationsAction() {
   return safeActionHandler(async () => {
     const session = await requireSession();
     const today = todayInKarachi();
-    const [items, unread] = await Promise.all([
-      listNotificationsForUser(session.profileId, today, 20),
-      countUnreadNotifications(session.profileId, today),
-    ]);
-    return { items, unread };
+    return getNotificationsWithUnread(session.profileId, today, 20);
   });
 }
 

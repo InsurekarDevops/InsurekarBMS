@@ -1,4 +1,5 @@
 import "server-only";
+import Decimal from "decimal.js";
 import { count, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
@@ -17,6 +18,7 @@ import {
   underwritingRequests,
 } from "@/db/schema";
 import type { ServerVisibilityScope } from "@/lib/rbac";
+import { getDealPlanRatios } from "@/db/queries/deals.queries";
 
 export async function getOperationsOverviewCounts() {
   const [uwCount, refundCount, dispatchCount, expenseAgg, payrollAgg] = await Promise.all([
@@ -287,18 +289,60 @@ export async function getCommissionPayablesList() {
 }
 
 export async function getEmployeePerformanceList() {
-  return db
-    .select({
-      id: profiles.id,
-      fullName: profiles.fullName,
-      email: profiles.email,
-      dealCount: count(deals.id),
-      grossSum: sql<string>`COALESCE(SUM(${deals.grossPremium}), 0)::text`,
-      taggedSum: sql<string>`COALESCE(SUM(${deals.taggedPremium}), 0)::text`,
+  const [profileRows, dealRows] = await Promise.all([
+    db
+      .select({ id: profiles.id, fullName: profiles.fullName, email: profiles.email })
+      .from(profiles),
+    db
+      .select({
+        id: deals.id,
+        assignedDoId: deals.assignedDoId,
+        grossPremium: deals.grossPremium,
+        taggedPremium: deals.taggedPremium,
+      })
+      .from(deals),
+  ]);
+  const planRatios = await getDealPlanRatios(dealRows.map((d) => d.id));
+
+  const stats = new Map<
+    string,
+    { dealCount: number; grossSum: Decimal; taggedSum: Decimal }
+  >();
+  for (const d of dealRows) {
+    if (!d.assignedDoId) continue;
+    const current = stats.get(d.assignedDoId) ?? {
+      dealCount: 0,
+      grossSum: new Decimal(0),
+      taggedSum: new Decimal(0),
+    };
+    current.dealCount += 1;
+    current.grossSum = current.grossSum.plus(new Decimal(d.grossPremium ?? 0));
+    current.taggedSum = current.taggedSum.plus(
+      new Decimal(d.taggedPremium ?? 0).times(planRatios.get(d.id) ?? new Decimal(1)),
+    );
+    stats.set(d.assignedDoId, current);
+  }
+
+  return profileRows
+    .map((profile) => {
+      const current = stats.get(profile.id) ?? {
+        dealCount: 0,
+        grossSum: new Decimal(0),
+        taggedSum: new Decimal(0),
+      };
+      return {
+        id: profile.id,
+        fullName: profile.fullName,
+        email: profile.email,
+        dealCount: current.dealCount,
+        grossSum: current.grossSum.toFixed(2),
+        taggedSum: current.taggedSum.toFixed(2),
+      };
     })
-    .from(profiles)
-    .leftJoin(deals, eq(deals.assignedDoId, profiles.id))
-    .groupBy(profiles.id, profiles.fullName, profiles.email)
-    .orderBy(desc(sql`COALESCE(SUM(${deals.grossPremium}), 0)`))
-    .limit(100);
+    .sort(
+      (a, b) =>
+        new Decimal(b.grossSum).comparedTo(a.grossSum) ||
+        String(a.fullName ?? "").localeCompare(String(b.fullName ?? "")),
+    )
+    .slice(0, 100);
 }

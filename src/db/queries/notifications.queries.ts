@@ -7,6 +7,7 @@ import {
   inArray as drizzleInArray,
   isNull,
   lte,
+  sql,
 } from "drizzle-orm";
 import { db } from "@/db";
 import { notifications as notificationsTable } from "@/db/schema";
@@ -71,6 +72,33 @@ export async function listNotificationsForUser(
     .orderBy(desc(notificationsTable.createdAt))
     .limit(limit);
   return rows.map(serialize);
+}
+
+/**
+ * One query for the bell payload: visible rows plus the total unread count
+ * computed with a window function before LIMIT, so callers do not need a
+ * second COUNT query on every refresh.
+ */
+export async function getNotificationsWithUnread(
+  userId: string,
+  today: string,
+  limit = 20,
+): Promise<{ items: NotificationItem[]; unread: number }> {
+  const rows = await db
+    .select({
+      ...notificationColumns,
+      unreadTotal: sql<number>`(count(*) filter (where ${notificationsTable.readAt} is null) over ())::int`,
+    })
+    .from(notificationsTable)
+    .where(and(eq(notificationsTable.userId, userId), lte(notificationsTable.notifyOn, today)))
+    .orderBy(desc(notificationsTable.createdAt), desc(notificationsTable.id))
+    .limit(limit);
+
+  const unread = rows.length > 0 ? Number(rows[0].unreadTotal ?? 0) : 0;
+  return {
+    items: rows.map((row) => serialize(row)),
+    unread,
+  };
 }
 
 export async function countUnreadNotifications(userId: string, today: string): Promise<number> {

@@ -1,4 +1,5 @@
 import "server-only";
+import Decimal from "decimal.js";
 import {
   and,
   asc,
@@ -14,13 +15,58 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { db } from "@/db";
-import { clients, dealStages, deals, insuranceCompanies, profiles } from "@/db/schema";
+import {
+  clients,
+  dealInstallments,
+  dealStages,
+  deals,
+  insuranceCompanies,
+  profiles,
+} from "@/db/schema";
+import { planCollectedRatio } from "@/lib/installments";
 import type { ServerVisibilityScope } from "@/lib/rbac";
 import type { DealListFilters, DealSortKey, SortDirection } from "@/lib/table-filters";
 
 export interface KeysetCursor {
   createdAt: Date;
   id: string;
+}
+
+/**
+ * Collected share (0..1) of each deal's instalment plan. Deals with no
+ * instalment rows are single-payment deals and count as fully collected, so
+ * their stored tagged premium is unchanged. Used to apply the same
+ * "tag only when paid" recognition on list/analytics screens that the
+ * dashboard and deal detail already use.
+ */
+export async function getDealPlanRatios(dealIds: string[]): Promise<Map<string, Decimal>> {
+  const uniqueIds = Array.from(new Set(dealIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return new Map();
+
+  const rows = await db
+    .select({
+      dealId: dealInstallments.dealId,
+      amount: dealInstallments.amount,
+      grossPremium: dealInstallments.grossPremium,
+      netPremium: dealInstallments.netPremium,
+      paidAmount: dealInstallments.paidAmount,
+      paymentStatus: dealInstallments.paymentStatus,
+    })
+    .from(dealInstallments)
+    .where(inArray(dealInstallments.dealId, uniqueIds));
+
+  const byDeal = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const list = byDeal.get(row.dealId);
+    if (list) list.push(row);
+    else byDeal.set(row.dealId, [row]);
+  }
+
+  const ratios = new Map<string, Decimal>();
+  for (const id of uniqueIds) {
+    ratios.set(id, planCollectedRatio(byDeal.get(id) ?? []));
+  }
+  return ratios;
 }
 
 export function buildDealScopeWhere(scope: ServerVisibilityScope): SQL | undefined {
@@ -166,6 +212,7 @@ export async function getPaginatedDeals(
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const lastRow = pageRows.at(-1);
+  const ratios = await getDealPlanRatios(pageRows.map((d) => d.id));
 
   return {
     items: pageRows.map((d) => ({
@@ -181,7 +228,9 @@ export async function getPaginatedDeals(
       assignedDoId: d.assignedDoId,
       doName: d.doFullName || d.doEmail || "—",
       grossPremium: d.grossPremium,
-      taggedPremium: d.taggedPremium,
+      taggedPremium: new Decimal(d.taggedPremium ?? 0)
+        .times(ratios.get(d.id) ?? new Decimal(1))
+        .toFixed(2),
       createdAt: d.createdAt.toISOString(),
     })),
     totalCount: Number(totalResult[0]?.total ?? 0),

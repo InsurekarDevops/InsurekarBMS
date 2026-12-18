@@ -52,6 +52,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
+import { NotificationsProvider } from "@/components/notifications/NotificationsProvider";
+import type { NotificationItem } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/lib/theme";
 import insureSLogo from "@/assets/logo.png";
@@ -402,6 +404,8 @@ interface NextAppShellProps {
   canViewPipeline?: boolean;
   /** Granular permission visibility map resolved on the server. */
   perms?: Record<string, boolean>;
+  initialNotifications?: NotificationItem[];
+  initialUnread?: number;
 }
 
 export function NextAppShell({
@@ -409,6 +413,8 @@ export function NextAppShell({
   session,
   canViewPipeline = true,
   perms,
+  initialNotifications = [],
+  initialUnread = 0,
 }: NextAppShellProps) {
   const { theme, toggle } = useTheme();
   const pathname = usePathname() ?? "/dashboard";
@@ -430,60 +436,66 @@ export function NextAppShell({
   );
 
   return (
-    <div className="flex min-h-screen w-full bg-background">
-      <aside className="hidden md:flex w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
-        {sidebar}
-      </aside>
-
-      <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
-        <SheetContent
-          side="left"
-          aria-describedby={undefined}
-          className="w-72 max-w-[85vw] border-sidebar-border bg-sidebar p-0 text-sidebar-foreground [&>button]:text-sidebar-foreground/70"
-        >
-          <SheetTitle className="sr-only">Navigation</SheetTitle>
+    <NotificationsProvider
+      profileId={session.profileId}
+      initialItems={initialNotifications}
+      initialUnread={initialUnread}
+    >
+      <div className="flex min-h-screen w-full bg-background">
+        <aside className="hidden md:flex w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
           {sidebar}
-        </SheetContent>
-      </Sheet>
+        </aside>
 
-      <div className="flex-1 min-w-0 flex flex-col">
-        <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur md:hidden">
-          <Button
-            variant="ghost"
-            size="icon"
-            className="h-9 w-9 shrink-0"
-            aria-label="Open navigation menu"
-            aria-expanded={mobileNavOpen}
-            onClick={() => setMobileNavOpen(true)}
+        <Sheet open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+          <SheetContent
+            side="left"
+            aria-describedby={undefined}
+            className="w-72 max-w-[85vw] border-sidebar-border bg-sidebar p-0 text-sidebar-foreground [&>button]:text-sidebar-foreground/70"
           >
-            <Menu className="h-5 w-5" />
-          </Button>
-          <Link href="/dashboard" className="flex min-w-0 items-center gap-2">
-            <img
-              src={typeof insureSLogo === "string" ? insureSLogo : insureSLogo.src}
-              alt="Insurekar"
-              className="h-7 w-auto"
-            />
-            <span className="truncate font-semibold">Insurekar</span>
-          </Link>
-          <div className="ml-auto flex items-center gap-1">
-            <NotificationBell variant="header" className="h-9 w-9 shrink-0" />
+            <SheetTitle className="sr-only">Navigation</SheetTitle>
+            {sidebar}
+          </SheetContent>
+        </Sheet>
+
+        <div className="flex-1 min-w-0 flex flex-col">
+          <header className="sticky top-0 z-30 flex items-center gap-2 border-b border-border bg-background/95 px-3 py-2 backdrop-blur md:hidden">
             <Button
               variant="ghost"
               size="icon"
-              onClick={toggle}
-              title="Toggle theme"
-              aria-label="Toggle theme"
               className="h-9 w-9 shrink-0"
+              aria-label="Open navigation menu"
+              aria-expanded={mobileNavOpen}
+              onClick={() => setMobileNavOpen(true)}
             >
-              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              <Menu className="h-5 w-5" />
             </Button>
-          </div>
-        </header>
-        <main className="flex-1 min-w-0">{children}</main>
+            <Link href="/dashboard" className="flex min-w-0 items-center gap-2">
+              <img
+                src={typeof insureSLogo === "string" ? insureSLogo : insureSLogo.src}
+                alt="Insurekar"
+                className="h-7 w-auto"
+              />
+              <span className="truncate font-semibold">Insurekar</span>
+            </Link>
+            <div className="ml-auto flex items-center gap-1">
+              <NotificationBell variant="header" className="h-9 w-9 shrink-0" />
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={toggle}
+                title="Toggle theme"
+                aria-label="Toggle theme"
+                className="h-9 w-9 shrink-0"
+              >
+                {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              </Button>
+            </div>
+          </header>
+          <main className="flex-1 min-w-0">{children}</main>
+        </div>
+        <SessionTimeout />
       </div>
-      <SessionTimeout />
-    </div>
+    </NotificationsProvider>
   );
 }
 

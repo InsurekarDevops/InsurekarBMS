@@ -129,15 +129,15 @@ export function MasterDataClient({
 
   const renderSection = (entity: MasterEntity, title: string, items: MasterItem[]) => (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-4">
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <CardTitle className="text-base">{title}</CardTitle>
         {!readOnly && (
-          <div className="flex items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <Input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder={`Add ${title.toLowerCase()}...`}
-              className="h-9 w-64"
+              className="h-9 w-full sm:w-64"
             />
             <Button
               size="sm"
@@ -149,7 +149,7 @@ export function MasterDataClient({
           </div>
         )}
       </CardHeader>
-      <CardContent className="p-0">
+      <CardContent className="p-0 overflow-x-auto">
         <table className="w-full text-sm">
           <tbody className="divide-y divide-border">
             {items.map((item) => (
@@ -178,7 +178,7 @@ export function MasterDataClient({
 
   const renderStagesSection = () => (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-4">
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
           <CardTitle className="text-base">Pipeline Stages</CardTitle>
           <p className="text-xs text-muted-foreground mt-1">
@@ -187,12 +187,12 @@ export function MasterDataClient({
           </p>
         </div>
         {!readOnly && (
-          <div className="flex items-center gap-2">
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
             <Input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="Add pipeline stage..."
-              className="h-9 w-64"
+              className="h-9 w-full sm:w-64"
             />
             <Button
               size="sm"
@@ -303,7 +303,7 @@ export function MasterDataClient({
         </TabsContent>
         <TabsContent value="commission" className="mt-4">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-4">
+            <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
               <div>
                 <CardTitle className="text-base">Commission Settings</CardTitle>
                 <p className="text-xs text-muted-foreground mt-1">

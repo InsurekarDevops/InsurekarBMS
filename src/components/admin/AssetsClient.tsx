@@ -326,13 +326,13 @@ export function AssetsClient({
 
         <TabsContent value="register">
           <Card>
-            <CardHeader className="flex flex-row items-center justify-between gap-4 pb-3">
+            <CardHeader className="flex flex-col gap-3 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               <CardTitle className="text-base">Asset Register</CardTitle>
               <Input
                 placeholder="Search assets..."
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                className="w-64"
+                className="w-full sm:w-64"
               />
             </CardHeader>
             <CardContent className="p-0 overflow-x-auto">

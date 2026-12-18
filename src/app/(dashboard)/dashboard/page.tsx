@@ -15,11 +15,7 @@ import {
 } from "@/db/schema";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
 import { buildClientScopeWhere } from "@/db/queries/clients.queries";
-import {
-  countUnreadNotifications,
-  listNotificationsForUser,
-} from "@/db/queries/notifications.queries";
-import { todayInKarachi, type NotificationItem } from "@/lib/notifications";
+import { todayInKarachi } from "@/lib/notifications";
 import { getServerVisibilityScope, type ServerVisibilityScope } from "@/lib/rbac";
 import { toDateInput } from "@/lib/format";
 import {
@@ -199,20 +195,7 @@ export default async function DashboardPage() {
       : [];
   const slaDelayedCount = Number(slaDelayed[0]?.total ?? 0);
 
-  // Bell payload: recipient filtering already happened at write time, so this
-  // is a plain "my rows due today or earlier" read. A missing notification
-  // table must never take the whole dashboard down.
   const todayKey = todayInKarachi();
-  let initialNotifications: NotificationItem[] = [];
-  let initialUnreadCount = 0;
-  try {
-    [initialNotifications, initialUnreadCount] = await Promise.all([
-      listNotificationsForUser(scope.profileId, todayKey, 12),
-      countUnreadNotifications(scope.profileId, todayKey),
-    ]);
-  } catch (err) {
-    console.error("[dashboard] notification load failed:", err);
-  }
 
   const wonSet = new Set(stages.filter((s) => s.isWon).map((s) => s.id));
   const lostSet = new Set(stages.filter((s) => s.isLost).map((s) => s.id));
@@ -378,8 +361,6 @@ export default async function DashboardPage() {
       defaultBasePercentage={settingRow?.value ?? "13"}
       renewalReminders={renewalReminders}
       slaDelayedCount={slaDelayedCount}
-      initialNotifications={initialNotifications}
-      initialUnreadCount={initialUnreadCount}
       targetAlert={targetAlert}
     />
   );

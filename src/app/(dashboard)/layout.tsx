@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import { getPermissionLevels, requireSession } from "@/lib/rbac";
 import { levelAllows } from "@/lib/permissions";
 import { NextAppShell } from "@/components/layout/NextAppShell";
+import { getNotificationsWithUnread } from "@/db/queries/notifications.queries";
+import { todayInKarachi, type NotificationItem } from "@/lib/notifications";
 
 export const dynamic = "force-dynamic";
 
@@ -41,8 +43,22 @@ export default async function DashboardLayout({ children }: { children: React.Re
     redirect(`/no-access?reason=${reason}`);
   }
 
-  // One query for the whole shell instead of ten single-key lookups.
-  const permLevels = await getPermissionLevels(PERM_KEYS);
+  // Permissions and the initial bell payload load together. A notification
+  // failure must never block the app shell.
+  const permLevelsPromise = getPermissionLevels(PERM_KEYS);
+  const notificationsPromise = getNotificationsWithUnread(
+    session.profileId,
+    todayInKarachi(),
+    20,
+  ).catch((err) => {
+    console.error("[DashboardLayout] notification load failed:", err);
+    return { items: [] as NotificationItem[], unread: 0 };
+  });
+
+  const [permLevels, notifications] = await Promise.all([
+    permLevelsPromise,
+    notificationsPromise,
+  ]);
   const canViewPipeline = levelAllows(permLevels["deals.pipeline"], "view");
   const perms = Object.fromEntries(
     PERM_KEYS.filter((key) => key !== "deals.pipeline").map((key) => [
@@ -61,6 +77,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
       }}
       canViewPipeline={canViewPipeline}
       perms={perms}
+      initialNotifications={notifications.items}
+      initialUnread={notifications.unread}
     >
       {children}
     </NextAppShell>

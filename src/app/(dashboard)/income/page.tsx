@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import Decimal from "decimal.js";
 import { db } from "@/db";
 import { dealStages, deals, insuranceCompanies } from "@/db/schema";
+import { getDealPlanRatios } from "@/db/queries/deals.queries";
 import { assertManagementOrAdmin } from "@/lib/rbac";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { IncomeCharts } from "@/components/operations/IncomeCharts";
@@ -21,6 +22,13 @@ export default async function IncomePage() {
     db.select().from(dealStages),
     db.select().from(insuranceCompanies),
   ]);
+  const planRatios = await getDealPlanRatios(dealRows.map((d) => d.id));
+  const collectedRatio = (deal: (typeof dealRows)[number]) =>
+    planRatios.get(deal.id) ?? new Decimal(1);
+  const taggedOf = (deal: (typeof dealRows)[number]) =>
+    new Decimal(deal.taggedPremium || 0).times(collectedRatio(deal));
+  const incomeOf = (deal: (typeof dealRows)[number]) =>
+    new Decimal(deal.totalIncome || 0).times(collectedRatio(deal));
 
   const wonSet = new Set(stages.filter((s) => s.isWon).map((s) => s.id));
   const lostSet = new Set(stages.filter((s) => s.isLost).map((s) => s.id));
@@ -50,8 +58,8 @@ export default async function IncomePage() {
   for (const d of wonDeals) {
     totalGross = totalGross.plus(new Decimal(d.grossPremium || 0));
     totalNet = totalNet.plus(new Decimal(d.netPremium || 0));
-    totalTagged = totalTagged.plus(new Decimal(d.taggedPremium || 0));
-    totalIncome = totalIncome.plus(new Decimal(d.totalIncome || 0));
+    totalTagged = totalTagged.plus(taggedOf(d));
+    totalIncome = totalIncome.plus(incomeOf(d));
   }
 
   const byCompany = companies
@@ -62,7 +70,7 @@ export default async function IncomePage() {
         new Decimal(0),
       );
       const tagged = cDeals.reduce(
-        (acc, d) => acc.plus(new Decimal(d.taggedPremium || 0)),
+        (acc, d) => acc.plus(taggedOf(d)),
         new Decimal(0),
       );
       return {
@@ -81,9 +89,7 @@ export default async function IncomePage() {
     const key = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}`;
     monthlyMap.set(
       key,
-      (monthlyMap.get(key) ?? new Decimal(0)).plus(
-        new Decimal(d.totalIncome || 0),
-      ),
+      (monthlyMap.get(key) ?? new Decimal(0)).plus(incomeOf(d)),
     );
   }
   const monthlyRevenue = Array.from(monthlyMap.entries())
@@ -96,7 +102,7 @@ export default async function IncomePage() {
       const inc = wonDeals
         .filter((d) => d.insuranceCompanyId === c.id)
         .reduce(
-          (acc, d) => acc.plus(new Decimal(d.totalIncome || 0)),
+          (acc, d) => acc.plus(incomeOf(d)),
           new Decimal(0),
         );
       return { name: c.name, value: Number(inc.toFixed(2)) };

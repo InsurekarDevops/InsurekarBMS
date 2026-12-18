@@ -383,7 +383,7 @@ export function PipelineClient({
             Fresh, Renewal and Pipeline funnels · {filteredDeals.length} visible deals
           </p>
         </div>
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <TableExportButton
             title="Pipeline Report"
             filename="pipeline"

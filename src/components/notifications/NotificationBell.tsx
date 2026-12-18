@@ -1,9 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Bell, CheckCheck, RotateCw } from "lucide-react";
+import { Bell, CheckCheck, RotateCw, Volume2, VolumeX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -12,16 +11,9 @@ import {
   notificationTypeLabel,
   type NotificationItem,
 } from "@/lib/notifications";
-import {
-  getMyNotificationsAction,
-  markAllNotificationsReadAction,
-  markNotificationReadAction,
-} from "@/actions/notifications.actions";
+import { useNotifications } from "@/components/notifications/NotificationsProvider";
 
 interface NotificationBellProps {
-  /** Server-rendered first page. Omit it to let the bell load on mount. */
-  initialItems?: NotificationItem[];
-  initialUnread?: number;
   /**
    * `inline` is the dashboard header button; `sidebar` and `header` are the
    * icon buttons in the app chrome. They only differ in trigger styling and
@@ -36,93 +28,38 @@ interface NotificationBellProps {
  *
  * Renders every notification type (renewal reminders, deal/task assignments,
  * invoice approvals, SLA escalations, system messages) from the persisted
- * `notifications` table. The list is scoped on the server by `user_id`; this
- * component never receives another user's rows and never sends a user id back.
- *
- * There is no polling: the list refreshes when the popover opens, after a
- * mutation, on window focus, and whenever a server refresh re-supplies
- * `initialItems`.
+ * `notifications` table. Data is owned by the shared NotificationsProvider so
+ * multiple bell mounts do not each fetch the same rows.
  */
 export function NotificationBell({
-  initialItems,
-  initialUnread,
   variant = "inline",
   className,
 }: NotificationBellProps) {
-  const router = useRouter();
-  const seeded = useRef(initialItems !== undefined);
-  const mounted = useRef(true);
+  const {
+    items,
+    unread,
+    loading,
+    error,
+    soundEnabled,
+    setSoundEnabled,
+    refresh,
+    markRead,
+    markAllRead,
+  } = useNotifications();
   const [open, setOpen] = useState(false);
-  const [items, setItems] = useState<NotificationItem[]>(initialItems ?? []);
-  const [unread, setUnread] = useState(initialUnread ?? 0);
-  const [loading, setLoading] = useState(initialItems === undefined);
-  const [error, setError] = useState<string | null>(null);
-
-  const refresh = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true);
-    const res = await getMyNotificationsAction();
-    if (!mounted.current) return;
-    setLoading(false);
-    if (res.error) {
-      setError("Could not load notifications.");
-      return;
-    }
-    if (res.data) {
-      setItems(res.data.items);
-      setUnread(res.data.unread);
-      setError(null);
-    }
-  }, []);
-
-  // A server refresh (router.refresh / navigation) re-supplies the initial
-  // payload; keep the local copy in sync.
-  useEffect(() => {
-    if (initialItems !== undefined) {
-      setItems(initialItems);
-      setUnread(initialUnread ?? 0);
-    }
-  }, [initialItems, initialUnread]);
-
-  useEffect(() => {
-    mounted.current = true;
-    if (!seeded.current) void refresh(true);
-
-    // Refresh on return, but never on a timer: the previous derived bell polled
-    // four tables every 60s per open tab.
-    const onFocus = () => void refresh(true);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") void refresh(true);
-    };
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      mounted.current = false;
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, [refresh]);
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
-    if (next) void refresh();
+    if (next) void refresh({ force: true });
   };
 
   const handleMarkAll = async () => {
-    const res = await markAllNotificationsReadAction();
-    if (res.error) return;
-    const now = new Date().toISOString();
-    setItems((prev) => prev.map((item) => ({ ...item, readAt: item.readAt ?? now })));
-    setUnread(0);
-    router.refresh();
+    await markAllRead();
   };
 
   const handleOpenItem = (item: NotificationItem) => {
     setOpen(false);
-    if (item.readAt) return;
-    const now = new Date().toISOString();
-    setItems((prev) => prev.map((row) => (row.id === item.id ? { ...row, readAt: now } : row)));
-    setUnread((prev) => Math.max(0, prev - 1));
-    void markNotificationReadAction(item.id);
+    markRead(item.id);
   };
 
   const isInline = variant === "inline";
@@ -160,28 +97,50 @@ export function NotificationBell({
         side={side}
         align={align}
         sideOffset={variant === "sidebar" ? 8 : 6}
+        collisionPadding={8}
         className="w-[min(23rem,calc(100vw-1.5rem))] overflow-hidden p-0"
       >
-        <div className="flex items-center justify-between gap-2 border-b px-3 py-2">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b px-3 py-2">
+          <div className="flex min-w-0 items-center gap-2">
             <span className="text-sm font-semibold">Notifications</span>
             {unread > 0 && (
-              <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-semibold text-primary">
+              <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-semibold text-primary">
                 {unread} new
               </span>
             )}
           </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-xs"
-            onClick={() => void handleMarkAll()}
-            disabled={unread === 0}
-          >
-            <CheckCheck className="mr-1 h-3.5 w-3.5" />
-            Mark all read
-          </Button>
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-muted-foreground hover:text-foreground"
+              onClick={() => setSoundEnabled(!soundEnabled)}
+              aria-label={
+                soundEnabled ? "Mute notification sound" : "Enable notification sound"
+              }
+              title={soundEnabled ? "Notification sound on" : "Notification sound off"}
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5" />
+              )}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-xs"
+              onClick={() => void handleMarkAll()}
+              disabled={unread === 0}
+              aria-label="Mark all notifications as read"
+              title="Mark all read"
+            >
+              <CheckCheck className="h-3.5 w-3.5 sm:mr-1" />
+              <span className="hidden sm:inline">Mark all read</span>
+            </Button>
+          </div>
         </div>
 
         <div className="max-h-[min(26rem,60vh)] overflow-y-auto">
@@ -205,7 +164,7 @@ export function NotificationBell({
                 variant="outline"
                 size="sm"
                 className="gap-1.5"
-                onClick={() => void refresh()}
+                onClick={() => void refresh({ force: true })}
               >
                 <RotateCw className="h-3.5 w-3.5" /> Retry
               </Button>
