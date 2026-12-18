@@ -521,16 +521,23 @@ function SidebarBody({
         <Link
           href="/dashboard"
           onClick={onNavigate}
-          className="flex flex-col items-start gap-1.5 rounded-lg bg-white/95 px-3 py-2.5 shadow-xs transition-opacity hover:opacity-95"
+          className="flex items-center gap-3 transition-opacity hover:opacity-90"
         >
-          <img
-            src="/insurekar-logo.webp"
-            alt="Insurekar"
-            className="h-8 w-auto max-w-[148px] object-contain"
-          />
-          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
-            BMS &amp; ERP
-          </span>
+          <div className="flex h-9 shrink-0 items-center justify-center rounded-md bg-white px-2 shadow-xs">
+            <img
+              src="/insurekar-logo.webp"
+              alt="Insurekar"
+              className="h-6 w-auto object-contain"
+            />
+          </div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold leading-tight text-sidebar-foreground">
+              Insurekar
+            </div>
+            <div className="truncate text-[11px] leading-tight text-sidebar-foreground/60">
+              BMS &amp; ERP
+            </div>
+          </div>
         </Link>
       </div>
 
