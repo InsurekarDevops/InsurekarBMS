@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useClerk } from "@clerk/nextjs";
 import { SessionTimeout, broadcastManualLogout } from "@/components/SessionTimeout";
 import {
@@ -48,7 +48,7 @@ import {
   Upload,
   Menu,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
@@ -392,6 +392,59 @@ const groups: NavGroup[] = [
   },
 ];
 
+/**
+ * Resolves the single most-specific active navigation item for the current URL
+ * (supporting both nested sub-routes like `/renewals` vs `/renewals/reminders`
+ * and query-tab links like `/master?tab=companies`).
+ */
+function resolveActiveNavTarget(
+  items: NavItem[],
+  pathname: string,
+  searchString: string,
+): string | null {
+  const currentParams = new URLSearchParams(searchString);
+  let bestTarget: string | null = null;
+  let bestScore = -1;
+
+  for (const item of items) {
+    const [basePath, queryStr] = item.to.split("?");
+    let score = -1;
+
+    if (queryStr) {
+      if (pathname === basePath) {
+        const itemParams = new URLSearchParams(queryStr);
+        let allMatch = true;
+        for (const [k, v] of itemParams.entries()) {
+          if (currentParams.get(k) !== v) {
+            allMatch = false;
+            break;
+          }
+        }
+        if (allMatch) {
+          score = basePath.length + 2000;
+        } else if (
+          basePath === "/master" &&
+          !currentParams.get("tab") &&
+          itemParams.get("tab") === "companies"
+        ) {
+          score = basePath.length + 1500;
+        }
+      }
+    } else if (pathname === basePath) {
+      score = basePath.length + 1000;
+    } else if (pathname.startsWith(basePath + "/")) {
+      score = basePath.length;
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestTarget = item.to;
+    }
+  }
+
+  return bestTarget;
+}
+
 interface NextAppShellProps {
   children: ReactNode;
   session: {
@@ -425,13 +478,15 @@ export function NextAppShell({
   }, [pathname]);
 
   const sidebar = (
-    <SidebarBody
-      session={session}
-      canViewPipeline={canViewPipeline}
-      perms={perms}
-      pathname={pathname}
-      onNavigate={() => setMobileNavOpen(false)}
-    />
+    <Suspense fallback={<div className="h-full" />}>
+      <SidebarBody
+        session={session}
+        canViewPipeline={canViewPipeline}
+        perms={perms}
+        pathname={pathname}
+        onNavigate={() => setMobileNavOpen(false)}
+      />
+    </Suspense>
   );
 
   return (
@@ -514,6 +569,27 @@ function SidebarBody({
 }) {
   const { signOut } = useClerk();
   const { theme, toggle } = useTheme();
+  const searchParams = useSearchParams();
+  const searchString = searchParams?.toString() ?? "";
+
+  const visibleGroups = groups
+    .filter((g) => !g.roles || g.roles.includes(session.role))
+    .map((g) => ({
+      ...g,
+      items: g.items.filter(
+        (i) =>
+          (!i.roles || i.roles.includes(session.role)) &&
+          (i.to !== "/pipeline" || canViewPipeline) &&
+          (!i.perm || perms?.[i.perm] !== false),
+      ),
+    }))
+    .filter((g) => g.items.length > 0);
+
+  const activeTo = resolveActiveNavTarget(
+    visibleGroups.flatMap((g) => g.items),
+    pathname,
+    searchString,
+  );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -542,19 +618,10 @@ function SidebarBody({
       </div>
 
       <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto">
-        {groups.map((g) => {
-          if (g.roles && !g.roles.includes(session.role)) return null;
-          const visibleItems = g.items.filter(
-            (i) =>
-              (!i.roles || i.roles.includes(session.role)) &&
-              (i.to !== "/pipeline" || canViewPipeline) &&
-              (!i.perm || perms?.[i.perm] !== false),
-          );
-          if (visibleItems.length === 0) return null;
-
-          if (visibleItems.length === 1 && !g.expandable) {
-            const item = visibleItems[0];
-            const active = pathname === item.to || pathname.startsWith(item.to + "/");
+        {visibleGroups.map((g) => {
+          if (g.items.length === 1 && !g.expandable) {
+            const item = g.items[0];
+            const active = item.to === activeTo;
             const Icon = item.icon;
             return (
               <Link
@@ -577,8 +644,8 @@ function SidebarBody({
           return (
             <NavSection
               key={g.label}
-              group={{ ...g, items: visibleItems }}
-              pathname={pathname}
+              group={g}
+              activeTo={activeTo}
               onNavigate={onNavigate}
             />
           );
@@ -628,17 +695,18 @@ function SidebarBody({
 
 function NavSection({
   group,
-  pathname,
+  activeTo,
   onNavigate,
 }: {
   group: NavGroup;
-  pathname: string;
+  activeTo: string | null;
   onNavigate?: () => void;
 }) {
-  const hasActive = group.items.some(
-    (i) => pathname === i.to.split("?")[0] || pathname.startsWith(i.to.split("?")[0] + "/"),
-  );
+  const hasActive = group.items.some((i) => i.to === activeTo);
   const [open, setOpen] = useState(hasActive);
+  useEffect(() => {
+    if (hasActive) setOpen(true);
+  }, [hasActive]);
   const Icon = group.icon;
 
   return (
@@ -667,8 +735,7 @@ function NavSection({
       {open && (
         <div className="mt-0.5 ml-4 pl-3 border-l border-sidebar-border/70 space-y-0.5">
           {group.items.map((item) => {
-            const basePath = item.to.split("?")[0];
-            const active = pathname === basePath || pathname.startsWith(basePath + "/");
+            const active = item.to === activeTo;
             const ItemIcon = item.icon;
             return (
               <Link
