@@ -202,11 +202,12 @@ export default function SignInPage() {
 
         {/* Mobile Top Brand Bar */}
         <div className="relative z-10 flex items-center lg:hidden">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-md bg-white/95 p-1 flex items-center justify-center shadow-xs">
-              <img src="/favicon.png" alt="Insurekar" className="w-full h-full object-contain" />
-            </div>
-            <span className="font-semibold text-sm tracking-tight">Insurekar</span>
+          <div className="inline-flex items-center gap-2.5 rounded-lg bg-white/95 px-3 py-1.5 shadow-xs">
+            <img
+              src="/insurekar-logo.webp"
+              alt="Insurekar"
+              className="h-7 w-auto max-w-[132px] object-contain"
+            />
           </div>
         </div>
 
@@ -228,21 +229,19 @@ export default function SignInPage() {
       </div>
 
       {/* Right Form Panel (Desktop) / Bottom Content (Mobile) */}
-      <div className="flex-1 lg:col-span-5 flex flex-col justify-between bg-background px-6 py-8 sm:px-10 lg:px-14 lg:py-10">
-        {/* Desktop Top Brand Bar */}
-        <div className="hidden lg:flex items-center">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-md bg-slate-100 border border-slate-200/80 p-1.5 flex items-center justify-center">
-              <img src="/favicon.png" alt="Insurekar" className="w-full h-full object-contain" />
-            </div>
-            <div>
-              <div className="font-semibold text-sm leading-tight text-foreground">Insurekar</div>
-              <div className="text-[11px] text-muted-foreground">Broker Management System</div>
-            </div>
-          </div>
-        </div>
+      <div className="flex-1 lg:col-span-5 flex flex-col justify-between bg-muted/30 dark:bg-background px-6 py-8 sm:px-10 lg:px-12 lg:py-10">
+        {/* Desktop Spacer (keeps card centered vertically) */}
+        <div className="hidden lg:block" />
 
-        <div className="w-full max-w-sm mx-auto my-auto py-4 lg:py-8">
+        <div className="w-full max-w-[420px] mx-auto my-auto rounded-2xl border border-border/70 bg-card p-7 sm:p-9 shadow-[0_12px_36px_rgb(15,23,42,0.06)] dark:shadow-none">
+          {/* Desktop Brand Header */}
+          <div className="hidden lg:flex flex-col items-center pb-6 mb-6 border-b border-border/60">
+            <img
+              src="/insurekar-logo.webp"
+              alt="Insurekar"
+              className="h-14 w-auto object-contain dark:rounded-xl dark:bg-white/95 dark:px-4 dark:py-2"
+            />
+          </div>
           {mode === "signin" ? (
             <>
               <h1 className="text-2xl font-semibold tracking-tight">Sign in to your desk.</h1>
@@ -438,7 +437,9 @@ export default function SignInPage() {
           </p>
         </div>
 
-        <div className="hidden lg:block" />
+        <p className="hidden lg:block text-center text-xs text-muted-foreground/70">
+          &copy; {new Date().getFullYear()} Insurekar &middot; Secure Broker Workspace
+        </p>
       </div>
     </div>
   );

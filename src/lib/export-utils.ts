@@ -62,20 +62,51 @@ export async function exportToStyledExcel({
   URL.revokeObjectURL(url);
 }
 
-async function loadLogoDataUrl(): Promise<string | null> {
-  try {
-    const res = await fetch("/favicon.png");
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onloadend = () => resolve(String(reader.result));
-      reader.onerror = reject;
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
+interface LoadedLogo {
+  dataUrl: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * Loads the high-res Insurekar logo and converts it via Canvas into a PNG
+ * data URL with natural pixel dimensions so jsPDF renders it crisply at its
+ * true aspect ratio in all browsers (including when the source asset is WebP).
+ */
+async function loadLogoDataUrl(): Promise<LoadedLogo | null> {
+  const candidates = ["/insurekar-logo.webp", "/favicon.png"];
+  for (const src of candidates) {
+    try {
+      const loaded = await new Promise<LoadedLogo | null>((resolve) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => {
+          try {
+            const w = img.naturalWidth || 200;
+            const h = img.naturalHeight || 100;
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            if (!ctx) {
+              resolve(null);
+              return;
+            }
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve({ dataUrl: canvas.toDataURL("image/png"), width: w, height: h });
+          } catch {
+            resolve(null);
+          }
+        };
+        img.onerror = () => resolve(null);
+        img.src = src;
+      });
+      if (loaded) return loaded;
+    } catch {
+      // Try next fallback candidate
+    }
   }
+  return null;
 }
 
 export async function exportToBrandedPdf({
@@ -108,8 +139,18 @@ export async function exportToBrandedPdf({
   const logo = await loadLogoDataUrl();
   let textStartX = margin;
   if (logo) {
-    doc.addImage(logo, "PNG", margin, 6, 16, 16);
-    textStartX = margin + 20;
+    const maxLogoH = 12;
+    const maxLogoW = 34;
+    const ratio = logo.width / Math.max(1, logo.height);
+    let drawW = maxLogoH * ratio;
+    let drawH = maxLogoH;
+    if (drawW > maxLogoW) {
+      drawW = maxLogoW;
+      drawH = drawW / ratio;
+    }
+    const drawY = (28 - drawH) / 2;
+    doc.addImage(logo.dataUrl, "PNG", margin, drawY, drawW, drawH);
+    textStartX = margin + drawW + 5;
   }
 
   doc.setTextColor(15, 23, 42);

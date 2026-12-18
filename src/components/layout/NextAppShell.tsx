@@ -56,7 +56,6 @@ import { NotificationsProvider } from "@/components/notifications/NotificationsP
 import type { NotificationItem } from "@/lib/notifications";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/lib/theme";
-import insureSLogo from "@/assets/logo.png";
 import type { UserRole } from "@/lib/rbac";
 
 type NavItem = {
@@ -470,12 +469,13 @@ export function NextAppShell({
               <Menu className="h-5 w-5" />
             </Button>
             <Link href="/dashboard" className="flex min-w-0 items-center gap-2">
-              <img
-                src={typeof insureSLogo === "string" ? insureSLogo : insureSLogo.src}
-                alt="Insurekar"
-                className="h-7 w-auto"
-              />
-              <span className="truncate font-semibold">Insurekar</span>
+              <span className="inline-flex items-center rounded-md px-1.5 py-0.5 dark:bg-white/95">
+                <img
+                  src="/insurekar-logo.webp"
+                  alt="Insurekar"
+                  className="h-7 w-auto max-w-[120px] object-contain"
+                />
+              </span>
             </Link>
             <div className="ml-auto flex items-center gap-1">
               <NotificationBell variant="header" className="h-9 w-9 shrink-0" />
@@ -517,20 +517,21 @@ function SidebarBody({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="px-5 py-5 border-b border-sidebar-border">
-        <div className="flex items-center gap-2">
-          <div className="w-10 h-10 rounded-md bg-white/95 p-1 grid place-items-center overflow-hidden">
-            <img
-              src={typeof insureSLogo === "string" ? insureSLogo : insureSLogo.src}
-              alt="Insurekar"
-              className="w-9 h-auto"
-            />
-          </div>
-          <div>
-            <div className="font-semibold leading-tight">Insurekar</div>
-            <div className="text-xs text-sidebar-foreground/60">BMS &amp; ERP</div>
-          </div>
-        </div>
+      <div className="px-4 py-4 border-b border-sidebar-border">
+        <Link
+          href="/dashboard"
+          onClick={onNavigate}
+          className="flex flex-col items-start gap-1.5 rounded-lg bg-white/95 px-3 py-2.5 shadow-xs transition-opacity hover:opacity-95"
+        >
+          <img
+            src="/insurekar-logo.webp"
+            alt="Insurekar"
+            className="h-8 w-auto max-w-[148px] object-contain"
+          />
+          <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+            BMS &amp; ERP
+          </span>
+        </Link>
       </div>
 
       <nav className="flex-1 px-2 py-3 space-y-1 overflow-y-auto">
