@@ -111,6 +111,7 @@ interface DealInfo {
   id: string;
   dealNumber: string;
   dealType: string;
+  policyMode?: string | null;
   policyType?: string;
   coverNoteNumber: string | null;
   policyNumber: string | null;
@@ -718,6 +719,10 @@ export function DealDetailClient({
               />
               <InfoPair label="Insurance Company" value={deal.companyName} />
               <InfoPair label="Product" value={deal.typeName} />
+              <InfoPair
+                label="Conventional / Takaful"
+                value={deal.policyMode === "takaful" ? "Takaful" : "Conventional"}
+              />
               <InfoPair label="Source" value={deal.sourceName} />
               <InfoPair label="Stage" value={deal.stageName} />
               <InfoPair label="Assigned DO" value={deal.doName} />

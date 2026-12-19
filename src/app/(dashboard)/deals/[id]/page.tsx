@@ -364,6 +364,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         id: deal.id,
         dealNumber: deal.dealNumber,
         dealType: deal.dealType,
+        policyMode: deal.policyMode,
         policyType: deal.policyType,
         coverNoteNumber: deal.coverNoteNumber,
         policyNumber: deal.policyNumber,
