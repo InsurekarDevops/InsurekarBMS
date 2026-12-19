@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
@@ -63,6 +64,7 @@ export interface RenewalReminderRow {
   label: string;
   renewalDate: string;
   href: string;
+  assignedDoId?: string | null;
 }
 
 export interface DashboardStageRow {
@@ -449,13 +451,13 @@ export function DashboardClient({
       { value: "all", label: "All Authorized Business" },
       { value: "my_personal", label: "My Personal Production (Direct Sales)" },
     ];
-    if (role === "team_lead" || role === "admin" || role === "management" || role === "accounts") {
+    if (role === "team_lead" || role === "admin" || role === "management" || role === "accounts" || role === "operation") {
       base.push({
         value: "team_do_rollup",
         label: "Team DO Production (Excludes Team Lead Direct)",
       });
     }
-    if (role === "admin" || role === "management" || role === "accounts" || role === "team_lead") {
+    if (role === "admin" || role === "management" || role === "accounts" || role === "operation" || role === "team_lead") {
       base.push({
         value: "specific_do",
         label: "Specific DO / Staff Member",
@@ -470,7 +472,7 @@ export function DashboardClient({
   // premium; income (commission/marketing math) stays with Admin & Management —
   // the same gate the deals and pipeline screens use.
   const canSeeFinancials = role !== "do";
-  const canSeeIncome = role === "admin" || role === "management" || role === "accounts";
+  const canSeeIncome = role === "admin" || role === "management" || role === "accounts" || role === "operation";
 
   const kpiCards = [
     {
@@ -525,8 +527,50 @@ export function DashboardClient({
 
   const totalRow = pipelineRows[2];
 
+  const topTargetSummary = useMemo(() => {
+    const isGlobalRole = role === "admin" || role === "management" || role === "accounts" || role === "operation";
+    const targetUserId = isGlobalRole
+      ? selectedUserId !== "all"
+        ? selectedUserId
+        : null
+      : currentUserId;
+
+    let totalTarget = 0;
+    for (const t of userTargets) {
+      if (targetUserId && t.userId !== targetUserId) continue;
+      const yr = t.periodMonth.slice(0, 4);
+      const mo = Number(t.periodMonth.slice(5, 7));
+      if (selectedYear !== "all" && yr !== selectedYear) continue;
+      if (periodMode === "month" && selectedMonth !== "all" && mo !== Number(selectedMonth)) {
+        continue;
+      }
+      if (periodMode === "quarter" && selectedQuarter !== "all") {
+        const q = Math.floor((mo - 1) / 3) + 1;
+        if (String(q) !== selectedQuarter) continue;
+      }
+      totalTarget += Number(t.targetAmount) || 0;
+    }
+
+    const hasTarget = totalTarget > 0;
+    const totalAchieved = hasTarget ? Number(metrics.wonTaggedPremium) || 0 : 0;
+    const achievedPct = hasTarget ? (totalAchieved / totalTarget) * 100 : 0;
+    const deficit = hasTarget ? Math.max(0, totalTarget - totalAchieved) : 0;
+    const deficitPct = hasTarget ? Math.max(0, 100 - achievedPct) : 0;
+    return { hasTarget, totalTarget, totalAchieved, achievedPct, deficit, deficitPct };
+  }, [
+    role,
+    selectedUserId,
+    currentUserId,
+    userTargets,
+    selectedYear,
+    periodMode,
+    selectedMonth,
+    selectedQuarter,
+    metrics.wonTaggedPremium,
+  ]);
+
   return (
-    <div className="w-full min-w-0 space-y-5 p-6">
+    <div className="w-full min-w-0 space-y-5 px-5 py-4">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -601,43 +645,99 @@ export function DashboardClient({
         </div>
       )}
 
-      {/* Renewal reminders (next 45 days) */}
-      <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300">
-        <div className="flex items-center gap-2">
-          <Bell className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-          <span>
-            <strong>Renewal reminders (next 45 days):</strong>{" "}
-            <Link href="/renewals" className="underline hover:text-sky-700 dark:hover:text-sky-200">
-              {upcomingRenewalsCount} {upcomingRenewalsCount === 1 ? "policy" : "policies"}
-            </Link>{" "}
-            · Lost deals are excluded from all financial totals below
-          </span>
+      {/* Target Summary Strip (Top of Dashboard) */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 rounded-xl border bg-card p-4">
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Total Target
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">
+            {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.totalTarget) : "—"}
+          </div>
         </div>
-        {renewalReminders.length > 0 && (
-          <ul className="mt-2 space-y-1 border-t border-sky-200 pt-2 dark:border-sky-800/60 text-xs">
-            {renewalReminders.slice(0, 6).map((r) => (
-              <li key={r.id} className="flex items-center justify-between gap-3">
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
-                    {r.kind}
-                  </span>
-                  <Link href={r.href} className="truncate hover:underline">
-                    {r.label}
-                  </Link>
-                </span>
-                <span className="shrink-0 tabular-nums text-sky-700 dark:text-sky-300">
-                  {fmtDate(r.renewalDate)}
-                </span>
-              </li>
-            ))}
-            {renewalReminders.length > 6 && (
-              <li className="text-sky-700/80 dark:text-sky-300/80">
-                +{renewalReminders.length - 6} more renewals
-              </li>
-            )}
-          </ul>
-        )}
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Total Achieved
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+            {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.totalAchieved) : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Achieved %
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums">
+            {topTargetSummary.hasTarget ? `${topTargetSummary.achievedPct.toFixed(1)}%` : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-rose-600 dark:text-rose-400">
+            Deficit Amount
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+            {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.deficit) : "—"}
+          </div>
+        </div>
+        <div>
+          <div className="text-xs font-semibold uppercase tracking-wide text-rose-600 dark:text-rose-400">
+            Deficit %
+          </div>
+          <div className="mt-1 text-xl font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+            {topTargetSummary.hasTarget ? `${topTargetSummary.deficitPct.toFixed(1)}%` : "—"}
+          </div>
+        </div>
       </div>
+
+      {/* Renewal reminders (next 45 days) */}
+      {(() => {
+        const visibleReminders =
+          selectedUserId !== "all"
+            ? renewalReminders.filter((r) => r.assignedDoId === selectedUserId)
+            : renewalReminders;
+        return (
+          <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300">
+            <div className="flex items-center gap-2">
+              <Bell className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <span>
+                <strong>Renewal reminders (next 45 days):</strong>{" "}
+                <Link
+                  href="/renewals"
+                  className="underline hover:text-sky-700 dark:hover:text-sky-200"
+                >
+                  {visibleReminders.length}{" "}
+                  {visibleReminders.length === 1 ? "policy" : "policies"}
+                </Link>{" "}
+                · Lost deals are excluded from all financial totals below
+              </span>
+            </div>
+            {visibleReminders.length > 0 && (
+              <ul className="mt-2 space-y-1 border-t border-sky-200 pt-2 dark:border-sky-800/60 text-xs">
+                {visibleReminders.slice(0, 6).map((r) => (
+                  <li key={r.id} className="flex items-center justify-between gap-3">
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="rounded bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
+                        {r.kind}
+                      </span>
+                      <Link href={r.href} className="truncate hover:underline">
+                        {r.label}
+                      </Link>
+                    </span>
+                    <span className="shrink-0 tabular-nums text-sky-700 dark:text-sky-300">
+                      {fmtDate(r.renewalDate)}
+                    </span>
+                  </li>
+                ))}
+                {visibleReminders.length > 6 && (
+                  <li className="text-sky-700/80 dark:text-sky-300/80">
+                    +{visibleReminders.length - 6} more renewals
+                  </li>
+                )}
+              </ul>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Filter Bar */}
       <Card>
@@ -1033,7 +1133,7 @@ export function DashboardClient({
         </DialogContent>
       </Dialog>
 
-      {(role === "admin" || role === "management" || role === "accounts") && staffOptions.length > 0 && (
+      {(role === "admin" || role === "management" || role === "accounts" || role === "operation") && staffOptions.length > 0 && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-semibold">

@@ -160,7 +160,10 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
       where: eq(profiles.id, scope.profileId),
       columns: { yearlyTarget: true, yearlyTargetYear: true },
     }),
-    scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+    scope.role === "admin" ||
+    scope.role === "management" ||
+    scope.role === "accounts" ||
+    scope.role === "operation"
       ? db
           .select({
             userId: userTargets.userId,
@@ -168,7 +171,14 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
             targetAmount: userTargets.targetAmount,
           })
           .from(userTargets)
-      : Promise.resolve([]),
+      : db
+          .select({
+            userId: userTargets.userId,
+            periodMonth: userTargets.periodMonth,
+            targetAmount: userTargets.targetAmount,
+          })
+          .from(userTargets)
+          .where(eq(userTargets.userId, scope.profileId)),
   ]);
 }
 
@@ -335,6 +345,8 @@ export default async function DashboardPage() {
     return date >= today && date <= windowEnd;
   };
 
+  const canSeeAllReminders = scope.role === "admin" || scope.role === "management";
+
   const renewalReminders: RenewalReminderRow[] = [
     ...renewalClientRows
       .filter((c) => inRenewalWindow(c.renewalDate))
@@ -343,16 +355,25 @@ export default async function DashboardPage() {
         kind: "Client" as const,
         label: c.companyName || c.fullName || "Client",
         renewalDate: toDateInput(c.renewalDate),
-        href: "/clients",
+        href: `/clients/${c.id}`,
+        assignedDoId: null,
       })),
     ...serializedDeals
-      .filter((d) => !d.isLost && inRenewalWindow(d.renewalDate ?? d.policyEndDate))
+      .filter(
+        (d) =>
+          !d.isLost &&
+          inRenewalWindow(d.renewalDate ?? d.policyEndDate) &&
+          (canSeeAllReminders ||
+            scope.role === "team_lead" ||
+            d.assignedDoId === scope.profileId),
+      )
       .map((d) => ({
         id: `deal-${d.id}`,
         kind: "Deal" as const,
         label: `${d.dealNumber} · ${d.insuranceCompanyName}`,
         renewalDate: toDateInput(d.renewalDate ?? d.policyEndDate),
         href: `/deals/${d.id}`,
+        assignedDoId: d.assignedDoId,
       })),
   ].sort((a, b) => a.renewalDate.localeCompare(b.renewalDate));
 

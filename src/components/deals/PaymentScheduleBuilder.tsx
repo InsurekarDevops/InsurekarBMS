@@ -15,6 +15,7 @@ import {
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { DateField } from "@/components/shared/DateField";
 import { Plus, Trash2 } from "lucide-react";
+import { calculateDealFinancials } from "@/lib/calc";
 import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
 import { todayInKarachi } from "@/lib/notifications";
 import { planCollectedTotal, planDueTotal, planOutstandingTotal } from "@/lib/installments";
@@ -51,6 +52,10 @@ interface PaymentScheduleBuilderProps {
   customInstallments: CustomInstallment[];
   onCustomInstallmentsChange: (installments: CustomInstallment[]) => void;
   totalAmount: string;
+  underwrittenPremium?: string;
+  onUnderwrittenPremiumChange?: (val: string) => void;
+  canSeeFullCalculations?: boolean;
+  basePercentage?: string;
   policyStartDate: string;
   disabled?: boolean;
 }
@@ -144,6 +149,10 @@ export function PaymentScheduleBuilder({
   customInstallments,
   onCustomInstallmentsChange,
   totalAmount,
+  underwrittenPremium = "",
+  onUnderwrittenPremiumChange,
+  canSeeFullCalculations = false,
+  basePercentage = "13",
   policyStartDate,
   disabled = false,
 }: PaymentScheduleBuilderProps) {
@@ -262,6 +271,85 @@ export function PaymentScheduleBuilder({
     return { totalDue, totalPaid, outstanding };
   }, [customInstallments]);
 
+  const handleUnderwrittenChange = (raw: string) => {
+    const clean = sanitizeMoneyInput(raw);
+    onUnderwrittenPremiumChange?.(clean);
+    const total = parseFloat(clean) || 0;
+    const count = customInstallments.length;
+    if (count > 0) {
+      const perPeriod = Math.floor((total / count) * 100) / 100;
+      onCustomInstallmentsChange(
+        customInstallments.map((ins, i) => {
+          const amt =
+            i === count - 1 && total > 0
+              ? Math.max(0, total - perPeriod * (count - 1)).toFixed(2)
+              : perPeriod.toFixed(2);
+          return { ...ins, amount: amt };
+        }),
+      );
+    }
+  };
+
+  const liveTotals = React.useMemo(() => {
+    let gross = 0;
+    let net = 0;
+    let loading = 0;
+    let commBefore = 0;
+    let commTax = 0;
+    let commAfter = 0;
+    let mktBefore = 0;
+    let mktTax = 0;
+    let mktAfter = 0;
+    let totalIncome = 0;
+    let tagged = 0;
+
+    for (const row of customInstallments) {
+      const g = parseFloat(row.grossPremium ?? "0") || 0;
+      const n = parseFloat(row.netPremium ?? "0") || 0;
+      const ld = parseFloat(row.loading ?? "0") || 0;
+      const cp = parseFloat(row.commissionPercentage ?? "0") || 0;
+      const mp = parseFloat(row.marketingBudgetPercentage ?? "0") || 0;
+      const b2b = parseFloat(row.b2bCommission ?? "0") || 0;
+      gross += g;
+      net += n;
+      loading += ld;
+      if (g > 0 || ld > 0 || b2b > 0) {
+        const c = calculateDealFinancials({
+          gross_premium: g,
+          net_premium: n,
+          commission_percentage: cp,
+          marketing_budget_percentage: mp,
+          loading: ld,
+          b2b_commission: b2b,
+          base_percentage: Number(basePercentage) || 13,
+        });
+        commBefore += c.commission_before_tax;
+        commTax += c.commission_tax;
+        commAfter += c.commission_after_tax;
+        mktBefore += c.marketing_before_tax;
+        mktTax += c.marketing_tax;
+        mktAfter += c.marketing_after_tax;
+        totalIncome += c.total_income;
+        tagged += c.tagged_premium;
+      }
+    }
+
+    return {
+      gross,
+      net,
+      loading,
+      commBefore,
+      commTax,
+      commAfter,
+      mktBefore,
+      mktTax,
+      mktAfter,
+      totalIncome,
+      tagged,
+      underwritten: parseFloat(underwrittenPremium || "0") || 0,
+    };
+  }, [customInstallments, underwrittenPremium, basePercentage]);
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between gap-2 pb-3">
@@ -286,15 +374,37 @@ export function PaymentScheduleBuilder({
         )}
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="max-w-xs space-y-1.5">
-          <Label className="text-xs">Schedule Type</Label>
-          <SearchableSelect
-            options={SCHEDULE_OPTIONS}
-            value={scheduleType}
-            onValueChange={(v) => onScheduleTypeChange(v as PaymentScheduleType)}
-            disabled={disabled}
-            placeholder="Select payment schedule..."
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
+          <div className="space-y-1.5">
+            <Label className="text-xs">Schedule Type</Label>
+            <SearchableSelect
+              options={SCHEDULE_OPTIONS}
+              value={scheduleType}
+              onValueChange={(v) => onScheduleTypeChange(v as PaymentScheduleType)}
+              disabled={disabled}
+              placeholder="Select payment schedule..."
+            />
+          </div>
+          {onUnderwrittenPremiumChange && (
+            <div className="space-y-1.5">
+              <Label htmlFor="psb-underwritten" className="text-xs">
+                Underwritten Business (Underwritten Premium)
+              </Label>
+              <Input
+                id="psb-underwritten"
+                type="text"
+                inputMode="decimal"
+                placeholder="0"
+                className="text-right tabular-nums"
+                value={underwrittenPremium}
+                onChange={(e) => handleUnderwrittenChange(e.target.value)}
+                disabled={disabled}
+              />
+              <p className="text-[11px] text-muted-foreground">
+                Divided evenly across the {customInstallments.length} periods as the amount due.
+              </p>
+            </div>
+          )}
         </div>
 
         <div className="border rounded-md overflow-x-auto">
@@ -661,6 +771,77 @@ export function PaymentScheduleBuilder({
               {fmtPKR(summary.outstanding)}
             </div>
           </div>
+        </div>
+
+        <div className="rounded-lg border bg-card p-4 space-y-2.5 text-xs">
+          <div className="text-sm font-semibold">
+            {canSeeFullCalculations
+              ? `Premium & Commission — total of the ${customInstallments.length} periods`
+              : `Tagged Business — total of the ${customInstallments.length} periods`}
+          </div>
+          {canSeeFullCalculations ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-2">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Gross Premium</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.gross)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Net Premium</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.net)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Loading</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.loading)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Commission Before Tax</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.commBefore)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Marketing Before Tax</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.mktBefore)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Commission Tax (17%)</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.commTax)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Marketing Tax (9%)</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.mktTax)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Commission After Tax</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.commAfter)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Marketing After Tax</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.mktAfter)}</span>
+              </div>
+              <div className="flex justify-between font-semibold">
+                <span>Total Income</span>
+                <span className="tabular-nums">{fmtPKR(liveTotals.totalIncome)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Underwritten Premium</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.underwritten)}</span>
+              </div>
+              <div className="flex justify-between font-semibold">
+                <span>Tagged Premium</span>
+                <span className="tabular-nums">{fmtPKR(liveTotals.tagged)}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-10 gap-y-2">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Underwritten Premium</span>
+                <span className="font-medium tabular-nums">{fmtPKR(liveTotals.underwritten)}</span>
+              </div>
+              <div className="flex justify-between font-semibold">
+                <span>Tagged Premium</span>
+                <span className="tabular-nums">{fmtPKR(liveTotals.tagged)}</span>
+              </div>
+            </div>
+          )}
         </div>
       </CardContent>
     </Card>

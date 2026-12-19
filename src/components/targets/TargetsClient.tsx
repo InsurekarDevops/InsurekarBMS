@@ -143,11 +143,29 @@ export function TargetsClient({
       ? rows
       : rows.filter((r) => r.userId === selectedUserId);
 
+  const currentYear = selectedMonth.slice(0, 4) || "2026";
+  const currentMonthPart = selectedMonth.slice(5, 7) || "01";
+  const yearOptions: SearchableOption[] = ["2025", "2026", "2027", "2028"].map((y) => ({
+    value: y,
+    label: y,
+  }));
+
   return (
     <div className="space-y-4">
       <Card>
         <CardContent className="p-4 flex flex-wrap items-center gap-3">
-          <span className="text-sm text-muted-foreground">Select month:</span>
+          <span className="text-sm text-muted-foreground">Target Year:</span>
+          <div className="w-[120px]">
+            <SearchableSelect
+              options={yearOptions}
+              value={currentYear}
+              onValueChange={(yr) =>
+                router.push(`/targets?month=${encodeURIComponent(`${yr}-${currentMonthPart}-01`)}`)
+              }
+              placeholder="Year"
+            />
+          </div>
+          <span className="text-sm text-muted-foreground ml-1">Month:</span>
           <div className="w-[220px]">
             <SearchableSelect
               options={months}

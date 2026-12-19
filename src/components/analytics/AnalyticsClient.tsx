@@ -5,11 +5,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   LabelList,
-  Legend,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -40,18 +36,7 @@ interface AnalyticsClientProps {
   renewalStatus: AnalyticsPiePoint[];
 }
 
-const CHART_COLORS = [
-  "#0267d4",
-  "#059669",
-  "#d97706",
-  "#7c3aed",
-  "#e11d48",
-  "#0891b2",
-  "#ea580c",
-  "#4f46e5",
-  "#16a34a",
-  "#db2777",
-];
+const BAR_PRIMARY_COLOR = "#0267d4";
 
 function fmtCompact(val: number): string {
   return formatCompactAmount(val);
@@ -86,19 +71,26 @@ function HorizontalBarSection({
                 layout="vertical"
                 margin={{ top: 8, right: 64, left: 16, bottom: 8 }}
               >
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                <CartesianGrid
+                  horizontal={false}
+                  strokeDasharray="3 3"
+                  stroke="var(--border)"
+                  strokeOpacity={0.55}
+                />
                 <XAxis
                   type="number"
                   tickFormatter={(v: number) => formatCompactAmount(v)}
                   tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-                  axisLine={{ stroke: "var(--border)" }}
+                  axisLine={false}
+                  tickLine={false}
                 />
                 <YAxis
                   type="category"
                   dataKey="name"
                   width={150}
                   tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-                  axisLine={{ stroke: "var(--border)" }}
+                  axisLine={false}
+                  tickLine={false}
                 />
                 <Tooltip
                   formatter={(value: number) => fmtPKR(value)}
@@ -109,8 +101,9 @@ function HorizontalBarSection({
                     color: "var(--popover-foreground)",
                     fontSize: "12px",
                   }}
+                  cursor={{ fill: "var(--muted)", opacity: 0.35 }}
                 />
-                <Bar dataKey="value" fill="#0267d4" radius={[0, 4, 4, 0]}>
+                <Bar dataKey="value" fill={BAR_PRIMARY_COLOR} radius={[0, 4, 4, 0]}>
                   <LabelList
                     dataKey="value"
                     position="right"
@@ -138,70 +131,48 @@ function PieSection({
   valueFormatter: (v: number) => string;
   emptyText: string;
 }) {
+  const sorted = [...data].sort((a, b) => b.value - a.value);
+  const maxVal = sorted[0]?.value || 1;
+
   return (
     <Card>
       <CardHeader className="pb-2">
         <CardTitle className="text-base font-semibold">{title}</CardTitle>
       </CardHeader>
       <CardContent>
-        {data.length === 0 ? (
-          <div className="flex h-[260px] items-center justify-center text-sm text-muted-foreground">
+        {sorted.length === 0 ? (
+          <div className="flex h-[220px] items-center justify-center text-sm text-muted-foreground">
             {emptyText}
           </div>
         ) : (
-          <div className="grid grid-cols-1 items-center gap-4 md:grid-cols-2">
-            <div className="h-[280px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={data}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={96}
-                    paddingAngle={2}
-                    label={({ value, pct }) => (pct >= 4 ? `${valueFormatter(value)}` : "")}
-                  >
-                    {data.map((_, idx) => (
-                      <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value: number) => valueFormatter(value)}
-                    contentStyle={{
-                      borderRadius: "8px",
-                      border: "1px solid var(--border)",
-                      background: "var(--popover)",
-                      color: "var(--popover-foreground)",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: "12px", color: "var(--muted-foreground)" }} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <div className="space-y-2 text-sm">
-              {data.map((item, idx) => (
-                <div
-                  key={item.name}
-                  className="flex items-center justify-between gap-2 rounded-md border px-3 py-2"
-                >
-                  <div className="flex items-center gap-2 truncate">
-                    <span
-                      className="h-3 w-3 shrink-0 rounded-full"
+          <div className="space-y-3">
+            {sorted.map((item) => {
+              const widthPct = maxVal > 0 ? Math.max(1.5, (item.value / maxVal) * 100) : 0;
+              return (
+                <div key={item.name} className="space-y-1">
+                  <div className="flex items-baseline justify-between gap-3 text-sm">
+                    <span className="truncate font-medium text-foreground" title={item.name}>
+                      {item.name}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
+                      <span className="font-semibold text-foreground">
+                        {valueFormatter(item.value)}
+                      </span>{" "}
+                      <span>({item.pct.toFixed(1)}%)</span>
+                    </span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted/60">
+                    <div
+                      className="h-full rounded-full transition-all"
                       style={{
-                        backgroundColor: CHART_COLORS[idx % CHART_COLORS.length],
+                        width: `${widthPct}%`,
+                        backgroundColor: BAR_PRIMARY_COLOR,
                       }}
                     />
-                    <span className="truncate font-medium">{item.name}</span>
                   </div>
-                  <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {valueFormatter(item.value)} ({item.pct.toFixed(1)}%)
-                  </span>
                 </div>
-              ))}
-            </div>
+              );
+            })}
           </div>
         )}
       </CardContent>

@@ -331,7 +331,8 @@ export async function getServerVisibilityScope(): Promise<ServerVisibilityScope>
   if (
     session.role === "admin" ||
     session.role === "management" ||
-    session.role === "accounts"
+    session.role === "accounts" ||
+    session.role === "operation"
   ) {
     return {
       all: true,

@@ -228,12 +228,6 @@ const groups: NavGroup[] = [
         perm: "accounts.payables",
       },
       {
-        to: "/hrms/expenses",
-        label: "Employee Expenses",
-        icon: ReceiptText,
-        roles: ["admin", "management", "accounts"],
-      },
-      {
         to: "/accounts/expenses",
         label: "Expense Ledger",
         icon: ReceiptText,

@@ -95,6 +95,7 @@ export function NewDealClient({
   const [assignedDoId, setAssignedDoId] = useState(currentUserId);
   const [grossPremium, setGrossPremium] = useState("0");
   const [netPremium, setNetPremium] = useState("0");
+  const [underwrittenPremium, setUnderwrittenPremium] = useState("");
   const [commissionPct, setCommissionPct] = useState("0");
   const [marketingPct, setMarketingPct] = useState("0");
   const [policyNumber, setPolicyNumber] = useState("");
@@ -669,16 +670,6 @@ export function NewDealClient({
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="dealDate">Deal Date / Month</Label>
-                <Input
-                  id="dealDate"
-                  type="date"
-                  value={dealDate}
-                  onChange={(e) => setDealDate(e.target.value)}
-                />
-              </div>
-
-              <div className="space-y-1.5">
                 <Label htmlFor="policyStartDate">Policy Start</Label>
                 <Input
                   id="policyStartDate"
@@ -1054,7 +1045,11 @@ export function NewDealClient({
                   ]);
                 }
               }}
-              totalAmount={grossPremium || netPremium}
+              totalAmount={underwrittenPremium || grossPremium || netPremium}
+              underwrittenPremium={underwrittenPremium}
+              onUnderwrittenPremiumChange={setUnderwrittenPremium}
+              canSeeFullCalculations={canSeeFullCalculations}
+              basePercentage={defaultBasePercentage}
               policyStartDate={policyStartDate || todayInKarachi()}
               customInstallments={customInstallments}
               onCustomInstallmentsChange={(next) => {
