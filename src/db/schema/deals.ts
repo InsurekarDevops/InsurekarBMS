@@ -209,6 +209,7 @@ export const dealInstallments = pgTable(
     taggedMonth: integer("tagged_month"),
     taggedYear: integer("tagged_year"),
     collectionStatus: text("collection_status").notNull().default("due"),
+    paymentDestination: text("payment_destination").notNull().default("company"),
     paymentReference: text("payment_reference"),
     marketingPercentage: numeric("marketing_percentage", {
       precision: 7,

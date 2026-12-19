@@ -12,6 +12,7 @@ import {
   receivables,
   reimbursements,
   teams,
+  travelExcessPayments,
   userTargets,
 } from "@/db/schema";
 import { assertOperationsOrAbove } from "@/lib/rbac";
@@ -41,6 +42,7 @@ export default async function OperationsReportsPage() {
     targetRows,
     payrollRows,
     reimbursementRows,
+    excessRows,
   ] = await Promise.all([
     db
       .select({
@@ -124,6 +126,17 @@ export default async function OperationsReportsPage() {
         amount: reimbursements.amount,
       })
       .from(reimbursements),
+    db
+      .select({
+        id: travelExcessPayments.id,
+        dealId: travelExcessPayments.dealId,
+        excessAmount: travelExcessPayments.excessAmount,
+        disposition: travelExcessPayments.disposition,
+        notes: travelExcessPayments.notes,
+        createdAt: travelExcessPayments.createdAt,
+      })
+      .from(travelExcessPayments)
+      .orderBy(desc(travelExcessPayments.createdAt)),
   ]);
 
   const stageMap = new Map(stageRows.map((s) => [s.id, s]));
@@ -210,6 +223,21 @@ export default async function OperationsReportsPage() {
         date: toDateInput(r.expenseDate) || todayIso,
         amount: String(r.amount),
       }))}
+      excessPayments={excessRows.map((x) => {
+        const dl = dealRows.find((d) => d.id === x.dealId);
+        return {
+          id: x.id,
+          dealNumber: dl?.dealNumber ?? "—",
+          doName: dl?.assignedDoId ? (profileMap.get(dl.assignedDoId) ?? "—") : "—",
+          excessAmount: String(x.excessAmount),
+          disposition:
+            x.disposition === "add_to_loading"
+              ? "Add in Loading"
+              : "Carry forward in next posting",
+          notes: x.notes || "—",
+          date: toDateInput(x.createdAt) || todayIso,
+        };
+      })}
     />
   );
 }

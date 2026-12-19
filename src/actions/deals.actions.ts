@@ -635,6 +635,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               paidAmount: paidAmtVal,
               paymentStatus: (isPaid ? "paid" : "due") as "paid" | "due",
               collectionStatus: (isPaid ? "paid" : "due") as "paid" | "due",
+              paymentDestination: supplied?.paymentDestination || "company",
               paymentMode: supplied?.paymentMode || null,
               transactionReference: supplied?.transactionReference || null,
               paymentRemarks: supplied?.paymentRemarks || null,

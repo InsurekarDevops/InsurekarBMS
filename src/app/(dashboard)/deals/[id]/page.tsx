@@ -21,6 +21,7 @@ import {
   tickets,
   travelPostingDeliveryStatus,
   travelPostingRows,
+  travelPostingTransfers,
   travelPostings,
   travelTransfers,
 } from "@/db/schema";
@@ -209,6 +210,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
     remarkRows,
     emailRows,
     transferRows,
+    legacyTransferRows,
   ] = await Promise.all([
     travelPostingRow
       ? db
@@ -250,6 +252,13 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       .from(travelTransfers)
       .where(and(eq(travelTransfers.dealId, deal.id), isNull(travelTransfers.deletedAt)))
       .orderBy(asc(travelTransfers.transferDate)),
+    travelPostingRow
+      ? db
+          .select()
+          .from(travelPostingTransfers)
+          .where(eq(travelPostingTransfers.postingId, travelPostingRow.id))
+          .orderBy(asc(travelPostingTransfers.transferDate))
+      : Promise.resolve([] as (typeof travelPostingTransfers.$inferSelect)[]),
   ]);
 
   const stageMap = new Map(stages.map((s) => [s.id, s.name]));
@@ -296,17 +305,30 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         commissionApproval: r.commissionApproval,
         remarks: r.remarks,
       }))}
-      travelTransfers={transferRows.map((t) => ({
-        id: t.id,
-        transferDate: toDateInput(t.transferDate),
-        transferMode: t.transferMode,
-        transferRef: t.transferRef,
-        bankName: t.bankName,
-        agent: t.agent,
-        amount: String(t.amount),
-        remarks: t.remarks,
-        paymentDestination: t.paymentDestination,
-      }))}
+      travelTransfers={[
+        ...transferRows.map((t) => ({
+          id: t.id,
+          transferDate: toDateInput(t.transferDate),
+          transferMode: t.transferMode,
+          transferRef: t.transferRef,
+          bankName: t.bankName,
+          agent: t.agent,
+          amount: String(t.amount),
+          remarks: t.remarks,
+          paymentDestination: t.paymentDestination,
+        })),
+        ...legacyTransferRows.map((t) => ({
+          id: t.id,
+          transferDate: toDateInput(t.transferDate),
+          transferMode: "bank_transfer",
+          transferRef: t.tid,
+          bankName: t.bankName,
+          agent: t.agent,
+          amount: String(t.amount),
+          remarks: t.remarks,
+          paymentDestination: t.paymentDestination || "company",
+        })),
+      ]}
       dealPolicies={policyItems.map((p) => ({
         id: p.id,
         coverNoteNumber: p.coverNoteNumber,

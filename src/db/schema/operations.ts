@@ -122,6 +122,7 @@ export const reimbursements = pgTable("reimbursements", {
   expenseDate: date("expense_date").notNull(),
   attachmentUrl: text("attachment_url"),
   remarks: text("remarks"),
+  partialReason: text("partial_reason"),
   status: text("status").notNull().default("submitted"),
   submittedAt: timestamp("submitted_at", { withTimezone: true }).defaultNow(),
   reviewedBy: uuid("reviewed_by"),
@@ -219,5 +220,44 @@ export const refundDocuments = pgTable("refund_documents", {
   fileName: text("file_name").notNull(),
   storagePath: text("storage_path").notNull(),
   uploadedBy: uuid("uploaded_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+
+export const exGratiaPayments = pgTable("ex_gratia_payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  employeeId: uuid("employee_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  dealId: uuid("deal_id"),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  paymentDate: date("payment_date").notNull(),
+  reason: text("reason"),
+  createdBy: uuid("created_by").references(() => profiles.id),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const travelCommissionSettings = pgTable("travel_commission_settings", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  companyId: uuid("company_id").notNull().unique(),
+  payableCommissionPct: numeric("payable_commission_pct", {
+    precision: 7,
+    scale: 4,
+  })
+    .notNull()
+    .default("0"),
+  notes: text("notes"),
+  updatedBy: uuid("updated_by").references(() => profiles.id),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const travelExcessPayments = pgTable("travel_excess_payments", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  dealId: uuid("deal_id").notNull(),
+  postingId: uuid("posting_id"),
+  excessAmount: numeric("excess_amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  disposition: text("disposition").notNull(), // 'carry_forward' | 'add_to_loading'
+  notes: text("notes"),
+  createdBy: uuid("created_by").references(() => profiles.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

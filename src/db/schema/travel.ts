@@ -141,3 +141,21 @@ export const dealPolicies = pgTable("deal_policies", {
     .defaultNow()
     .notNull(),
 });
+
+
+export const travelPostingTransfers = pgTable("travel_posting_transfers", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  postingId: uuid("posting_id")
+    .notNull()
+    .references(() => travelPostings.id, { onDelete: "cascade" }),
+  srNo: numeric("sr_no"),
+  transferDate: date("transfer_date"),
+  bankName: text("bank_name"),
+  amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
+  tid: text("tid"),
+  agent: text("agent"),
+  remarks: text("remarks"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  agentPaymentDestination: boolean("agent_payment_destination"),
+  paymentDestination: text("payment_destination").notNull().default("company"),
+});

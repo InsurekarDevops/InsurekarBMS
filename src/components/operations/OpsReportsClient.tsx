@@ -80,6 +80,16 @@ export interface OpsReportReimbursement {
   amount: string;
 }
 
+export interface OpsReportExcessPayment {
+  id: string;
+  dealNumber: string;
+  doName: string;
+  excessAmount: string;
+  disposition: string;
+  notes: string;
+  date: string;
+}
+
 interface OpsReportsClientProps {
   defaultYear: number;
   defaultMonth: number; // 1..12
@@ -89,6 +99,7 @@ interface OpsReportsClientProps {
   targets: OpsReportTarget[];
   payrolls: OpsReportPayroll[];
   reimbursements: OpsReportReimbursement[];
+  excessPayments?: OpsReportExcessPayment[];
 }
 
 const MONTH_NAMES = [
@@ -136,8 +147,11 @@ export function OpsReportsClient({
   targets,
   payrolls,
   reimbursements,
+  excessPayments = [],
 }: OpsReportsClientProps) {
-  const [activeTab, setActiveTab] = useState<"business" | "performance" | "cost">("business");
+  const [activeTab, setActiveTab] = useState<"business" | "performance" | "cost" | "excess">(
+    "business",
+  );
   const [periodMode, setPeriodMode] = useState<"monthly" | "yearly" | "range">("monthly");
   const [year, setYear] = useState<string>(String(defaultYear));
   const [month, setMonth] = useState<string>(String(defaultMonth));
@@ -515,6 +529,21 @@ export function OpsReportsClient({
         rows: performanceRows,
       };
     }
+    if (activeTab === "excess") {
+      return {
+        title: "Travel Excess Payments Report",
+        filename: `ops-travel-excess-${year}`,
+        columns: [
+          { header: "Date", key: "date", width: 14 },
+          { header: "Deal #", key: "dealNumber", width: 16 },
+          { header: "Sales Agent / DO", key: "doName", width: 20 },
+          { header: "Excess Amount (PKR)", key: "excessAmount", width: 18 },
+          { header: "Handling", key: "disposition", width: 26 },
+          { header: "Notes", key: "notes", width: 28 },
+        ],
+        rows: excessPayments,
+      };
+    }
     return {
       title: `Employee Cost & Paid Cost Summary (${year})`,
       filename: `ops-cost-summary-${year}`,
@@ -542,7 +571,7 @@ export function OpsReportsClient({
           title={exportConfig.title}
           filename={exportConfig.filename}
           columns={exportConfig.columns}
-          rows={exportConfig.rows}
+          rows={exportConfig.rows as unknown as Record<string, string | number | null | undefined>[]}
         />
       </div>
 
@@ -626,7 +655,7 @@ export function OpsReportsClient({
 
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setActiveTab(v as "business" | "performance" | "cost")}
+        onValueChange={(v) => setActiveTab(v as "business" | "performance" | "cost" | "excess")}
         className="space-y-4"
       >
         <TabsList>
@@ -635,6 +664,9 @@ export function OpsReportsClient({
             Employee Performance &amp; Targets ({performanceRows.length})
           </TabsTrigger>
           <TabsTrigger value="cost">Cost &amp; Paid Cost Summary</TabsTrigger>
+          <TabsTrigger value="excess">
+            Travel Excess Payments ({excessPayments.length})
+          </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Monthly Business Summary */}
@@ -918,6 +950,52 @@ export function OpsReportsClient({
                       </tr>
                     );
                   })}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        {/* Tab 4: Travel Excess Payments Report */}
+        <TabsContent value="excess">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base">
+                Travel Excess Payments ({excessPayments.length})
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-0 overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
+                  <tr>
+                    <th className="p-3 text-left">Date</th>
+                    <th className="p-3 text-left">Deal #</th>
+                    <th className="p-3 text-left">Sales Agent / DO</th>
+                    <th className="p-3 text-right">Excess Amount</th>
+                    <th className="p-3 text-left">Handling</th>
+                    <th className="p-3 text-left">Notes</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {excessPayments.map((x) => (
+                    <tr key={x.id} className="hover:bg-muted/30">
+                      <td className="p-3 whitespace-nowrap">{fmtDate(x.date)}</td>
+                      <td className="p-3 font-mono font-medium">{x.dealNumber}</td>
+                      <td className="p-3">{x.doName}</td>
+                      <td className="p-3 text-right tabular-nums font-semibold">
+                        {fmtPKR(Number(x.excessAmount))}
+                      </td>
+                      <td className="p-3">{x.disposition}</td>
+                      <td className="p-3 text-muted-foreground">{x.notes}</td>
+                    </tr>
+                  ))}
+                  {excessPayments.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-muted-foreground">
+                        No travel excess payments recorded yet.
+                      </td>
+                    </tr>
+                  )}
                 </tbody>
               </table>
             </CardContent>

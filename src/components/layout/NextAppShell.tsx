@@ -173,6 +173,12 @@ const groups: NavGroup[] = [
         roles: ["admin", "management", "team_lead", "do", "operation", "accounts"],
       },
       {
+        to: "/hrms/cost",
+        label: "Employee Cost & P&L",
+        icon: TrendingUp,
+        roles: ["admin", "management", "accounts"],
+      },
+      {
         to: "/review",
         label: "Review User",
         icon: UserSearch,
@@ -335,6 +341,12 @@ const groups: NavGroup[] = [
       },
       { to: "/operations/refunds", label: "Refunds", icon: HandCoins },
       {
+        to: "/operations/ex-gratia",
+        label: "Ex Gratia Payments",
+        icon: HandCoins,
+        roles: ["admin", "management", "operation"],
+      },
+      {
         to: "/operations/reports",
         label: "Ops Reports",
         icon: BarChart3,
@@ -381,6 +393,7 @@ const groups: NavGroup[] = [
       { to: "/master?tab=commission", label: "Commission Settings", icon: DollarSign },
       { to: "/master?tab=types", label: "Products", icon: Database },
       { to: "/master?tab=stages", label: "Pipeline Stages", icon: KanbanSquare },
+      { to: "/master/travel-commission", label: "Travel Commission", icon: DollarSign },
     ],
   },
   {

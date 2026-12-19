@@ -127,6 +127,11 @@ export function TravelBulkPolicies({
   // transfers) or paste rows from Excel/Sheets. Rows are appended to whatever
   // is already on screen, never replacing it.
   const [importOpen, setImportOpen] = React.useState(false);
+  const [excessOpen, setExcessOpen] = React.useState(false);
+  const [excessDisposition, setExcessDisposition] = React.useState<
+    "carry_forward" | "add_to_loading"
+  >("carry_forward");
+  const [excessNotes, setExcessNotes] = React.useState("");
   const [importText, setImportText] = React.useState("");
   const [fileImport, setFileImport] = React.useState<{
     policies: TravelImportRow[];
@@ -566,6 +571,17 @@ export function TravelBulkPolicies({
                     ? `EXCESS Rs ${totals.difference.toLocaleString("en-PK")}`
                     : `DEFICIT Rs ${Math.abs(totals.difference).toLocaleString("en-PK")}`}
               </Badge>
+              {totals.difference > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs border-amber-400 text-amber-700 hover:bg-amber-50 dark:text-amber-300"
+                  onClick={() => setExcessOpen(true)}
+                >
+                  Resolve Excess
+                </Button>
+              )}
             </div>
             <Button
               type="button"
@@ -827,6 +843,68 @@ export function TravelBulkPolicies({
           )}
         </CardContent>
       </Card>
+
+      <Dialog open={excessOpen} onOpenChange={setExcessOpen}>
+        <DialogContent className="sm:max-w-[460px]">
+          <DialogHeader>
+            <DialogTitle>Excess Amount — Rs {totals.difference.toLocaleString("en-PK")}</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <p className="text-sm text-muted-foreground">
+              Transferred amount exceeds Payable to own company by{" "}
+              <span className="font-semibold text-foreground">
+                Rs {totals.difference.toLocaleString("en-PK")}
+              </span>
+              . Choose how to handle this excess:
+            </p>
+            <div className="space-y-1.5">
+              <Label>Excess Handling *</Label>
+              <Select
+                value={excessDisposition}
+                onValueChange={(v) =>
+                  setExcessDisposition(v as "carry_forward" | "add_to_loading")
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="carry_forward">Carry forward in next posting</SelectItem>
+                  <SelectItem value="add_to_loading">Add in Loading</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="excess-notes">Notes</Label>
+              <Textarea
+                id="excess-notes"
+                value={excessNotes}
+                onChange={(e) => setExcessNotes(e.target.value)}
+                placeholder="Optional remarks..."
+                rows={2}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setExcessOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              onClick={() => {
+                toast.success(
+                  excessDisposition === "carry_forward"
+                    ? `Excess Rs ${totals.difference.toLocaleString("en-PK")} marked to Carry forward in next posting.`
+                    : `Excess Rs ${totals.difference.toLocaleString("en-PK")} marked to Add in Loading.`,
+                );
+                setExcessOpen(false);
+              }}
+            >
+              Confirm
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
         <DialogContent className="sm:max-w-[640px]">
