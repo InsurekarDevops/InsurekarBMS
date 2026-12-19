@@ -24,6 +24,7 @@ export const deals = pgTable(
     dealNumber: text("deal_number").notNull(),
     submissionKey: text("submission_key"),
     dealType: dealTypeEnum("deal_type").notNull().default("fresh"),
+    policyMode: text("policy_mode").notNull().default("conventional"),
     policyType: policyTypeKindEnum("policy_type").notNull().default("single"),
     policyNumber: text("policy_number"),
     coverNoteNumber: text("cover_note_number"),

@@ -30,6 +30,7 @@ export interface UserRowItem {
   phone: string | null;
   designation: string | null;
   teamId: string | null;
+  branchId: string | null;
   role: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   isLocked: boolean;
   isOnline?: boolean;
@@ -48,11 +49,13 @@ const ROLE_OPTIONS: SearchableOption[] = [
 export function UsersClient({
   users,
   teamOptions,
+  branchOptions = [],
   currentUserId,
   rehireProfiles,
 }: {
   users: UserRowItem[];
   teamOptions: SearchableOption[];
+  branchOptions?: SearchableOption[];
   currentUserId: string;
   rehireProfiles: { id: string; fullName: string; email: string }[];
 }) {
@@ -76,6 +79,7 @@ export function UsersClient({
     "admin" | "management" | "team_lead" | "do" | "operation" | "accounts"
   >("do");
   const [teamId, setTeamId] = useState("");
+  const [branchId, setBranchId] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [resetUser, setResetUser] = useState<UserRowItem | null>(null);
   const [editUser, setEditUser] = useState<UserRowItem | null>(null);
@@ -138,6 +142,7 @@ export function UsersClient({
       designation: designation.trim() || null,
       role,
       teamId: teamId || null,
+      branchId: branchId || null,
       reuseProfileId: reuseProfileId || null,
     });
     setBusy(false);
@@ -174,6 +179,7 @@ export function UsersClient({
     setJoiningDate("");
     setRole("do");
     setTeamId("");
+    setBranchId("");
     setOpen(false);
     router.refresh();
   };
@@ -232,6 +238,7 @@ export function UsersClient({
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Phone</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Designation</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Team</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Branch</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Role</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Last Login</th>
                 <th className="text-right px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</th>
@@ -265,6 +272,23 @@ export function UsersClient({
                         if (res.error) toast.error(res.error);
                         else {
                           toast.success("Team updated.");
+                          router.refresh();
+                        }
+                      }}
+                    />
+                  </td>
+                  <td className="px-4 py-3 min-w-[170px]">
+                    <SearchableSelect
+                      options={[{ value: "", label: "—" }, ...branchOptions]}
+                      value={u.branchId ?? ""}
+                      onValueChange={async (val) => {
+                        const res = await updateUserAction({
+                          userId: u.id,
+                          branchId: val || null,
+                        });
+                        if (res.error) toast.error(res.error);
+                        else {
+                          toast.success("Branch updated.");
                           router.refresh();
                         }
                       }}
@@ -531,6 +555,14 @@ export function UsersClient({
                   options={[{ value: "", label: "None" }, ...teamOptions]}
                   value={teamId}
                   onValueChange={setTeamId}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Branch</Label>
+                <SearchableSelect
+                  options={[{ value: "", label: "None" }, ...branchOptions]}
+                  value={branchId}
+                  onValueChange={setBranchId}
                 />
               </div>
             </div>

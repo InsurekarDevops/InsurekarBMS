@@ -34,6 +34,7 @@ export const profiles = pgTable(
     department: text("department"),
     designation: text("designation"),
     teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
+    branchId: uuid("branch_id"),
     commissionSharePercentage: numeric("commission_share_percentage", {
       precision: 7,
       scale: 4,
@@ -73,6 +74,7 @@ export const profiles = pgTable(
       .on(sql`lower(btrim(${table.email}))`)
       .where(sql`employment_status IS DISTINCT FROM 'terminated'`),
     index("idx_profiles_team_id").on(table.teamId),
+    index("idx_profiles_branch_id").on(table.branchId),
   ],
 );
 

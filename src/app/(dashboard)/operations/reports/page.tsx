@@ -48,6 +48,7 @@ export default async function OperationsReportsPage() {
       .select({
         id: deals.id,
         dealNumber: deals.dealNumber,
+        policyMode: deals.policyMode,
         createdAt: deals.createdAt,
         dealDate: deals.dealDate,
         policyStartDate: deals.policyStartDate,
@@ -177,7 +178,7 @@ export default async function OperationsReportsPage() {
           clientName: d.clientId ? (clientMap.get(d.clientId) ?? "—") : "—",
           productName: d.insuranceTypeId ? (typeMap.get(d.insuranceTypeId) ?? "—") : "—",
           insurerName,
-          insurerType: /takaful/i.test(insurerName) ? "Takaful" : "Conventional",
+          insurerType: d.policyMode === "takaful" ? "Takaful" : "Conventional",
           sourceName: d.sourceId ? (sourceMap.get(d.sourceId) ?? "—") : "—",
           isWon: Boolean(st?.isWon),
           isLost: Boolean(st?.isLost),

@@ -587,20 +587,32 @@ export function DashboardClient({
             dateKey="createdAt"
             columns={[
               { header: "Deal #", key: "dealNumber", width: 16 },
-              { header: "Type", key: "dealType", width: 12 },
-              { header: "Gross Premium", key: "grossPremium", width: 16 },
-              { header: "Net Premium", key: "netPremium", width: 16 },
-              { header: "Tagged Premium", key: "taggedPremium", width: 16 },
-              { header: "Created", key: "createdAt", width: 16 },
+              { header: "Deal Type", key: "dealType", width: 12 },
+              { header: "Insurance Company", key: "insuranceCompanyName", width: 24 },
+              { header: "Stage", key: "stageName", width: 18 },
+              { header: "Assigned DO", key: "doName", width: 22 },
+              { header: "Gross Premium (PKR)", key: "grossPremium", width: 18 },
+              { header: "Net Premium (PKR)", key: "netPremium", width: 18 },
+              { header: "Tagged Premium (PKR)", key: "taggedPremium", width: 20 },
+              { header: "Total Income (PKR)", key: "totalIncome", width: 18 },
+              { header: "Policy End Date", key: "policyEndDate", width: 16 },
+              { header: "Renewal Date", key: "renewalDate", width: 16 },
+              { header: "Created At", key: "createdAt", width: 14 },
             ]}
             rows={filteredDeals.map((d) => ({
               dealNumber: d.dealNumber,
-              dealType: d.dealType,
+              dealType: d.dealType === "renewal" ? "Renewal" : "Fresh",
+              insuranceCompanyName: d.insuranceCompanyName || "—",
+              stageName: stages.find((s) => s.id === d.stageId)?.name ?? "—",
+              doName: staffOptions.find((u) => u.value === d.assignedDoId)?.label ?? "—",
               grossPremium: Number(d.grossPremium || 0),
               netPremium: Number(d.netPremium || 0),
               taggedPremium:
                 Number(d.taggedPremium || 0) *
                 planCollectedRatio(installmentsMap.get(d.id) ?? []).toNumber(),
+              totalIncome: Number(d.totalIncome || 0),
+              policyEndDate: d.policyEndDate ? String(d.policyEndDate).slice(0, 10) : "—",
+              renewalDate: d.renewalDate ? String(d.renewalDate).slice(0, 10) : "—",
               createdAt: String(d.createdAt).slice(0, 10),
             }))}
           />

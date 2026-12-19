@@ -136,6 +136,7 @@ const BulkPolicySchema = z.object({
 const CreateDealSchema = z.object({
   submissionKey: z.string().min(8, "Validation: Stable submission key required"),
   dealType: z.enum(["fresh", "renewal"], { message: "Validation: Deal type is required" }),
+  policyMode: z.enum(["conventional", "takaful"]).default("conventional"),
   policyType: z.enum(["single", "bulk"]).default("single"),
   clientId: z.string().uuid("Validation: Invalid client ID"),
   stageId: z.string().uuid("Validation: Invalid stage ID"),
@@ -505,6 +506,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             dealNumber,
             submissionKey: parsed.submissionKey,
             dealType: parsed.dealType,
+            policyMode: parsed.policyMode,
             policyType: parsed.policyType,
             clientId: parsed.clientId,
             stageId: parsed.stageId,

@@ -144,17 +144,21 @@ export function TicketsListClient({ initialTickets, view }: TicketsListClientPro
           columns={[
             { header: "Ticket #", key: "ticketNumber", width: 16 },
             { header: "Subject", key: "subject", width: 30 },
+            { header: "Department", key: "department", width: 18 },
             { header: "Category", key: "category", width: 16 },
             { header: "Priority", key: "priority", width: 12 },
             { header: "Status", key: "status", width: 14 },
+            { header: "Description", key: "description", width: 36 },
             { header: "Created", key: "createdAt", width: 14 },
           ]}
           rows={filteredTickets.map((t) => ({
             ticketNumber: t.ticketNumber,
             subject: t.subject,
-            category: t.category ?? "",
+            department: t.department || "—",
+            category: t.category ?? "—",
             priority: t.priority,
             status: t.status,
+            description: t.description ?? "—",
             createdAt: String(t.createdAt).slice(0, 10),
           }))}
         />

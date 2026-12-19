@@ -137,15 +137,19 @@ export function RenewalsClient({
             title={`Renewals — ${tab.charAt(0).toUpperCase()}${tab.slice(1)}`}
             filename={`renewals-${tab}`}
             columns={[
-              { key: "policy", header: "Policy / Deal #" },
-              { key: "client", header: "Client" },
-              { key: "company", header: "Company" },
-              { key: "premium", header: "Premium (PKR)" },
-              { key: "endDate", header: "Policy End" },
-              { key: "status", header: "Status" },
+              { key: "dealNumber", header: "Deal #", width: 16 },
+              { key: "policyNumber", header: "Policy #", width: 20 },
+              { key: "dealType", header: "Deal Type", width: 14 },
+              { key: "client", header: "Client", width: 24 },
+              { key: "company", header: "Insurance Company", width: 24 },
+              { key: "premium", header: "Gross Premium (PKR)", width: 18 },
+              { key: "endDate", header: "Policy End Date", width: 16 },
+              { key: "status", header: "Status", width: 16 },
             ]}
             rows={filteredRows.map((r) => ({
-              policy: r.policyNumber || r.dealNumber,
+              dealNumber: r.dealNumber,
+              policyNumber: r.policyNumber || "—",
+              dealType: r.dealType === "renewal" ? "Renewal" : "Fresh",
               client: r.clientName,
               company: r.companyName,
               premium: Number(r.grossPremium || 0),

@@ -287,17 +287,25 @@ export function PipelineClient({
   const stageNameMap = useMemo(() => new Map(stages.map((s) => [s.id, s.name])), [stages]);
   const exportRows = useMemo(
     () =>
-      filteredDeals.map((d) => ({
-        dealNumber: d.dealNumber,
-        stage: (d.stageId ? stageNameMap.get(d.stageId) : null) ?? "—",
-        client: d.clientId
-          ? clientMap.get(d.clientId)?.companyName || clientMap.get(d.clientId)?.fullName || "—"
-          : "—",
-        assignedDo: d.assignedDoName || "—",
-        city: d.city || (d.clientId ? clientMap.get(d.clientId)?.city : null) || "—",
-        premium: Number(d.grossPremium || 0),
-      })),
-    [filteredDeals, stageNameMap, clientMap],
+      filteredDeals.map((d) => {
+        const client = d.clientId ? clientMap.get(d.clientId) : undefined;
+        const dealRemarks = remarksByDeal.get(d.id) ?? [];
+        const latestRemark = dealRemarks[0]?.remark ?? "—";
+        return {
+          dealNumber: d.dealNumber,
+          dealType: d.dealType === "renewal" ? "Renewal" : "Fresh",
+          stage: (d.stageId ? stageNameMap.get(d.stageId) : null) ?? "—",
+          client: client?.companyName || client?.fullName || "—",
+          clientPhone: client?.phone || "—",
+          assignedDo: d.assignedDoName || "—",
+          city: d.city || client?.city || "—",
+          premium: Number(d.grossPremium || 0),
+          taggedPremium: Number(d.taggedPremium || 0),
+          remarksCount: dealRemarks.length,
+          latestRemark,
+        };
+      }),
+    [filteredDeals, stageNameMap, clientMap, remarksByDeal],
   );
 
   const renderDealCard = (d: PipelineDeal) => {
@@ -388,15 +396,17 @@ export function PipelineClient({
             title="Pipeline Report"
             filename="pipeline"
             columns={[
-              { key: "dealNumber", header: "Deal #" },
-              { key: "stage", header: "Stage" },
-              { key: "client", header: "Client" },
-              { key: "assignedDo", header: "Assigned DO" },
-              { key: "city", header: "City" },
-              {
-                key: "premium",
-                header: "Gross Premium (PKR)",
-              },
+              { key: "dealNumber", header: "Deal #", width: 16 },
+              { key: "dealType", header: "Deal Type", width: 14 },
+              { key: "stage", header: "Stage", width: 18 },
+              { key: "client", header: "Client", width: 24 },
+              { key: "clientPhone", header: "Client Phone", width: 18 },
+              { key: "assignedDo", header: "Assigned DO", width: 20 },
+              { key: "city", header: "City", width: 16 },
+              { key: "premium", header: "Gross Premium (PKR)", width: 18 },
+              { key: "taggedPremium", header: "Tagged Premium (PKR)", width: 18 },
+              { key: "remarksCount", header: "Remarks Count", width: 14 },
+              { key: "latestRemark", header: "Latest Remark", width: 30 },
             ]}
             rows={exportRows}
           />

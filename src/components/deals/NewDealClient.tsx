@@ -100,6 +100,7 @@ export function NewDealClient({
   const [marketingPct, setMarketingPct] = useState("0");
   const [policyNumber, setPolicyNumber] = useState("");
   const [coverNoteNumber, setCoverNoteNumber] = useState("");
+  const [policyMode, setPolicyMode] = useState<"conventional" | "takaful">("conventional");
   const [policyType, setPolicyType] = useState<"single" | "bulk">("single");
   const [travelPolicies, setTravelPolicies] = useState<TravelPolicyRow[]>([emptyTravelRow()]);
   const [travelTransfers, setTravelTransfers] = useState<TravelTransferRow[]>([emptyTransferRow()]);
@@ -365,6 +366,7 @@ export function NewDealClient({
       policyNumber: policyNumber || null,
       coverNoteNumber: coverNoteNumber || null,
       dealDate: dealDate || null,
+      policyMode,
       policyType,
       policyStartDate: policyStartDate || null,
       policyEndDate: policyEndDate || null,
@@ -628,6 +630,18 @@ export function NewDealClient({
                   value={policyNumber}
                   onChange={(e) => setPolicyNumber(e.target.value)}
                   placeholder="Optional policy #..."
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label>Conventional / Takaful *</Label>
+                <SearchableSelect
+                  options={[
+                    { value: "conventional", label: "Conventional" },
+                    { value: "takaful", label: "Takaful" },
+                  ]}
+                  value={policyMode}
+                  onValueChange={(v) => setPolicyMode(v as "conventional" | "takaful")}
                 />
               </div>
 

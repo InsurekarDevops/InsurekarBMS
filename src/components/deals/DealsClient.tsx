@@ -37,22 +37,61 @@ import {
 import { Download, Eye, Plus } from "lucide-react";
 
 import { todayInKarachi } from "@/lib/notifications";
+import { FULL_DEAL_EXPORT_COLUMNS, mapDealToFullExportRow } from "@/lib/full-deal-export";
 export interface DealListItem {
   id: string;
   dealNumber: string;
   dealType: string;
+  policyMode?: string | null;
+  policyType?: string | null;
+  policyNumber?: string | null;
+  coverNoteNumber?: string | null;
   clientId: string | null;
   clientName: string;
   stageId: string | null;
   stageName: string;
+  sourceName?: string | null;
   companyId: string | null;
   companyName: string;
   insuranceTypeId: string | null;
   insuranceTypeName: string;
   assignedDoId: string | null;
   doName: string;
+  teamName?: string | null;
+  city?: string | null;
+  dealDate?: string | null;
+  wonDate?: string | null;
+  policyStartDate?: string | null;
+  policyEndDate?: string | null;
+  renewalDate?: string | null;
   grossPremium: string;
+  netPremium?: string | null;
+  underwrittenPremium?: string | null;
+  loading?: string | null;
+  basePercentage?: string | null;
+  taggedPremiumPercentage?: string | null;
   taggedPremium: string | null;
+  commissionPercentage?: string | null;
+  commissionBeforeTax?: string | null;
+  commissionTax?: string | null;
+  commissionAfterTax?: string | null;
+  marketingBudgetPercentage?: string | null;
+  marketingBeforeTax?: string | null;
+  marketingTax?: string | null;
+  marketingAfterTax?: string | null;
+  b2bCommissionType?: string | null;
+  b2bCommission?: string | null;
+  b2bTakerName?: string | null;
+  totalIncome?: string | null;
+  incomePercentage?: string | null;
+  paymentDestination?: string | null;
+  paymentSchedule?: string | null;
+  paymentMode?: string | null;
+  paymentReceiveDate?: string | null;
+  transactionReference?: string | null;
+  paymentRemarks?: string | null;
+  lostReason?: string | null;
+  notes?: string | null;
   createdAt: string;
 }
 
@@ -208,32 +247,16 @@ export function DealsClient({
   };
 
   const handleExportSelected = () => {
-    const rows = filtered.filter((d) => selectedIds.has(d.id));
-    const header = [
-      "Deal #",
-      "Client",
-      "Product",
-      "Insurer",
-      "Stage",
-      "Assigned DO",
-      "Gross Premium",
-      "Tagged Premium",
-      "Created",
-    ];
+    const rows = filtered.filter((d) => selectedIds.has(d.id)).map(mapDealToFullExportRow);
+    const header = FULL_DEAL_EXPORT_COLUMNS.map((c) => `"${c.header.replace(/"/g, '""')}"`);
     const csv = [
       header.join(","),
       ...rows.map((r) =>
-        [
-          r.dealNumber,
-          `"${r.clientName.replace(/"/g, '""')}"`,
-          `"${r.insuranceTypeName.replace(/"/g, '""')}"`,
-          `"${r.companyName.replace(/"/g, '""')}"`,
-          `"${r.stageName.replace(/"/g, '""')}"`,
-          `"${r.doName.replace(/"/g, '""')}"`,
-          r.grossPremium,
-          r.taggedPremium ?? "0",
-          fmtDate(r.createdAt),
-        ].join(","),
+        FULL_DEAL_EXPORT_COLUMNS.map((c) => {
+          const val = r[c.key];
+          if (typeof val === "number") return String(val);
+          return `"${String(val ?? "").replace(/"/g, '""')}"`;
+        }).join(","),
       ),
     ].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
@@ -262,28 +285,8 @@ export function DealsClient({
               title="Deals"
               filename="deals-export"
               dateKey="createdAt"
-              columns={[
-                { header: "Deal #", key: "dealNumber", width: 16 },
-                { header: "Client", key: "clientName", width: 24 },
-                { header: "Product", key: "insuranceTypeName", width: 20 },
-                { header: "Insurer", key: "companyName", width: 22 },
-                { header: "Stage", key: "stageName", width: 18 },
-                { header: "Assigned DO", key: "doName", width: 20 },
-                { header: "Gross Premium", key: "grossPremium", width: 16 },
-                { header: "Tagged Premium", key: "taggedPremium", width: 16 },
-                { header: "Created", key: "createdAt", width: 14 },
-              ]}
-              rows={filtered.map((d) => ({
-                dealNumber: d.dealNumber,
-                clientName: d.clientName,
-                insuranceTypeName: d.insuranceTypeName || "—",
-                companyName: d.companyName,
-                stageName: d.stageName,
-                doName: d.doName,
-                grossPremium: Number(d.grossPremium || 0),
-                taggedPremium: Number(d.taggedPremium || 0),
-                createdAt: String(d.createdAt).slice(0, 10),
-              }))}
+              columns={FULL_DEAL_EXPORT_COLUMNS}
+              rows={filtered.map(mapDealToFullExportRow)}
             />
             <Link href="/deals/new">
               <Button size="sm">

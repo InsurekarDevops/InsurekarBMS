@@ -216,6 +216,7 @@ const CreateUserSchema = z.object({
   designation: z.string().trim().optional().nullable(),
   role: z.enum(["admin", "management", "team_lead", "do", "operation", "accounts"]).default("do"),
   teamId: z.string().uuid().optional().nullable(),
+  branchId: z.string().uuid().optional().nullable(),
   /** Rehire an existing terminated profile under a new email address. */
   reuseProfileId: z.string().uuid().optional().nullable(),
 });
@@ -384,6 +385,7 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
               phone: parsed.phone ?? null,
               designation: parsed.designation ?? null,
               teamId: parsed.teamId ?? null,
+              branchId: parsed.branchId ?? null,
               ...(reactivating ? { employmentStatus: "active", isLocked: false } : {}),
               updatedAt: new Date(),
             })
@@ -397,6 +399,7 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
             phone: parsed.phone ?? null,
             designation: parsed.designation ?? null,
             teamId: parsed.teamId ?? null,
+            branchId: parsed.branchId ?? null,
             employmentStatus: "active",
           });
         }
@@ -463,6 +466,7 @@ const UpdateUserSchema = z.object({
   userId: z.string().uuid("Validation: Invalid user ID"),
   role: z.enum(["admin", "management", "team_lead", "do", "operation", "accounts"]).optional(),
   teamId: z.string().uuid("Validation: Invalid team ID").optional().nullable(),
+  branchId: z.string().uuid("Validation: Invalid branch ID").optional().nullable(),
   isLocked: z.boolean().optional(),
 });
 
@@ -486,6 +490,7 @@ export async function updateUserAction(input: {
   userId: string;
   role?: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   teamId?: string | null;
+  branchId?: string | null;
   isLocked?: boolean;
 }) {
   return safeActionHandler(async () => {
@@ -529,11 +534,16 @@ export async function updateUserAction(input: {
     // statements without a transaction could leave a user with no role row,
     // which `resolvePrimaryRole()` silently treats as `do`.
     await db.transaction(async (tx) => {
-      if (parsed.teamId !== undefined || parsed.isLocked !== undefined) {
+      if (
+        parsed.teamId !== undefined ||
+        parsed.branchId !== undefined ||
+        parsed.isLocked !== undefined
+      ) {
         await tx
           .update(profiles)
           .set({
             ...(parsed.teamId !== undefined ? { teamId: parsed.teamId } : {}),
+            ...(parsed.branchId !== undefined ? { branchId: parsed.branchId } : {}),
             ...(parsed.isLocked !== undefined ? { isLocked: parsed.isLocked } : {}),
             updatedAt: new Date(),
           })

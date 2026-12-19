@@ -163,6 +163,7 @@ export function OpsReportsClient({
   );
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
   const [selectedTeamId, setSelectedTeamId] = useState<string>("all");
+  const [policyModeFilter, setPolicyModeFilter] = useState<"all" | "conventional" | "takaful">("all");
 
   const yearOptions = useMemo<SearchableOption[]>(() => {
     const yrs = new Set<number>([defaultYear - 1, defaultYear, defaultYear + 1]);
@@ -208,8 +209,8 @@ export function OpsReportsClient({
     return true;
   };
 
-  // Non-lost deals matching filters
-  const filteredDeals = useMemo(() => {
+  // Non-lost deals matching period, user, and team filters (for bifurcation summary)
+  const periodScopedDeals = useMemo(() => {
     return deals.filter((dl) => {
       if (dl.isLost) return false;
       if (selectedUserId !== "all" && dl.assignedDoId !== selectedUserId) return false;
@@ -218,6 +219,35 @@ export function OpsReportsClient({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deals, selectedUserId, selectedTeamId, periodMode, yearNum, monthNum, fromDate, toDate]);
+
+  // Conventional vs Takaful bifurcation summary across the selected period/user/team
+  const modeBifurcation = useMemo(() => {
+    const empty = () => ({
+      count: 0,
+      gross: new Decimal(0),
+      net: new Decimal(0),
+      income: new Decimal(0),
+    });
+    const conv = empty();
+    const takaful = empty();
+    for (const dl of periodScopedDeals) {
+      const bucket = dl.insurerType.toLowerCase() === "takaful" ? takaful : conv;
+      bucket.count += 1;
+      bucket.gross = bucket.gross.plus(d(dl.grossPremium));
+      bucket.net = bucket.net.plus(d(dl.netPremium));
+      bucket.income = bucket.income.plus(sheetIncome(dl));
+    }
+    const totalGross = conv.gross.plus(takaful.gross);
+    const convPct = totalGross.gt(0) ? conv.gross.div(totalGross).times(100).toNumber() : 0;
+    const takafulPct = totalGross.gt(0) ? takaful.gross.div(totalGross).times(100).toNumber() : 0;
+    return { conv, takaful, convPct, takafulPct };
+  }, [periodScopedDeals]);
+
+  // Non-lost deals matching all filters including Conventional / Takaful
+  const filteredDeals = useMemo(() => {
+    if (policyModeFilter === "all") return periodScopedDeals;
+    return periodScopedDeals.filter((dl) => dl.insurerType.toLowerCase() === policyModeFilter);
+  }, [periodScopedDeals, policyModeFilter]);
 
   // Tab 1: Monthly Business Summary rows
   const businessRows = useMemo(() => {
@@ -650,8 +680,69 @@ export function OpsReportsClient({
               searchPlaceholder="Search team..."
             />
           </div>
+
+          <Select
+            value={policyModeFilter}
+            onValueChange={(v) => setPolicyModeFilter(v as "all" | "conventional" | "takaful")}
+          >
+            <SelectTrigger className="h-9 w-[170px] text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All (Conv. &amp; Takaful)</SelectItem>
+              <SelectItem value="conventional">Conventional Only</SelectItem>
+              <SelectItem value="takaful">Takaful Only</SelectItem>
+            </SelectContent>
+          </Select>
         </CardContent>
       </Card>
+
+      {/* Conventional vs Takaful Bifurcation Strip */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <Card className={policyModeFilter === "conventional" ? "border-primary" : ""}>
+          <CardContent className="p-3.5 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Conventional ({modeBifurcation.conv.count} deals · {modeBifurcation.convPct.toFixed(1)}%)
+              </p>
+              <p className="text-lg font-semibold tabular-nums mt-0.5">
+                {fmtPKR(modeBifurcation.conv.gross.toNumber())}
+                <span className="text-xs font-normal text-muted-foreground ml-1.5">Gross</span>
+              </p>
+            </div>
+            <div className="text-right text-xs tabular-nums space-y-0.5">
+              <p className="text-muted-foreground">
+                Net: <span className="font-medium text-foreground">{fmtPKR(modeBifurcation.conv.net.toNumber())}</span>
+              </p>
+              <p className="text-muted-foreground">
+                Income: <span className="font-medium text-emerald-600 dark:text-emerald-400">{fmtPKR(modeBifurcation.conv.income.toNumber())}</span>
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className={policyModeFilter === "takaful" ? "border-primary" : ""}>
+          <CardContent className="p-3.5 flex items-center justify-between gap-4">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Takaful ({modeBifurcation.takaful.count} deals · {modeBifurcation.takafulPct.toFixed(1)}%)
+              </p>
+              <p className="text-lg font-semibold tabular-nums mt-0.5">
+                {fmtPKR(modeBifurcation.takaful.gross.toNumber())}
+                <span className="text-xs font-normal text-muted-foreground ml-1.5">Gross</span>
+              </p>
+            </div>
+            <div className="text-right text-xs tabular-nums space-y-0.5">
+              <p className="text-muted-foreground">
+                Net: <span className="font-medium text-foreground">{fmtPKR(modeBifurcation.takaful.net.toNumber())}</span>
+              </p>
+              <p className="text-muted-foreground">
+                Income: <span className="font-medium text-emerald-600 dark:text-emerald-400">{fmtPKR(modeBifurcation.takaful.income.toNumber())}</span>
+              </p>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
 
       <Tabs
         value={activeTab}

@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { clerkClient } from "@clerk/nextjs/server";
 import { asc, eq, isNull, ne, or } from "drizzle-orm";
 import { db } from "@/db";
-import { profiles, teams, userRoles } from "@/db/schema";
+import { branches, profiles, teams, userRoles } from "@/db/schema";
 import { assertAdmin } from "@/lib/rbac";
 import { UsersClient, type UserRowItem } from "@/components/admin/UsersClient";
 
@@ -16,7 +16,7 @@ export default async function UsersPage() {
     redirect("/dashboard");
   }
 
-  const [profileRows, teamRows, terminatedRows] = await Promise.all([
+  const [profileRows, teamRows, branchRows, terminatedRows] = await Promise.all([
     db
       .select({
         id: profiles.id,
@@ -26,6 +26,7 @@ export default async function UsersPage() {
         phone: profiles.phone,
         designation: profiles.designation,
         teamId: profiles.teamId,
+        branchId: profiles.branchId,
         isLocked: profiles.isLocked,
         role: userRoles.role,
       })
@@ -42,6 +43,11 @@ export default async function UsersPage() {
       .select({ id: teams.id, name: teams.name })
       .from(teams)
       .orderBy(asc(teams.name)),
+    db
+      .select({ id: branches.id, name: branches.name })
+      .from(branches)
+      .where(eq(branches.isActive, true))
+      .orderBy(asc(branches.name)),
     db
       .select({ id: profiles.id, fullName: profiles.fullName, email: profiles.email })
       .from(profiles)
@@ -96,6 +102,7 @@ export default async function UsersPage() {
           phone: p.phone ?? null,
           designation: p.designation ?? null,
           teamId: p.teamId ?? null,
+          branchId: p.branchId ?? null,
           role: (p.role as UserRowItem["role"]) ?? "do",
           isLocked: p.isLocked,
           isOnline,
@@ -103,6 +110,7 @@ export default async function UsersPage() {
         };
       })}
       teamOptions={teamRows.map((t) => ({ value: t.id, label: t.name }))}
+      branchOptions={branchRows.map((b) => ({ value: b.id, label: b.name }))}
       currentUserId={session.profileId}
       rehireProfiles={terminatedRows.map((p) => ({
         id: p.id,

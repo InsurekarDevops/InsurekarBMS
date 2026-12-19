@@ -387,21 +387,48 @@ export function ClientsClient({
           <TableExportButton
             title="Clients"
             filename="clients-export"
+            dateKey="createdAt"
             columns={[
-              { header: "Name", key: "name", width: 24 },
-              { header: "Type", key: "clientType", width: 14 },
+              { header: "Company / Name", key: "name", width: 26 },
+              { header: "Full Name", key: "fullName", width: 22 },
+              { header: "Client Type", key: "clientType", width: 14 },
               { header: "Phone", key: "phone", width: 18 },
               { header: "Email", key: "email", width: 24 },
+              { header: "CNIC", key: "cnic", width: 18 },
+              { header: "NTN", key: "ntn", width: 16 },
+              { header: "Industry", key: "industry", width: 18 },
               { header: "City", key: "city", width: 16 },
+              { header: "Address", key: "address", width: 28 },
+              { header: "POC Name", key: "pocName", width: 20 },
+              { header: "POC Phone", key: "pocNumber", width: 18 },
+              { header: "POC Email", key: "pocEmail", width: 24 },
+              { header: "POC Designation", key: "pocDesignation", width: 20 },
+              { header: "POC Department", key: "pocDepartment", width: 18 },
+              { header: "POC Address", key: "pocAddress", width: 24 },
               { header: "Renewal Date", key: "renewalDate", width: 16 },
+              { header: "Notes", key: "notes", width: 28 },
+              { header: "Created At", key: "createdAt", width: 14 },
             ]}
             rows={filtered.map((c) => ({
               name: c.companyName || c.fullName || "—",
+              fullName: c.fullName || "—",
               clientType: c.clientType,
               phone: c.phone || "—",
               email: c.email || "—",
+              cnic: c.cnic || "—",
+              ntn: c.ntn || "—",
+              industry: c.industry || "—",
               city: c.city || "—",
+              address: c.address || "—",
+              pocName: c.pocName || "—",
+              pocNumber: c.pocNumber || "—",
+              pocEmail: c.pocEmail || "—",
+              pocDesignation: c.pocDesignation || "—",
+              pocDepartment: c.pocDepartment || "—",
+              pocAddress: c.pocAddress || "—",
               renewalDate: c.renewalDate ? fmtDate(c.renewalDate) : "—",
+              notes: c.notes || "—",
+              createdAt: String(c.createdAt).slice(0, 10),
             }))}
           />
           <Button size="sm" onClick={() => setOpen(true)}>
