@@ -6,7 +6,13 @@ import { db, withDbRetry } from "@/db";
 import { profiles, teams, userPermissions, userRoles } from "@/db/schema";
 import { levelAllows, PERM_DEFS, type AccessLevel, type PermAction } from "@/lib/permissions";
 
-export type UserRole = "admin" | "management" | "team_lead" | "do";
+export type UserRole =
+  | "admin"
+  | "management"
+  | "team_lead"
+  | "do"
+  | "operation"
+  | "accounts";
 
 export interface AuthenticatedSession {
   clerkUserId: string;
@@ -42,14 +48,28 @@ const SESSION_PROFILE_QUERY = {
   },
 } as const;
 
-const USER_ROLES = ["admin", "management", "team_lead", "do"] as const;
+const USER_ROLES = [
+  "admin",
+  "management",
+  "team_lead",
+  "do",
+  "operation",
+  "accounts",
+] as const;
 
 /**
  * Highest-privilege wins. A user should only ever have one role row (the DB
  * enforces that since migration 0033), but if legacy rows slip through we must
  * never pick "whichever Postgres returned first" for an authorization decision.
  */
-const ROLE_PRECEDENCE: readonly UserRole[] = ["admin", "management", "team_lead", "do"];
+const ROLE_PRECEDENCE: readonly UserRole[] = [
+  "admin",
+  "management",
+  "accounts",
+  "operation",
+  "team_lead",
+  "do",
+];
 
 function resolvePrimaryRole(roles: { role: string }[] | undefined): UserRole {
   const present = new Set(roles?.map((r) => r.role));
@@ -218,6 +238,32 @@ export async function assertManagementOrAdmin(): Promise<AuthenticatedSession> {
   return session;
 }
 
+/** 2b. Admin, Management, or Accounts (Accounts & HRMS sections) */
+export async function assertAccountsOrAbove(): Promise<AuthenticatedSession> {
+  const session = await requireSession();
+  if (
+    session.role !== "admin" &&
+    session.role !== "management" &&
+    session.role !== "accounts"
+  ) {
+    throw new Error("Forbidden: Accounts, Management, or Admin access required");
+  }
+  return session;
+}
+
+/** 2c. Admin, Management, or Operation (Operations Dept & Service Desk sections) */
+export async function assertOperationsOrAbove(): Promise<AuthenticatedSession> {
+  const session = await requireSession();
+  if (
+    session.role !== "admin" &&
+    session.role !== "management" &&
+    session.role !== "operation"
+  ) {
+    throw new Error("Forbidden: Operations, Management, or Admin access required");
+  }
+  return session;
+}
+
 /**
  * 3. Team Lead or above (scoped strictly to own team when role === 'team_lead')
  */
@@ -282,7 +328,11 @@ export async function assertCanManageEmployee(
 export async function getServerVisibilityScope(): Promise<ServerVisibilityScope> {
   const session = await requireSession();
 
-  if (session.role === "admin" || session.role === "management") {
+  if (
+    session.role === "admin" ||
+    session.role === "management" ||
+    session.role === "accounts"
+  ) {
     return {
       all: true,
       role: session.role,

@@ -1,7 +1,7 @@
 /**
  * Route-level skeleton.
  *
- * Every dashboard route shares the same shell (`p-6 max-w-[1440px]`), so a
+ * Every dashboard route shares the same shell (`p-6 w-full`), so a
  * segment can render a shape-correct placeholder while its server component
  * streams. Before this, 44 of 48 pages had no `loading.tsx`, which meant
  * clicking a sidebar item left the previous screen completely frozen.
@@ -19,7 +19,7 @@ function Bar({ className = "" }: { className?: string }) {
 
 export function PageSkeleton({ variant = "table", rows = 8 }: PageSkeletonProps) {
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6" aria-busy="true">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6" aria-busy="true">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-2">
           <Bar className="h-7 w-40" />

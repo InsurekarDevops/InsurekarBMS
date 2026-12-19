@@ -113,7 +113,7 @@ export default async function TicketsSlaPage() {
   const recentQueries = queryRows.filter((q) => q.status !== "resolved").slice(0, 8);
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <SlaSettings
         settings={settings}
         canEdit={session.role === "admin" || session.role === "management"}

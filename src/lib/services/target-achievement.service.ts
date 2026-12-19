@@ -12,7 +12,7 @@ export interface AchievementDeal extends AttributableDeal {
   isWon: boolean;
 }
 
-export type TargetRole = "admin" | "management" | "team_lead" | "do";
+export type TargetRole = "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
 
 /**
  * Resolves the production scopes that make up a single user's target.

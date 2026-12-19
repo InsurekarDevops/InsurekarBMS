@@ -78,7 +78,11 @@ export default async function NewDealPage() {
                 : eq(profiles.id, scope.profileId),
             )
             .orderBy(asc(profiles.fullName))
-        : Promise.resolve([]),
+        : db
+            .select()
+            .from(profiles)
+            .where(eq(profiles.id, scope.profileId))
+            .orderBy(asc(profiles.fullName)),
     db.query.appSettings.findFirst({
       where: eq(appSettings.key, "tagged_premium_base_percentage"),
     }),

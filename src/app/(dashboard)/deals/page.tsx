@@ -1,6 +1,6 @@
 import { asc, isNull } from "drizzle-orm";
 import { db } from "@/db";
-import { clients, dealStages, insuranceCompanies, profiles } from "@/db/schema";
+import { clients, dealStages, insuranceCompanies, insuranceTypes, profiles } from "@/db/schema";
 import { getPaginatedDeals } from "@/db/queries/deals.queries";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import { parsePagination } from "@/lib/pagination";
@@ -20,7 +20,8 @@ export default async function DealsPage({
   const { page, pageSize, offset } = parsePagination(params);
   const { filters, sort, direction } = parseDealListParams(params);
 
-  const [dealsPage, clientRows, companyRows, stageRows, profileRows] = await Promise.all([
+  const [dealsPage, clientRows, companyRows, typeRows, stageRows, profileRows] =
+    await Promise.all([
     getPaginatedDeals(scope, {
       limit: pageSize,
       offset,
@@ -40,6 +41,10 @@ export default async function DealsPage({
     db
       .select({ id: insuranceCompanies.id, name: insuranceCompanies.name })
       .from(insuranceCompanies),
+    db
+      .select({ id: insuranceTypes.id, name: insuranceTypes.name })
+      .from(insuranceTypes)
+      .orderBy(asc(insuranceTypes.name)),
     db.select({ id: dealStages.id, name: dealStages.name }).from(dealStages),
     db
       .select({
@@ -64,6 +69,7 @@ export default async function DealsPage({
         sublabel: c.phone ?? undefined,
       }))}
       companyOptions={companyRows.map((c) => ({ value: c.id, label: c.name }))}
+      productOptions={typeRows.map((t) => ({ value: t.id, label: t.name }))}
       stageOptions={stageRows.map((s) => ({ value: s.id, label: s.name }))}
       doOptions={profileRows.map((p) => ({
         value: p.id,

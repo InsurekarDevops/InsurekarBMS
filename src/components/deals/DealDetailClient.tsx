@@ -218,6 +218,13 @@ interface DealDetailProps {
   travelPostingId?: string | null;
   travelPostingSentStatus?: "sent" | "unsent";
   canManagePostingStatus?: boolean;
+  travelPostingHeader?: {
+    totalPolicyAmount: string;
+    totalPostingAmount: string;
+    postingFrom: string | null;
+    postingTo: string | null;
+    status: string;
+  } | null;
   travelRows?: TravelRowItem[];
   travelTransfers?: TravelTransferItem[];
   dealPolicies?: DealPolicyItem[];
@@ -317,6 +324,7 @@ export function DealDetailClient({
   travelPostingId = null,
   travelPostingSentStatus = "unsent",
   canManagePostingStatus = false,
+  travelPostingHeader = null,
   travelRows = [],
   travelTransfers = [],
   dealPolicies = [],
@@ -618,7 +626,7 @@ export function DealDetailClient({
   const totalGrossDisplay = recognized.gross;
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-5">
+    <div className="px-5 py-4 w-full min-w-0 space-y-5">
       {/* Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -1334,6 +1342,7 @@ export function DealDetailClient({
         travelPostingId={travelPostingId}
         travelPostingSentStatus={travelPostingSentStatus}
         canManagePostingStatus={canManagePostingStatus}
+        travelPostingHeader={travelPostingHeader}
         travelRows={travelRows}
         travelTransfers={travelTransfers}
         policies={dealPolicies}

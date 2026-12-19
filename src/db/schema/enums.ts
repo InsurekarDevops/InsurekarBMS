@@ -1,7 +1,14 @@
 import { pgEnum } from "drizzle-orm/pg-core";
 
 /** Mirrors existing PostgreSQL enum `app_role` */
-export const appRoleEnum = pgEnum("app_role", ["admin", "management", "team_lead", "do"]);
+export const appRoleEnum = pgEnum("app_role", [
+  "admin",
+  "management",
+  "team_lead",
+  "do",
+  "operation",
+  "accounts",
+]);
 
 /** Mirrors existing PostgreSQL enum `app_module` */
 export const appModuleEnum = pgEnum("app_module", [

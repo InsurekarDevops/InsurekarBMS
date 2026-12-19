@@ -47,16 +47,18 @@ const VALID_SECTIONS: HrmsSection[] = [
  * - Performance: Team Leads see KPIs/OKRs for teams they lead.
  * Writes remain gated inside each action.
  */
-const SECTION_ROLES: Record<HrmsSection, readonly ("admin" | "management" | "team_lead" | "do")[]> =
-  {
-    employees: ["admin", "management", "team_lead"],
-    expenses: ["admin", "management", "team_lead", "do"],
-    attendance: ["admin", "management", "do"],
-    payroll: ["admin", "management", "team_lead", "do"],
-    "asset-requests": ["admin", "management", "team_lead", "do"],
-    performance: ["admin", "management", "team_lead", "do"],
-    queries: ["admin", "management", "team_lead", "do"],
-  };
+const SECTION_ROLES: Record<
+  HrmsSection,
+  readonly ("admin" | "management" | "team_lead" | "do" | "operation" | "accounts")[]
+> = {
+  employees: ["admin", "management", "team_lead", "accounts"],
+  expenses: ["admin", "management", "team_lead", "do", "operation", "accounts"],
+  attendance: ["admin", "management", "do", "operation", "accounts"],
+  payroll: ["admin", "management", "team_lead", "do", "operation", "accounts"],
+  "asset-requests": ["admin", "management", "team_lead", "do", "operation", "accounts"],
+  performance: ["admin", "management", "team_lead", "do", "operation", "accounts"],
+  queries: ["admin", "management", "team_lead", "do", "operation", "accounts"],
+};
 
 export default async function HrmsSectionPage({
   params,
@@ -387,7 +389,7 @@ export default async function HrmsSectionPage({
       : [];
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto">
+    <div className="px-5 py-4 w-full min-w-0">
       <HrmsClient
         section={section as HrmsSection}
         role={session.role}

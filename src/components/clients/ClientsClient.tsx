@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { Eye, Pencil, Plus, Trash2 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { TableExportButton } from "@/components/shared/TableExportButton";
@@ -366,7 +367,7 @@ export function ClientsClient({
   const showActions = isAdmin || Boolean(canEdit);
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Clients</h1>
@@ -723,14 +724,19 @@ export function ClientsClient({
                   direction={sortDir}
                   onSort={() => toggleSort("createdAt")}
                 />
-                {showActions && <TableHead className="text-right">Actions</TableHead>}
+                <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {filtered.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="font-semibold text-foreground">
-                    <div>{c.companyName || c.fullName || "—"}</div>
+                    <Link
+                      href={`/clients/${c.id}`}
+                      className="hover:text-primary hover:underline transition-colors"
+                    >
+                      {c.companyName || c.fullName || "—"}
+                    </Link>
                     {(c.pocName || c.pocDesignation) && (
                       <div className="text-xs font-normal text-muted-foreground truncate max-w-[220px]">
                         {c.pocName}
@@ -753,41 +759,49 @@ export function ClientsClient({
                   <TableCell className="text-muted-foreground whitespace-nowrap">
                     {fmtDate(c.createdAt)}
                   </TableCell>
-                  {showActions && (
-                    <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        {canEdit && (
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title="View / edit client"
-                            aria-label={`View or edit ${c.companyName || c.fullName || "client"}`}
-                            onClick={() => openEdit(c)}
-                          >
-                            <Pencil className="h-4 w-4" />
-                          </Button>
-                        )}
-                        {isAdmin && (
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            disabled={busy}
-                            title="Delete client"
-                            aria-label={`Delete ${c.companyName || c.fullName || "client"}`}
-                            onClick={() => setDeleteTarget(c)}
-                          >
-                            <Trash2 className="h-4 w-4 text-rose-500" />
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  )}
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1">
+                      <Link href={`/clients/${c.id}`}>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="View client"
+                          aria-label={`View ${c.companyName || c.fullName || "client"}`}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                      </Link>
+                      {canEdit && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          title="Edit client"
+                          aria-label={`Edit ${c.companyName || c.fullName || "client"}`}
+                          onClick={() => openEdit(c)}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      )}
+                      {isAdmin && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          disabled={busy}
+                          title="Delete client"
+                          aria-label={`Delete ${c.companyName || c.fullName || "client"}`}
+                          onClick={() => setDeleteTarget(c)}
+                        >
+                          <Trash2 className="h-4 w-4 text-rose-500" />
+                        </Button>
+                      )}
+                    </div>
+                  </TableCell>
                 </TableRow>
               ))}
               {filtered.length === 0 && (
                 <TableRow className="hover:bg-transparent">
                   <TableCell
-                    colSpan={showActions ? 8 : 7}
+                    colSpan={8}
                     className="text-center py-12 text-muted-foreground"
                   >
                     {initialSearch || typeFilter !== "all"

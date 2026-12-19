@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export type DealCreatorRole = "admin" | "management" | "team_lead" | "do";
+export type DealCreatorRole = "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
 
 export const DealCreatorRoleSchema = z.enum(["admin", "management", "team_lead", "do"]);
 
@@ -36,10 +36,13 @@ export function resolveDealProducer(params: {
   }
 
   if (params.role === "team_lead") {
-    return params.requestedDoId
-      ? { assignedDoId: params.requestedDoId, validateTeam: true }
-      : { assignedDoId: params.profileId, validateTeam: false };
+    if (!params.requestedDoId || params.requestedDoId === params.profileId) {
+      return { assignedDoId: params.profileId, validateTeam: false };
+    }
+    return { assignedDoId: params.requestedDoId, validateTeam: true };
   }
 
-  return { assignedDoId: params.requestedDoId ?? null, validateTeam: false };
+  // Every creator gets themselves by default; Admin/Management may still hand
+  // the deal to another producer explicitly.
+  return { assignedDoId: params.requestedDoId || params.profileId, validateTeam: false };
 }

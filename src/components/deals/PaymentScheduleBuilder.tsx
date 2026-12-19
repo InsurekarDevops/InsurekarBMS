@@ -38,6 +38,11 @@ export interface CustomInstallment {
   marketingBudgetPercentage?: string;
   loading?: string;
   b2bCommission?: string;
+  paymentDestination?: "company" | "insurance_company";
+  paymentMode?: string;
+  transactionReference?: string;
+  paymentRemarks?: string;
+  receiptFile?: File | null;
 }
 
 interface PaymentScheduleBuilderProps {
@@ -143,23 +148,21 @@ export function PaymentScheduleBuilder({
   disabled = false,
 }: PaymentScheduleBuilderProps) {
   const isCustom = scheduleType === "Custom";
-  const [expandedIdx, setExpandedIdx] = React.useState<number | null>(null);
+  const [expandedIdx, setExpandedIdx] = React.useState<number | null>(0);
 
   // The effect below must read the latest rows without re-running every time a
   // payment field is edited (that would rebuild the rows it is looking at).
   const rowsRef = React.useRef(customInstallments);
   rowsRef.current = customInstallments;
+  const lastPolicyStartRef = React.useRef(policyStartDate);
 
   // Auto-populate period heads for Quarterly / Bi-Annually / Monthly when the
-  // schedule or its inputs change.
-  //
-  // Only a change in the *number* of periods rebuilds the rows, and the rebuild
-  // carries each row's id and collection state across by position. Rebuilding
-  // on every premium/date tweak used to wipe the Paid Date / Paid Amount that
-  // Accounts had already recorded, so a settled annual policy fell back into
-  // Outstanding the next time the deal was saved.
+  // schedule or Policy Start Date changes, while preserving entered values.
   React.useEffect(() => {
     const current = rowsRef.current;
+    const startChanged = lastPolicyStartRef.current !== policyStartDate;
+    lastPolicyStartRef.current = policyStartDate;
+
     if (scheduleType === "Annually") return;
     if (scheduleType === "Custom") {
       if (current.length === 0) {
@@ -178,21 +181,28 @@ export function PaymentScheduleBuilder({
     }
 
     const expectedCount = scheduleType === "Monthly" ? 12 : scheduleType === "Quarterly" ? 4 : 2;
-    if (current.length === expectedCount) return;
-
     const generated = buildAutoRows(scheduleType, totalAmount, policyStartDate);
+
+    if (current.length === expectedCount) {
+      if (!startChanged) return;
+      onCustomInstallmentsChange(
+        current.map((prev, i) => ({
+          ...prev,
+          dueDate: generated[i]?.dueDate ?? prev.dueDate,
+        })),
+      );
+      return;
+    }
+
     onCustomInstallmentsChange(
       generated.map((row, i) => {
         const prev = current[i];
         if (!prev) return row;
         return {
-          ...row,
-          id: prev.id,
-          paidDate: prev.paidDate ?? "",
-          paidAmount: prev.paidAmount ?? "0",
-          paymentStatus: prev.paymentStatus ?? "due",
-          taggedMonth: prev.taggedMonth ?? null,
-          taggedYear: prev.taggedYear ?? null,
+          ...prev,
+          label: row.label,
+          dueDate: row.dueDate,
+          amount: parseFloat(prev.amount || "0") > 0 ? prev.amount : row.amount,
         };
       }),
     );
@@ -320,7 +330,30 @@ export function PaymentScheduleBuilder({
                       <td className="p-2 min-w-[140px]">
                         <DateField
                           value={row.dueDate}
-                          onChange={(v) => handleUpdateRow(idx, { dueDate: v })}
+                          onChange={(v) => {
+                            if (
+                              idx === 0 &&
+                              v &&
+                              (scheduleType === "Monthly" ||
+                                scheduleType === "Quarterly" ||
+                                scheduleType === "Bi-Annually")
+                            ) {
+                              const step =
+                                scheduleType === "Monthly"
+                                  ? 1
+                                  : scheduleType === "Quarterly"
+                                    ? 3
+                                    : 6;
+                              onCustomInstallmentsChange(
+                                customInstallments.map((ins, i) => ({
+                                  ...ins,
+                                  dueDate: i === 0 ? v : addMonthsIso(v, i * step),
+                                })),
+                              );
+                            } else {
+                              handleUpdateRow(idx, { dueDate: v });
+                            }
+                          }}
                           disabled={disabled}
                         />
                       </td>
@@ -404,88 +437,201 @@ export function PaymentScheduleBuilder({
                     </tr>
                     {isOpen && (
                       <tr className="border-t bg-muted/20">
-                        <td colSpan={isCustom ? 8 : 7} className="p-3">
-                          <div className="text-xs font-medium mb-2">
-                            {row.label || `Instalment ${idx + 1}`} — Premium &amp; Commission
+                        <td colSpan={isCustom ? 8 : 7} className="p-4 space-y-4">
+                          <div>
+                            <div className="text-xs font-semibold mb-2">
+                              {row.label || `Instalment ${idx + 1}`} — Premium &amp; Commission
+                            </div>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-2.5">
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Gross Premium (PKR)</Label>
+                                <Input
+                                  className="h-8 text-right tabular-nums"
+                                  value={row.grossPremium ?? row.amount}
+                                  onChange={(e) => {
+                                    const val = sanitizeMoneyInput(e.target.value);
+                                    handleUpdateRow(idx, {
+                                      grossPremium: val,
+                                      amount: val,
+                                    });
+                                  }}
+                                  disabled={disabled}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Net Premium (PKR)</Label>
+                                <Input
+                                  className="h-8 text-right tabular-nums"
+                                  value={row.netPremium ?? ""}
+                                  onChange={(e) =>
+                                    handleUpdateRow(idx, {
+                                      netPremium: sanitizeMoneyInput(e.target.value),
+                                    })
+                                  }
+                                  disabled={disabled}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Commission %</Label>
+                                <Input
+                                  className="h-8 text-right tabular-nums"
+                                  value={row.commissionPercentage ?? ""}
+                                  onChange={(e) =>
+                                    handleUpdateRow(idx, {
+                                      commissionPercentage: sanitizeMoneyInput(e.target.value),
+                                    })
+                                  }
+                                  disabled={disabled}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Marketing Budget %</Label>
+                                <Input
+                                  className="h-8 text-right tabular-nums"
+                                  value={row.marketingBudgetPercentage ?? ""}
+                                  onChange={(e) =>
+                                    handleUpdateRow(idx, {
+                                      marketingBudgetPercentage: sanitizeMoneyInput(e.target.value),
+                                    })
+                                  }
+                                  disabled={disabled}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Loading (PKR)</Label>
+                                <Input
+                                  className="h-8 text-right tabular-nums"
+                                  value={row.loading ?? ""}
+                                  onChange={(e) =>
+                                    handleUpdateRow(idx, {
+                                      loading: sanitizeMoneyInput(e.target.value),
+                                    })
+                                  }
+                                  disabled={disabled}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">B2B Commission</Label>
+                                <Input
+                                  className="h-8 text-right tabular-nums"
+                                  value={row.b2bCommission ?? ""}
+                                  onChange={(e) =>
+                                    handleUpdateRow(idx, {
+                                      b2bCommission: sanitizeMoneyInput(e.target.value),
+                                    })
+                                  }
+                                  disabled={disabled}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Payment Destination</Label>
+                                <Select
+                                  value={row.paymentDestination ?? "company"}
+                                  onValueChange={(v) =>
+                                    handleUpdateRow(idx, {
+                                      paymentDestination: v as "company" | "insurance_company",
+                                    })
+                                  }
+                                  disabled={disabled}
+                                >
+                                  <SelectTrigger className="h-8 text-xs">
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="company">Paid to Company</SelectItem>
+                                    <SelectItem value="insurance_company">
+                                      Direct to Insurance Co.
+                                    </SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                            </div>
                           </div>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-                            <div className="space-y-1">
-                              <Label className="text-[11px]">Gross Premium</Label>
-                              <Input
-                                className="h-8 text-right tabular-nums"
-                                value={row.grossPremium ?? row.amount}
-                                onChange={(e) =>
-                                  handleUpdateRow(idx, {
-                                    grossPremium: sanitizeMoneyInput(e.target.value),
-                                  })
-                                }
-                                disabled={disabled}
-                              />
+
+                          <div className="border-t pt-3">
+                            <div className="text-xs font-semibold mb-2">
+                              {row.label || `Instalment ${idx + 1}`} — Payment Collection Details
                             </div>
-                            <div className="space-y-1">
-                              <Label className="text-[11px]">Net Premium</Label>
-                              <Input
-                                className="h-8 text-right tabular-nums"
-                                value={row.netPremium ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateRow(idx, {
-                                    netPremium: sanitizeMoneyInput(e.target.value),
-                                  })
-                                }
-                                disabled={disabled}
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-[11px]">Commission %</Label>
-                              <Input
-                                className="h-8 text-right tabular-nums"
-                                value={row.commissionPercentage ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateRow(idx, {
-                                    commissionPercentage: sanitizeMoneyInput(e.target.value),
-                                  })
-                                }
-                                disabled={disabled}
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-[11px]">Marketing Budget %</Label>
-                              <Input
-                                className="h-8 text-right tabular-nums"
-                                value={row.marketingBudgetPercentage ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateRow(idx, {
-                                    marketingBudgetPercentage: sanitizeMoneyInput(e.target.value),
-                                  })
-                                }
-                                disabled={disabled}
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-[11px]">Loading (PKR)</Label>
-                              <Input
-                                className="h-8 text-right tabular-nums"
-                                value={row.loading ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateRow(idx, {
-                                    loading: sanitizeMoneyInput(e.target.value),
-                                  })
-                                }
-                                disabled={disabled}
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-[11px]">B2B Commission</Label>
-                              <Input
-                                className="h-8 text-right tabular-nums"
-                                value={row.b2bCommission ?? ""}
-                                onChange={(e) =>
-                                  handleUpdateRow(idx, {
-                                    b2bCommission: sanitizeMoneyInput(e.target.value),
-                                  })
-                                }
-                                disabled={disabled}
-                              />
+                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Payment Method</Label>
+                                <Select
+                                  value={row.paymentMode || ""}
+                                  onValueChange={(v) => handleUpdateRow(idx, { paymentMode: v })}
+                                  disabled={disabled}
+                                >
+                                  <SelectTrigger className="h-8 text-xs">
+                                    <SelectValue placeholder="Select method..." />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="bank_transfer">Bank Transfer</SelectItem>
+                                    <SelectItem value="cheque">Cheque</SelectItem>
+                                    <SelectItem value="cash">Cash</SelectItem>
+                                    <SelectItem value="online">Online / Card</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Payment Receive Date</Label>
+                                <DateField
+                                  value={row.paidDate || ""}
+                                  onChange={(v) =>
+                                    handleUpdateRow(idx, {
+                                      paidDate: v,
+                                      paymentStatus: v ? "paid" : row.paymentStatus,
+                                      paidAmount:
+                                        v && !(parseFloat(row.paidAmount || "0") > 0)
+                                          ? row.grossPremium || row.amount
+                                          : row.paidAmount,
+                                    })
+                                  }
+                                  disabled={disabled}
+                                  placeholder="Receive date"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Transaction / Cheque Ref</Label>
+                                <Input
+                                  className="h-8 text-xs font-mono"
+                                  value={row.transactionReference ?? ""}
+                                  onChange={(e) =>
+                                    handleUpdateRow(idx, { transactionReference: e.target.value })
+                                  }
+                                  placeholder="TID / Cheque no."
+                                  disabled={disabled}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Payment Remarks</Label>
+                                <Input
+                                  className="h-8 text-xs"
+                                  value={row.paymentRemarks ?? ""}
+                                  onChange={(e) =>
+                                    handleUpdateRow(idx, { paymentRemarks: e.target.value })
+                                  }
+                                  placeholder="Collection remarks..."
+                                  disabled={disabled}
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-[11px]">Payment Receipt</Label>
+                                <Input
+                                  type="file"
+                                  accept="image/*,.pdf"
+                                  className="h-8 text-xs cursor-pointer"
+                                  disabled={disabled}
+                                  onChange={(e) =>
+                                    handleUpdateRow(idx, {
+                                      receiptFile: e.target.files?.[0] ?? null,
+                                    })
+                                  }
+                                />
+                                {row.receiptFile && (
+                                  <p className="text-[10px] text-muted-foreground truncate">
+                                    {row.receiptFile.name}
+                                  </p>
+                                )}
+                              </div>
                             </div>
                           </div>
                         </td>

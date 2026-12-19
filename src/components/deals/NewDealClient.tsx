@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
@@ -22,7 +22,10 @@ import {
   createDealAction,
   updateDealPaymentProofAction,
 } from "@/actions/deals.actions";
-import { PaymentScheduleBuilder } from "@/components/deals/PaymentScheduleBuilder";
+import {
+  PaymentScheduleBuilder,
+  type CustomInstallment,
+} from "@/components/deals/PaymentScheduleBuilder";
 import {
   TravelBulkPolicies,
   emptyTravelRow,
@@ -39,7 +42,7 @@ import { ArrowLeft, Save } from "lucide-react";
 
 import { todayInKarachi } from "@/lib/notifications";
 interface NewDealClientProps {
-  role: "admin" | "management" | "team_lead" | "do";
+  role: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   currentUserId: string;
   defaultBasePercentage: string;
   commissionMatrix?: Record<string, Record<string, string>>;
@@ -89,11 +92,7 @@ export function NewDealClient({
   const [companyId, setCompanyId] = useState("");
   const [typeId, setTypeId] = useState("");
   const [sourceId, setSourceId] = useState("");
-  const [assignedDoId, setAssignedDoId] = useState(
-    // A Team Lead's own deals are theirs unless they hand them to a DO, which
-    // is exactly what the server does with an empty producer.
-    role === "do" || role === "team_lead" ? currentUserId : "",
-  );
+  const [assignedDoId, setAssignedDoId] = useState(currentUserId);
   const [grossPremium, setGrossPremium] = useState("0");
   const [netPremium, setNetPremium] = useState("0");
   const [commissionPct, setCommissionPct] = useState("0");
@@ -132,9 +131,7 @@ export function NewDealClient({
   const [lostReason, setLostReason] = useState("");
   const isLostStage = useMemo(() => lostStageIds.includes(stageId), [lostStageIds, stageId]);
   const [city, setCity] = useState("");
-  const [customInstallments, setCustomInstallments] = useState<
-    Array<{ dueDate: string; amount: string }>
-  >([]);
+  const [customInstallments, setCustomInstallments] = useState<CustomInstallment[]>([]);
   const [receiptFiles, setReceiptFiles] = useState<File[]>([]);
 
   const canSeeFullCalculations = role === "admin" || role === "management";
@@ -148,6 +145,12 @@ export function NewDealClient({
   const isWonStage = useMemo(() => wonStageIds.includes(stageId), [wonStageIds, stageId]);
   const isStandardBulk = policyType === "bulk" && !isTravelProduct;
   const isTravelBulk = policyType === "bulk" && isTravelProduct;
+  const isInstallmentPlan = !isTravelProduct && paymentSchedule !== "Annually";
+
+  // Travel deals are always entered as a bulk policy sheet.
+  useEffect(() => {
+    if (isTravelProduct && policyType !== "bulk") setPolicyType("bulk");
+  }, [isTravelProduct, policyType]);
 
   const lockedCommissionRate = useMemo(() => {
     if (!companyId || !typeId) return null;
@@ -235,8 +238,30 @@ export function NewDealClient({
     if (busy || submittingRef.current) return;
     setSubmitError(null);
 
-    if (!clientId || !stageId) {
-      fail("Please select both a Client and a Deal Stage.");
+    if (!dealType || !clientId || !companyId || !typeId || !stageId || !sourceId) {
+      fail(
+        "Please select Deal Type, Client, Insurance Company, Insurance Type, Deal Stage and Lead Source.",
+      );
+      return;
+    }
+
+    if (!assignedDoId) {
+      fail("Please select the Assigned DO (Producer).");
+      return;
+    }
+
+    if (role === "do" && assignedDoId !== currentUserId) {
+      setAssignedDoId(currentUserId);
+      fail("Development Officers can only assign a deal to themselves.");
+      return;
+    }
+
+    if (
+      role === "team_lead" &&
+      assignedDoId !== currentUserId &&
+      !doOptions.some((option) => option.value === assignedDoId)
+    ) {
+      fail("Team Leads can only assign a deal to themselves or a member of their team.");
       return;
     }
 
@@ -327,10 +352,10 @@ export function NewDealClient({
       dealType,
       clientId,
       stageId,
-      insuranceCompanyId: companyId || null,
-      insuranceTypeId: typeId || null,
-      sourceId: sourceId || null,
-      assignedDoId: assignedDoId || null,
+      insuranceCompanyId: companyId,
+      insuranceTypeId: typeId,
+      sourceId,
+      assignedDoId,
       city: city.trim() || null,
       grossPremium: submittedGross,
       netPremium: submittedNet,
@@ -347,7 +372,12 @@ export function NewDealClient({
         "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom",
       customInstallments:
         paymentSchedule !== "Annually" && customInstallments.length > 0
-          ? customInstallments.filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.dueDate))
+          ? customInstallments
+              .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.dueDate))
+              .map(({ receiptFile: _file, paymentStatus, ...rest }) => ({
+                ...rest,
+                paymentStatus: paymentStatus === "paid" ? ("paid" as const) : ("due" as const),
+              }))
           : undefined,
       travelPolicies: isTravelBulk
         ? travelRows.map((p, idx) => ({
@@ -357,6 +387,8 @@ export function NewDealClient({
             policyNumber: p.policyNumber.trim(),
             premium: p.premium || "0",
             commissionPercentage: p.commissionPercentage || "0",
+            agentName: p.agentName?.trim() || undefined,
+            remarks: p.remarks?.trim() || undefined,
           }))
         : undefined,
       travelTransfers: isTravelBulk
@@ -392,15 +424,30 @@ export function NewDealClient({
     }
 
     const createdDealId = res.data?.dealId;
-    if (createdDealId && receiptFiles.length > 0) {
+    const uploadQueue: Array<{ file: File; docType: string }> = [
+      ...receiptFiles.map((file) => ({ file, docType: "Payment Receipt" })),
+      ...(isInstallmentPlan
+        ? customInstallments
+            .map((c, idx) =>
+              c.receiptFile
+                ? {
+                    file: c.receiptFile,
+                    docType: `${c.label || `Instalment ${idx + 1}`} Receipt`,
+                  }
+                : null,
+            )
+            .filter((item): item is { file: File; docType: string } => Boolean(item))
+        : []),
+    ];
+    if (createdDealId && uploadQueue.length > 0) {
       let failed = 0;
       let firstKey: string | undefined;
-      for (const file of receiptFiles) {
+      for (const item of uploadQueue) {
         const up = await uploadDocumentToR2({
-          file,
+          file: item.file,
           folder: "deals",
           entityId: createdDealId,
-          docType: "Payment Receipt",
+          docType: item.docType,
         });
         if (up.error) {
           failed++;
@@ -438,7 +485,7 @@ export function NewDealClient({
   };
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-5">
       <div>
         <Link
           href="/deals"
@@ -454,14 +501,21 @@ export function NewDealClient({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <form onSubmit={handleSubmit} className="lg:col-span-8 space-y-6">
+        <form
+          onSubmit={handleSubmit}
+          className={
+            isTravelBulk || isInstallmentPlan
+              ? "lg:col-span-12 space-y-6 min-w-0"
+              : "lg:col-span-8 space-y-6 min-w-0"
+          }
+        >
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Policy &amp; Attribution Details</CardTitle>
             </CardHeader>
             <CardContent className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label>Deal Type</Label>
+                <Label>Deal Type *</Label>
                 <SearchableSelect
                   options={[
                     { value: "fresh", label: "Fresh Business" },
@@ -484,7 +538,7 @@ export function NewDealClient({
               </div>
 
               <div className="space-y-1.5">
-                <Label>Insurance Company</Label>
+                <Label>Insurance Company *</Label>
                 <SearchableSelect
                   options={companyOptions}
                   value={companyId}
@@ -495,11 +549,17 @@ export function NewDealClient({
               </div>
 
               <div className="space-y-1.5">
-                <Label>Insurance Type</Label>
+                <Label>Insurance Type *</Label>
                 <SearchableSelect
                   options={typeOptions}
                   value={typeId}
-                  onValueChange={setTypeId}
+                  onValueChange={(value) => {
+                    setTypeId(value);
+                    const label = typeOptions.find((t) => t.value === value)?.label ?? "";
+                    if (label.toLowerCase().includes("travel")) {
+                      setPolicyType("bulk");
+                    }
+                  }}
                   placeholder="Select product/type..."
                   searchPlaceholder="Search insurance type..."
                 />
@@ -528,7 +588,7 @@ export function NewDealClient({
               )}
 
               <div className="space-y-1.5">
-                <Label>Lead Source</Label>
+                <Label>Lead Source *</Label>
                 <SearchableSelect
                   options={sourceOptions}
                   value={sourceId}
@@ -538,18 +598,27 @@ export function NewDealClient({
                 />
               </div>
 
-              {role !== "do" && (
-                <div className="space-y-1.5">
-                  <Label>Assigned DO (Producer)</Label>
-                  <SearchableSelect
-                    options={doOptions}
-                    value={assignedDoId}
-                    onValueChange={setAssignedDoId}
-                    placeholder="Select DO..."
-                    searchPlaceholder="Search DO by name or email..."
-                  />
-                </div>
-              )}
+              <div className="space-y-1.5">
+                <Label>Assigned DO (Producer) *</Label>
+                <SearchableSelect
+                  options={doOptions}
+                  value={assignedDoId}
+                  onValueChange={setAssignedDoId}
+                  placeholder="Select DO..."
+                  searchPlaceholder="Search DO by name or email..."
+                  disabled={role === "do"}
+                />
+                {role === "do" && (
+                  <p className="text-xs text-muted-foreground">
+                    DOs can only assign deals to themselves.
+                  </p>
+                )}
+                {role === "team_lead" && doOptions.length <= 1 && (
+                  <p className="text-xs text-muted-foreground">
+                    You have no team members yet, so your own deals stay assigned to you.
+                  </p>
+                )}
+              </div>
 
               <div className="space-y-1.5">
                 <Label htmlFor="policyNumber">Policy Number</Label>
@@ -568,9 +637,15 @@ export function NewDealClient({
                     { value: "single", label: "Single Policy" },
                     { value: "bulk", label: "Bulk Policy" },
                   ]}
-                  value={policyType}
+                  value={isTravelProduct ? "bulk" : policyType}
                   onValueChange={(v) => setPolicyType(v as "single" | "bulk")}
+                  disabled={isTravelProduct}
                 />
+                {isTravelProduct && (
+                  <p className="text-xs text-muted-foreground">
+                    Travel products are automatically entered as a Bulk Policy.
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -662,22 +737,7 @@ export function NewDealClient({
             </CardContent>
           </Card>
 
-          {isTravelProduct && policyType === "single" && (
-            <Card className="border-amber-500/30 bg-amber-500/5">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-base">Travel Product Detected</CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-muted-foreground leading-relaxed">
-                Choose Policy Type &ldquo;Bulk Policy&rdquo; to enter travel policies in the travel
-                sheet format (Travel Agent, Date of Issued, Policy No., Premium, Commission 0–45%,
-                auto Payable to Insurance Company, Agent, Remarks) plus the amount transfer details.
-                Posting From/To and Balanced/Excess/Deficit reconciliation remain on the Deal detail
-                page; the deal cannot be moved to Won until posting is Balanced.
-              </CardContent>
-            </Card>
-          )}
-
-          {isTravelProduct && policyType === "bulk" && (
+          {isTravelProduct && (
             <TravelBulkPolicies
               policies={travelPolicies}
               onPoliciesChange={(next) => {
@@ -840,7 +900,7 @@ export function NewDealClient({
             </Card>
           )}
 
-          {!(isTravelProduct && policyType === "bulk") && (
+          {!isTravelProduct && !isInstallmentPlan && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Premium &amp; Commission Figures</CardTitle>
@@ -997,11 +1057,23 @@ export function NewDealClient({
               totalAmount={grossPremium || netPremium}
               policyStartDate={policyStartDate || todayInKarachi()}
               customInstallments={customInstallments}
-              onCustomInstallmentsChange={setCustomInstallments}
+              onCustomInstallmentsChange={(next) => {
+                setCustomInstallments(next);
+                const sumG = next.reduce(
+                  (s, r) => s + (Number(r.grossPremium ?? r.amount) || 0),
+                  0,
+                );
+                const sumN = next.reduce(
+                  (s, r) => s + (Number(r.netPremium ?? r.grossPremium ?? r.amount) || 0),
+                  0,
+                );
+                if (sumG > 0) setGrossPremium(String(sumG));
+                if (sumN > 0) setNetPremium(String(sumN));
+              }}
             />
           )}
 
-          {(paymentDestination === "company" || isWonStage) && (
+          {!isTravelProduct && !isInstallmentPlan && (paymentDestination === "company" || isWonStage) && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">
@@ -1133,7 +1205,7 @@ export function NewDealClient({
           </div>
         </form>
 
-        {!isTravelBulk && (
+        {!isTravelProduct && !isInstallmentPlan && (
           <Card className="lg:col-span-4 lg:sticky lg:top-6">
             <CardHeader className="pb-3">
               <CardTitle className="text-base font-semibold">

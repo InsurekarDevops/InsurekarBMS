@@ -222,7 +222,7 @@ export function AnalyticsClient({
   const pkrFmt = useMemo(() => (v: number) => fmtPKR(v), []);
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-6 p-6">
+    <div className="w-full min-w-0 space-y-6 p-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Analytics</h1>
         <p className="text-sm text-muted-foreground">

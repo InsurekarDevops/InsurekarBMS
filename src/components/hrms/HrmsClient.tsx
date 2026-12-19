@@ -87,7 +87,7 @@ export interface HrmsEmployeeRow {
 
 export interface HrmsClientProps {
   section: HrmsSection;
-  role: "admin" | "management" | "team_lead" | "do";
+  role: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   currentUserId: string;
   employees: HrmsEmployeeRow[];
   expenseCategories: { id: string; name: string }[];

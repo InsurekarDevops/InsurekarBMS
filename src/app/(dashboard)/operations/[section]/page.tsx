@@ -14,7 +14,7 @@ import {
   getUnderwritingList,
 } from "@/db/queries/operations.queries";
 import {
-  assertManagementOrAdmin,
+  assertOperationsOrAbove,
   assertPermission,
   getPermissionLevels,
   getServerVisibilityScope,
@@ -61,7 +61,7 @@ export default async function OperationsSectionPage({
 
   try {
     if (MGMT_ONLY.has(section)) {
-      await assertManagementOrAdmin();
+      await assertOperationsOrAbove();
     } else if (section === "refunds") {
       await assertPermission("refunds.view", "view");
     } else if (section === "dispatch") {
@@ -139,7 +139,7 @@ export default async function OperationsSectionPage({
       getReimbursementCategories(),
     ]);
     return (
-      <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+      <div className="px-5 py-4 w-full min-w-0 space-y-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="text-sm text-muted-foreground">
@@ -327,7 +327,7 @@ function OpsShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
         <p className="text-sm text-muted-foreground">{subtitle}</p>

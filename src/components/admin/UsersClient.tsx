@@ -30,7 +30,7 @@ export interface UserRowItem {
   phone: string | null;
   designation: string | null;
   teamId: string | null;
-  role: "admin" | "management" | "team_lead" | "do";
+  role: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   isLocked: boolean;
   isOnline?: boolean;
   lastLoginAt: string | null;
@@ -39,6 +39,8 @@ export interface UserRowItem {
 const ROLE_OPTIONS: SearchableOption[] = [
   { value: "do", label: "do" },
   { value: "team_lead", label: "team lead" },
+  { value: "operation", label: "operation" },
+  { value: "accounts", label: "accounts" },
   { value: "management", label: "management" },
   { value: "admin", label: "admin" },
 ];
@@ -70,7 +72,9 @@ export function UsersClient({
   const [cnicNumber, setCnicNumber] = useState("");
   const [cnicExpiryDate, setCnicExpiryDate] = useState("");
   const [joiningDate, setJoiningDate] = useState("");
-  const [role, setRole] = useState<"admin" | "management" | "team_lead" | "do">("do");
+  const [role, setRole] = useState<
+    "admin" | "management" | "team_lead" | "do" | "operation" | "accounts"
+  >("do");
   const [teamId, setTeamId] = useState("");
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [resetUser, setResetUser] = useState<UserRowItem | null>(null);
@@ -203,7 +207,7 @@ export function UsersClient({
   };
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Users</h1>

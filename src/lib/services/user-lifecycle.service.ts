@@ -1,4 +1,4 @@
-export type LifecycleRole = "admin" | "management" | "team_lead" | "do";
+export type LifecycleRole = "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
 
 export interface UserRoleChangeGuardInput {
   actorProfileId: string;

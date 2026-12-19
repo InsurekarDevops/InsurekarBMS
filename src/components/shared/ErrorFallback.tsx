@@ -35,7 +35,7 @@ export function ErrorFallback({
   }, [error, title]);
 
   return (
-    <div className="mx-auto w-full max-w-[1440px] p-6">
+    <div className="w-full min-w-0 p-6">
       <Card>
         <CardContent className="flex flex-col items-start gap-4 p-6">
           <div className="flex items-center gap-2 text-destructive">

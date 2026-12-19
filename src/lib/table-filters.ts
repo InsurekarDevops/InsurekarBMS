@@ -46,6 +46,8 @@ export interface DealListFilters {
   companyId: string;
   stageId: string;
   doId: string;
+  /** Product / insurance type selected from `insurance_types`. */
+  insuranceTypeId: string;
   /** `yyyy-MM` (created month, Karachi time). */
   month: string;
 }
@@ -64,6 +66,7 @@ export function parseDealListParams(params: QueryParams): {
       companyId: uuidParam(params.company),
       stageId: uuidParam(params.stage),
       doId: uuidParam(params.do),
+      insuranceTypeId: uuidParam(params.product),
       month: MONTH_RE.test(month) ? month : "",
     },
     sort: DEAL_SORT_KEYS.includes(sort) ? sort : "createdAt",
@@ -98,6 +101,7 @@ export function hasDealFilters(filters: DealListFilters): boolean {
       filters.companyId ||
       filters.stageId ||
       filters.doId ||
+      filters.insuranceTypeId ||
       filters.month,
   );
 }

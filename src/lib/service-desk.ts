@@ -142,7 +142,7 @@ export function isUniqueViolation(error: unknown): boolean {
 
 export interface TicketAccessScope {
   all: boolean;
-  role: "admin" | "management" | "team_lead" | "do";
+  role: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   profileId: string;
   teamId: string | null;
   ledTeamIds: string[];

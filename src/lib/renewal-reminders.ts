@@ -13,7 +13,7 @@
  * - Management/Admin: see and modify everything, delete anything.
  */
 
-export type ReminderRole = "admin" | "management" | "team_lead" | "do";
+export type ReminderRole = "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
 
 export interface ReminderScopeLike {
   all: boolean;

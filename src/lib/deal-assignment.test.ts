@@ -22,15 +22,21 @@ describe("deal producer at creation", () => {
     ).toEqual({ assignedDoId: "tl-self", validateTeam: false });
   });
 
-  it("requires a team check when a Team Lead names a DO", () => {
+  it("keeps a Team Lead's own deal on themselves when they pick themselves", () => {
+    expect(
+      resolveDealProducer({ role: "team_lead", profileId: "tl-self", requestedDoId: "tl-self" }),
+    ).toEqual({ assignedDoId: "tl-self", validateTeam: false });
+  });
+
+  it("requires a team check when a Team Lead names another DO", () => {
     expect(
       resolveDealProducer({ role: "team_lead", profileId: "tl-self", requestedDoId: "do-1" }),
     ).toEqual({ assignedDoId: "do-1", validateTeam: true });
   });
 
-  it("lets Admin/Management leave a deal unassigned or pick a DO freely", () => {
+  it("defaults Admin/Management to themselves but lets them pick another DO", () => {
     expect(resolveDealProducer({ role: "admin", profileId: "admin-1" })).toEqual({
-      assignedDoId: null,
+      assignedDoId: "admin-1",
       validateTeam: false,
     });
     expect(

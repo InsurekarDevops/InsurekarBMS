@@ -13,7 +13,7 @@ import {
   getSalesLedgerList,
   getTaxRecordsList,
 } from "@/db/queries/accounts.queries";
-import { assertManagementOrAdmin, assertPermission, getServerVisibilityScope } from "@/lib/rbac";
+import { assertAccountsOrAbove, assertPermission, getServerVisibilityScope } from "@/lib/rbac";
 import { getPermissionLevel } from "@/lib/rbac";
 import { levelAllows } from "@/lib/permissions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -87,7 +87,7 @@ export default async function AccountsSectionPage({
   let role = "do";
   try {
     if (MGMT_ONLY.has(section)) {
-      await assertManagementOrAdmin();
+      await assertAccountsOrAbove();
     }
     const session = await assertPermission(SECTION_PERMS[section]);
     role = session.role;
@@ -228,7 +228,7 @@ export default async function AccountsSectionPage({
   if (section === "approvals") {
     const rows = await getInvoiceApprovalQueue();
     return (
-      <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+      <div className="px-5 py-4 w-full min-w-0 space-y-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="text-sm text-muted-foreground">
@@ -517,7 +517,7 @@ export default async function AccountsSectionPage({
   if (section === "reports") {
     const summary = await getAccountsSummaryReport();
     return (
-      <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+      <div className="px-5 py-4 w-full min-w-0 space-y-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="text-sm text-muted-foreground">Live PostgreSQL financial ledger summary.</p>
@@ -663,7 +663,7 @@ function AccountsShell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>

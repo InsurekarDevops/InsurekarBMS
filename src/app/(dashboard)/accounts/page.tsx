@@ -10,7 +10,7 @@ import {
   receivables,
   taxRecords,
 } from "@/db/schema";
-import { assertManagementOrAdmin } from "@/lib/rbac";
+import { assertAccountsOrAbove } from "@/lib/rbac";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fmtPKR } from "@/lib/format";
 
@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function AccountsDashboardPage() {
   try {
-    await assertManagementOrAdmin();
+    await assertAccountsOrAbove();
   } catch {
     redirect("/dashboard");
   }
@@ -87,7 +87,7 @@ export default async function AccountsDashboardPage() {
   ];
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Accounts Dashboard</h1>
         <p className="text-sm text-muted-foreground">

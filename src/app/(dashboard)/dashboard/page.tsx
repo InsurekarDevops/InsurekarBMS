@@ -160,6 +160,15 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
       where: eq(profiles.id, scope.profileId),
       columns: { yearlyTarget: true, yearlyTargetYear: true },
     }),
+    scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+      ? db
+          .select({
+            userId: userTargets.userId,
+            periodMonth: userTargets.periodMonth,
+            targetAmount: userTargets.targetAmount,
+          })
+          .from(userTargets)
+      : Promise.resolve([]),
   ]);
 }
 
@@ -175,6 +184,7 @@ export default async function DashboardPage() {
     renewalClientRows,
     currentTargetRow,
     targetProfileRow,
+    allUserTargets,
   ] = await loadDashboardData(scope);
 
   // Management gets an SLA-delay alert: open tickets whose SLA due time has
@@ -362,6 +372,11 @@ export default async function DashboardPage() {
       renewalReminders={renewalReminders}
       slaDelayedCount={slaDelayedCount}
       targetAlert={targetAlert}
+      userTargets={allUserTargets.map((t) => ({
+        userId: t.userId,
+        periodMonth: String(t.periodMonth),
+        targetAmount: String(t.targetAmount),
+      }))}
     />
   );
 }

@@ -24,7 +24,17 @@ export type { ClientDeltaChanges };
 export async function createClientAction(input: z.infer<typeof CreateClientSchema>) {
   return safeActionHandler(async () => {
     const session = await requireSession();
+    const scope = await getServerVisibilityScope();
     const parsed = CreateClientSchema.parse(input);
+
+    // A Team Lead's own lead belongs to them (and to one of the teams they
+    // lead when possible) instead of mixing into a team they do not manage.
+    const ledTeamId =
+      session.role === "team_lead"
+        ? scope.ledTeamIds.includes(session.teamId ?? "")
+          ? session.teamId
+          : (scope.ledTeamIds[0] ?? session.teamId)
+        : session.teamId;
 
     const [created] = await db
       .insert(clients)
@@ -47,8 +57,9 @@ export async function createClientAction(input: z.infer<typeof CreateClientSchem
         pocDesignation: parsed.pocDesignation || null,
         pocDepartment: parsed.pocDepartment || null,
         pocAddress: parsed.pocAddress || null,
-        doId: session.role === "do" ? session.profileId : null,
-        teamId: session.teamId,
+        doId: session.role === "do" || session.role === "team_lead" ? session.profileId : null,
+        teamLeadId: session.role === "team_lead" ? session.profileId : null,
+        teamId: ledTeamId,
         createdBy: session.profileId,
       })
       .returning();

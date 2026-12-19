@@ -1,7 +1,7 @@
 import { asc, desc, gt, inArray } from "drizzle-orm";
 import { db } from "@/db";
 import { deals, clients, profiles } from "@/db/schema";
-import { assertManagementOrAdmin } from "@/lib/rbac";
+import { assertAccountsOrAbove } from "@/lib/rbac";
 import { B2BCommissionClient } from "@/components/accounts/B2BCommissionClient";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
  * - Icon buttons for actions
  */
 export default async function B2BCommissionPage() {
-  await assertManagementOrAdmin();
+  await assertAccountsOrAbove();
 
   const dealsWithB2B = await db
     .select({
@@ -93,7 +93,7 @@ export default async function B2BCommissionPage() {
   }));
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">
           B2B Commission Management

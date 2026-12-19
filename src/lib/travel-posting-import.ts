@@ -21,6 +21,9 @@ export type TravelPostingPaymentDestination = "company" | "insurance_company";
 
 export interface TravelPostingRowInput {
   travelAgent: string;
+  srNo?: string | number | null;
+  dateIssued?: string | null;
+  agentName?: string | null;
   policyNumber?: string | null;
   premium: string;
   commissionPercentage: string;
@@ -31,6 +34,8 @@ export interface TravelPostingTransferInput {
   transferDate: string;
   transferMode: TravelPostingTransferMode;
   transferRef?: string | null;
+  bankName?: string | null;
+  agent?: string | null;
   amount: string;
   remarks?: string | null;
   /** Where the money went; default `company` (receivable in Accounts). */
@@ -39,6 +44,9 @@ export interface TravelPostingTransferInput {
 
 export interface NormalizedTravelPostingRow {
   travelAgent: string;
+  srNo: number | null;
+  dateIssued: string | null;
+  agentName: string | null;
   policyNumber: string | null;
   /** 2dp, ready for `numeric(14,2)`. */
   premium: string;
@@ -52,6 +60,8 @@ export interface NormalizedTravelPostingTransfer {
   transferDate: string;
   transferMode: TravelPostingTransferMode;
   transferRef: string | null;
+  bankName: string | null;
+  agent: string | null;
   /** 2dp, ready for `numeric(14,2)`. */
   amount: string;
   remarks: string | null;
@@ -79,8 +89,18 @@ export function normalizeTravelPostingImport(input: {
     const travelAgent = (row.travelAgent ?? "").trim();
     if (!travelAgent) continue;
     const commissionPercentage = new Decimal(row.commissionPercentage || "0");
+    const rawSr = row.srNo === null || row.srNo === undefined ? "" : String(row.srNo).trim();
+    const srNo = /^\d+$/.test(rawSr) && Number(rawSr) > 0 ? Number(rawSr) : null;
+    const dateIssued =
+      typeof row.dateIssued === "string" && /^\d{4}-\d{2}-\d{2}$/.test(row.dateIssued)
+        ? row.dateIssued
+        : null;
+    const agentName = (row.agentName ?? "").trim() || null;
     rows.push({
       travelAgent,
+      srNo,
+      dateIssued,
+      agentName,
       policyNumber: row.policyNumber || null,
       premium: new Decimal(row.premium || "0").toFixed(2),
       commissionPercentage: commissionPercentage.toFixed(4),
@@ -98,6 +118,8 @@ export function normalizeTravelPostingImport(input: {
       transferDate: transfer.transferDate,
       transferMode: transfer.transferMode,
       transferRef: transfer.transferRef || null,
+      bankName: (transfer.bankName ?? "").trim() || null,
+      agent: (transfer.agent ?? "").trim() || null,
       amount: amount.toFixed(2),
       remarks: transfer.remarks || null,
       paymentDestination: transfer.paymentDestination ?? "company",

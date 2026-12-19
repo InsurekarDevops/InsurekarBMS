@@ -22,7 +22,7 @@ export default function DashboardError({
   }, [error]);
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto">
+    <div className="px-5 py-4 w-full min-w-0">
       <Card>
         <CardContent className="flex flex-col items-start gap-4 p-6">
           <div className="flex items-center gap-2 text-destructive">

@@ -47,6 +47,8 @@ export interface DealListItem {
   stageName: string;
   companyId: string | null;
   companyName: string;
+  insuranceTypeId: string | null;
+  insuranceTypeName: string;
   assignedDoId: string | null;
   doName: string;
   grossPremium: string;
@@ -68,6 +70,7 @@ interface DealsClientProps {
   pagination?: React.ReactNode;
   clientOptions: SearchableOption[];
   companyOptions: SearchableOption[];
+  productOptions: SearchableOption[];
   stageOptions: SearchableOption[];
   doOptions: SearchableOption[];
 }
@@ -80,6 +83,7 @@ export function DealsClient({
   direction = "desc",
   clientOptions,
   companyOptions,
+  productOptions,
   stageOptions,
   doOptions,
   pagination,
@@ -92,7 +96,15 @@ export function DealsClient({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const filters: DealListFilters =
-    initialFilters ?? { q: "", clientId: "", companyId: "", stageId: "", doId: "", month: "" };
+    initialFilters ?? {
+      q: "",
+      clientId: "",
+      companyId: "",
+      stageId: "",
+      doId: "",
+      insuranceTypeId: "",
+      month: "",
+    };
 
   // Search is typed locally and pushed to the URL once the user pauses, so the
   // database is queried for every page, not just the rows already on screen.
@@ -147,7 +159,7 @@ export function DealsClient({
   // Selection is page-scoped, so it must not survive a filter/sort change.
   useEffect(() => {
     setSelectedIds(new Set());
-  }, [filters.q, filters.clientId, filters.companyId, filters.stageId, filters.doId, filters.month, sort, direction]);
+  }, [filters.q, filters.clientId, filters.companyId, filters.stageId, filters.doId, filters.insuranceTypeId, filters.month, sort, direction]);
 
   const sortKey = sort;
   const sortDir = direction;
@@ -155,6 +167,7 @@ export function DealsClient({
   const companyId = filters.companyId || "all";
   const stageId = filters.stageId || "all";
   const doId = filters.doId || "all";
+  const productId = filters.insuranceTypeId || "all";
   const monthFilter = filters.month;
 
   const toggleSort = (key: SortKey) => {
@@ -199,6 +212,7 @@ export function DealsClient({
     const header = [
       "Deal #",
       "Client",
+      "Product",
       "Insurer",
       "Stage",
       "Assigned DO",
@@ -212,6 +226,7 @@ export function DealsClient({
         [
           r.dealNumber,
           `"${r.clientName.replace(/"/g, '""')}"`,
+          `"${r.insuranceTypeName.replace(/"/g, '""')}"`,
           `"${r.companyName.replace(/"/g, '""')}"`,
           `"${r.stageName.replace(/"/g, '""')}"`,
           `"${r.doName.replace(/"/g, '""')}"`,
@@ -232,7 +247,7 @@ export function DealsClient({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+      <div className="px-5 py-4 w-full min-w-0 space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Deals</h1>
@@ -250,6 +265,7 @@ export function DealsClient({
               columns={[
                 { header: "Deal #", key: "dealNumber", width: 16 },
                 { header: "Client", key: "clientName", width: 24 },
+                { header: "Product", key: "insuranceTypeName", width: 20 },
                 { header: "Insurer", key: "companyName", width: 22 },
                 { header: "Stage", key: "stageName", width: 18 },
                 { header: "Assigned DO", key: "doName", width: 20 },
@@ -260,6 +276,7 @@ export function DealsClient({
               rows={filtered.map((d) => ({
                 dealNumber: d.dealNumber,
                 clientName: d.clientName,
+                insuranceTypeName: d.insuranceTypeName || "—",
                 companyName: d.companyName,
                 stageName: d.stageName,
                 doName: d.doName,
@@ -282,13 +299,20 @@ export function DealsClient({
             onChange={setSearch}
             placeholder="Search deal #, client name, or insurer..."
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 flex-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 flex-1">
             <SearchableSelect
               options={[{ value: "all", label: "All Clients" }, ...clientOptions]}
               value={clientId}
               onValueChange={(v) => setFilter("client", v === "all" ? "" : v)}
               placeholder="Filter by Client"
               searchPlaceholder="Search client..."
+            />
+            <SearchableSelect
+              options={[{ value: "all", label: "All Products" }, ...productOptions]}
+              value={productId}
+              onValueChange={(v) => setFilter("product", v === "all" ? "" : v)}
+              placeholder="Filter by Product"
+              searchPlaceholder="Search product..."
             />
             <SearchableSelect
               options={[{ value: "all", label: "All Insurers" }, ...companyOptions]}
@@ -342,6 +366,7 @@ export function DealsClient({
                     direction={sortDir}
                     onSort={() => toggleSort("clientName")}
                   />
+                  <TableHead>Product</TableHead>
                   <TableHead>Insurer</TableHead>
                   <TableHead>Stage</TableHead>
                   <TableHead>Assigned DO</TableHead>
@@ -387,6 +412,9 @@ export function DealsClient({
                       </TableCell>
                       <TableCell className="font-semibold text-foreground">
                         {d.clientName}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">
+                        {d.insuranceTypeName}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{d.companyName}</TableCell>
                       <TableCell>
@@ -438,7 +466,7 @@ export function DealsClient({
                 })}
                 {filtered.length === 0 && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={10} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={11} className="text-center py-12 text-muted-foreground">
                       {hasDealFilters(filters) || (totalCount ?? 0) > 0
                         ? "No deals match your filters."
                         : "No deals yet — create the first one."}

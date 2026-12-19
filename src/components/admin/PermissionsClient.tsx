@@ -137,7 +137,7 @@ export function PermissionsClient({
   perms,
   auditRows,
 }: {
-  actorRole: "admin" | "management" | "team_lead" | "do";
+  actorRole: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   users: UserRow[];
   perms: PermRow[];
   auditRows: AuditRow[];
@@ -213,7 +213,7 @@ export function PermissionsClient({
   };
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">User Access &amp; Permissions</h1>
         <p className="text-sm text-muted-foreground">

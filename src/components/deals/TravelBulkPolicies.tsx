@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import * as React from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -59,6 +59,8 @@ export function emptyTravelRow(): TravelPolicyRow {
     policyNumber: "",
     premium: "0",
     commissionPercentage: "0",
+    agentName: "",
+    remarks: "",
   };
 }
 
@@ -66,9 +68,11 @@ export function emptyTransferRow(): TravelTransferRow {
   return {
     id: crypto.randomUUID(),
     transferDate: "",
+    bankName: "",
     transferMode: "bank_transfer",
     transferRef: "",
     amount: "0",
+    agent: "",
     remarks: "",
     paymentDestination: "company",
   };
@@ -268,7 +272,7 @@ export function TravelBulkPolicies({
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
-            <CardTitle className="text-base">Travel Policy Rows</CardTitle>
+            <CardTitle className="text-base">Travel Bulk Policies</CardTitle>
             <div className="flex items-center gap-2">
               <label className="inline-flex items-center cursor-pointer">
                 <input
@@ -325,31 +329,40 @@ export function TravelBulkPolicies({
         </CardHeader>
         <CardContent className="p-0">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-sm min-w-[1220px]">
               <thead className="bg-muted/50 border-b">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    #
+                  <th className="w-12 px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Sr. No
                   </th>
-                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <th className="min-w-[140px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                     Travel Agent
                   </th>
-                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Issue Date
+                  <th className="w-[140px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Date of Issued
                   </th>
-                  <th className="px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Policy Number
+                  <th className="min-w-[135px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Policy No.
                   </th>
-                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Premium (PKR)
+                  <th className="w-[120px] px-2.5 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Premium
                   </th>
-                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Comm. %
+                  <th className="w-[110px] px-2.5 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Commission %
                   </th>
-                  <th className="px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    Payable
+                  <th className="w-[130px] px-2.5 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Payable to Own Co.
                   </th>
-                  <th className="px-3 py-2 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <th className="w-[135px] px-2.5 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Payable to Ins. Co.
+                  </th>
+                  <th className="min-w-[130px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Agent Name
+                  </th>
+                  <th className="min-w-[140px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Remarks
+                  </th>
+                  <th className="w-[56px] px-2 py-2 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                     Actions
                   </th>
                 </tr>
@@ -357,8 +370,8 @@ export function TravelBulkPolicies({
               <tbody className="divide-y">
                 {policies.length === 0 && (
                   <tr>
-                    <td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
-                      No travel policies yet. Click "Add Row" to begin.
+                    <td colSpan={11} className="px-3 py-8 text-center text-muted-foreground">
+                      No travel policies yet. Click &quot;Add Row&quot; to begin.
                     </td>
                   </tr>
                 )}
@@ -369,8 +382,10 @@ export function TravelBulkPolicies({
 
                   return (
                     <tr key={policy.id} className="hover:bg-muted/30">
-                      <td className="px-3 py-2 text-xs text-muted-foreground">{index + 1}</td>
-                      <td className="px-3 py-2">
+                      <td className="px-2.5 py-2 text-xs text-muted-foreground tabular-nums">
+                        {index + 1}
+                      </td>
+                      <td className="px-2.5 py-2">
                         <Input
                           value={policy.travelAgentName}
                           onChange={(e) =>
@@ -378,10 +393,10 @@ export function TravelBulkPolicies({
                           }
                           disabled={disabled}
                           className="h-8 text-xs"
-                          placeholder="Agent name..."
+                          placeholder="Travel agent..."
                         />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-2.5 py-2">
                         <Input
                           type="date"
                           value={policy.policyIssueDate}
@@ -392,7 +407,7 @@ export function TravelBulkPolicies({
                           className="h-8 text-xs"
                         />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-2.5 py-2">
                         <div className="space-y-1">
                           <Input
                             value={policy.policyNumber}
@@ -416,7 +431,7 @@ export function TravelBulkPolicies({
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-2.5 py-2">
                         <Input
                           type="text"
                           inputMode="decimal"
@@ -432,7 +447,7 @@ export function TravelBulkPolicies({
                           className="h-8 text-xs text-right tabular-nums"
                         />
                       </td>
-                      <td className="px-3 py-2">
+                      <td className="px-2.5 py-2">
                         <div className="space-y-1">
                           <Input
                             type="text"
@@ -461,13 +476,40 @@ export function TravelBulkPolicies({
                           )}
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums text-xs font-medium">
-                        {payable.toLocaleString("en-PK", {
-                          minimumFractionDigits: 2,
-                          maximumFractionDigits: 2,
-                        })}
+                      <td className="px-2.5 py-2 text-right tabular-nums text-xs font-medium">
+                        Rs {payable.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
                       </td>
-                      <td className="px-3 py-2 text-center">
+                      <td className="px-2.5 py-2 text-right tabular-nums text-xs font-medium">
+                        <div>
+                          Rs {payable.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                        </div>
+                        <div className="text-[10px] font-normal text-muted-foreground">
+                          Loading: Rs 0
+                        </div>
+                      </td>
+                      <td className="px-2.5 py-2">
+                        <Input
+                          value={policy.agentName ?? ""}
+                          onChange={(e) =>
+                            handleUpdatePolicy(policy.id, "agentName", e.target.value)
+                          }
+                          disabled={disabled}
+                          className="h-8 text-xs"
+                          placeholder="Agent name..."
+                        />
+                      </td>
+                      <td className="px-2.5 py-2">
+                        <Input
+                          value={policy.remarks ?? ""}
+                          onChange={(e) =>
+                            handleUpdatePolicy(policy.id, "remarks", e.target.value)
+                          }
+                          disabled={disabled}
+                          className="h-8 text-xs"
+                          placeholder="Remarks..."
+                        />
+                      </td>
+                      <td className="px-2 py-2 text-center">
                         <Button
                           type="button"
                           size="icon"
@@ -487,21 +529,22 @@ export function TravelBulkPolicies({
               {policies.length > 0 && (
                 <tfoot className="bg-muted/50 border-t font-semibold">
                   <tr>
-                    <td colSpan={4} className="px-3 py-2 text-xs text-right">
-                      Totals:
+                    <td colSpan={4} className="px-2.5 py-2 text-xs text-left">
+                      Totals ({policies.length})
                     </td>
-                    <td className="px-3 py-2 text-xs text-right tabular-nums">
-                      {totals.premium.toLocaleString("en-PK", {
-                        minimumFractionDigits: 2,
-                      })}
+                    <td className="px-2.5 py-2 text-xs text-right tabular-nums">
+                      Rs {totals.premium.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
                     </td>
-                    <td className="px-3 py-2"></td>
-                    <td className="px-3 py-2 text-xs text-right tabular-nums">
-                      {totals.payable.toLocaleString("en-PK", {
-                        minimumFractionDigits: 2,
-                      })}
+                    <td className="px-2.5 py-2 text-xs text-right tabular-nums">
+                      Rs {totals.commission.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
                     </td>
-                    <td></td>
+                    <td className="px-2.5 py-2 text-xs text-right tabular-nums">
+                      Rs {totals.payable.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                    </td>
+                    <td className="px-2.5 py-2 text-xs text-right tabular-nums">
+                      Rs {totals.payable.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                    </td>
+                    <td colSpan={3}></td>
                   </tr>
                 </tfoot>
               )}
@@ -510,11 +553,20 @@ export function TravelBulkPolicies({
         </CardContent>
       </Card>
 
-      {/* Transfer Records */}
+      {/* Amount Transfer Details */}
       <Card>
         <CardHeader>
-          <div className="flex items-center justify-between">
-            <CardTitle className="text-base">Transfer Records</CardTitle>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <CardTitle className="text-base">Amount Transfer Details</CardTitle>
+              <Badge variant={totals.isMatched ? "success" : "warning"}>
+                {totals.isMatched
+                  ? "MATCHED"
+                  : totals.difference > 0
+                    ? `EXCESS Rs ${totals.difference.toLocaleString("en-PK")}`
+                    : `DEFICIT Rs ${Math.abs(totals.difference).toLocaleString("en-PK")}`}
+              </Badge>
+            </div>
             <Button
               type="button"
               size="sm"
@@ -534,111 +586,175 @@ export function TravelBulkPolicies({
             </p>
           )}
 
-          {transfers.map((transfer, index) => (
-            <div key={transfer.id} className="grid grid-cols-[repeat(14,minmax(0,1fr))] gap-2 items-start">
-              <div className="col-span-1 flex items-center justify-center pt-9">
-                <span className="text-xs font-medium text-muted-foreground">#{index + 1}</span>
-              </div>
-              <div className="col-span-2 space-y-1.5">
-                <Label className="text-xs">Transfer Date</Label>
-                <Input
-                  type="date"
-                  value={transfer.transferDate}
-                  onChange={(e) =>
-                    handleUpdateTransfer(transfer.id, "transferDate", e.target.value)
-                  }
-                  disabled={disabled}
-                  className="h-8 text-xs"
-                />
-              </div>
-              <div className="col-span-2 space-y-1.5">
-                <Label className="text-xs">Mode</Label>
-                <Select
-                  value={transfer.transferMode || "bank_transfer"}
-                  onValueChange={(v) => handleUpdateTransfer(transfer.id, "transferMode", v)}
-                  disabled={disabled}
-                >
-                  <SelectTrigger className="h-8 w-full text-xs">
-                    <SelectValue placeholder="Select..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="bank_transfer">Bank Transfer</SelectItem>
-                    <SelectItem value="cheque">Cheque</SelectItem>
-                    <SelectItem value="cash">Cash</SelectItem>
-                    <SelectItem value="online">Online</SelectItem>
-                    <SelectItem value="other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="col-span-2 space-y-1.5">
-                <Label className="text-xs">Payment Destination</Label>
-                <Select
-                  value={transfer.paymentDestination || "company"}
-                  onValueChange={(v) =>
-                    handleUpdateTransfer(transfer.id, "paymentDestination", v)
-                  }
-                  disabled={disabled}
-                >
-                  <SelectTrigger className="h-8 w-full text-xs">
-                    <SelectValue placeholder="Select..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {TRAVEL_PAYMENT_DESTINATIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="col-span-2 space-y-1.5">
-                <Label className="text-xs">Reference</Label>
-                <Input
-                  value={transfer.transferRef}
-                  onChange={(e) => handleUpdateTransfer(transfer.id, "transferRef", e.target.value)}
-                  disabled={disabled}
-                  className="h-8 text-xs font-mono"
-                  placeholder="TXN-..."
-                />
-              </div>
-              <div className="col-span-2 space-y-1.5">
-                <Label className="text-xs">Amount (PKR)</Label>
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  value={transfer.amount}
-                  onChange={(e) =>
-                    handleUpdateTransfer(transfer.id, "amount", sanitizeMoneyInput(e.target.value))
-                  }
-                  disabled={disabled}
-                  className="h-8 text-xs text-right tabular-nums"
-                />
-              </div>
-              <div className="col-span-2 space-y-1.5">
-                <Label className="text-xs">Remarks</Label>
-                <Input
-                  value={transfer.remarks}
-                  onChange={(e) => handleUpdateTransfer(transfer.id, "remarks", e.target.value)}
-                  disabled={disabled}
-                  className="h-8 text-xs"
-                  placeholder="Optional..."
-                />
-              </div>
-              <div className="col-span-1 flex items-center justify-center pt-9">
-                <Button
-                  type="button"
-                  size="icon"
-                  aria-label="Remove transfer"
-                  variant="ghost"
-                  onClick={() => handleRemoveTransfer(transfer.id)}
-                  disabled={disabled}
-                  className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </Button>
-              </div>
+          {transfers.length > 0 && (
+            <div className="border rounded-md overflow-x-auto">
+              <table className="w-full text-xs min-w-[980px]">
+                <thead className="bg-muted/50 border-b">
+                  <tr>
+                    <th className="w-12 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                      #
+                    </th>
+                    <th className="w-[150px] px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                      Transfer Date
+                    </th>
+                    <th className="w-[160px] px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                      Payment Mode
+                    </th>
+                    <th className="min-w-[220px] px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                      Payment Destination
+                    </th>
+                    <th className="min-w-[150px] px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                      Reference
+                    </th>
+                    <th className="w-[150px] px-3 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                      Amount (PKR)
+                    </th>
+                    <th className="min-w-[160px] px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                      Remarks
+                    </th>
+                    <th className="w-[72px] px-3 py-2 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                      Actions
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y">
+                  {transfers.map((transfer, index) => (
+                    <tr key={transfer.id} className="hover:bg-muted/30">
+                      <td className="px-3 py-2 text-xs text-muted-foreground tabular-nums">
+                        {index + 1}
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input
+                          aria-label="Transfer date"
+                          type="date"
+                          value={transfer.transferDate}
+                          onChange={(e) =>
+                            handleUpdateTransfer(transfer.id, "transferDate", e.target.value)
+                          }
+                          disabled={disabled}
+                          className="h-8 text-xs"
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Select
+                          value={transfer.transferMode || "bank_transfer"}
+                          onValueChange={(v) =>
+                            handleUpdateTransfer(transfer.id, "transferMode", v)
+                          }
+                          disabled={disabled}
+                        >
+                          <SelectTrigger
+                            aria-label="Payment mode"
+                            className="h-8 w-full text-xs"
+                          >
+                            <SelectValue placeholder="Select..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="bank_transfer">Bank Transfer</SelectItem>
+                            <SelectItem value="cheque">Cheque</SelectItem>
+                            <SelectItem value="cash">Cash</SelectItem>
+                            <SelectItem value="online">Online</SelectItem>
+                            <SelectItem value="other">Other</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className="px-3 py-2">
+                        <Select
+                          value={transfer.paymentDestination || "company"}
+                          onValueChange={(v) =>
+                            handleUpdateTransfer(transfer.id, "paymentDestination", v)
+                          }
+                          disabled={disabled}
+                        >
+                          <SelectTrigger
+                            aria-label="Payment destination"
+                            className="h-8 w-full text-xs"
+                          >
+                            <SelectValue placeholder="Select..." />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {TRAVEL_PAYMENT_DESTINATIONS.map((option) => (
+                              <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input
+                          aria-label="Reference"
+                          value={transfer.transferRef}
+                          onChange={(e) =>
+                            handleUpdateTransfer(transfer.id, "transferRef", e.target.value)
+                          }
+                          disabled={disabled}
+                          className="h-8 text-xs font-mono"
+                          placeholder="TXN-..."
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input
+                          aria-label="Transfer amount"
+                          type="text"
+                          inputMode="decimal"
+                          value={transfer.amount}
+                          onChange={(e) =>
+                            handleUpdateTransfer(
+                              transfer.id,
+                              "amount",
+                              sanitizeMoneyInput(e.target.value),
+                            )
+                          }
+                          disabled={disabled}
+                          className="h-8 text-xs text-right tabular-nums"
+                        />
+                      </td>
+                      <td className="px-3 py-2">
+                        <Input
+                          aria-label="Transfer remarks"
+                          value={transfer.remarks}
+                          onChange={(e) =>
+                            handleUpdateTransfer(transfer.id, "remarks", e.target.value)
+                          }
+                          disabled={disabled}
+                          className="h-8 text-xs"
+                          placeholder="Optional..."
+                        />
+                      </td>
+                      <td className="px-3 py-2 text-center">
+                        <Button
+                          type="button"
+                          size="icon"
+                          aria-label="Remove transfer"
+                          variant="ghost"
+                          onClick={() => handleRemoveTransfer(transfer.id)}
+                          disabled={disabled}
+                          className="h-8 w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="bg-muted/50 border-t font-semibold">
+                  <tr>
+                    <td colSpan={5} className="px-3 py-2 text-xs text-right">
+                      Total Transferred:
+                    </td>
+                    <td className="px-3 py-2 text-xs text-right tabular-nums">
+                      {totals.transferred.toLocaleString("en-PK", {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
+                    </td>
+                    <td colSpan={2} className="px-3 py-2" />
+                  </tr>
+                </tfoot>
+              </table>
             </div>
-          ))}
+          )}
 
           {/* Matching Summary */}
           {(policies.length > 0 || transfers.length > 0) && (

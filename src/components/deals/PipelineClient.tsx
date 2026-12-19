@@ -374,7 +374,7 @@ export function PipelineClient({
   };
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-5">
+    <div className="px-5 py-4 w-full min-w-0 space-y-5">
       {/* Header + Kanban/Funnel toggle */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>

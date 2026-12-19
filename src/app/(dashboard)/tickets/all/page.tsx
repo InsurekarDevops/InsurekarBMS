@@ -1,6 +1,6 @@
 import { Metadata } from "next";
 import { Ticket } from "lucide-react";
-import { assertManagementOrAdmin } from "@/lib/rbac";
+import { assertOperationsOrAbove } from "@/lib/rbac";
 import { getTickets } from "@/actions/tickets.actions";
 import { TicketsListClient } from "@/components/tickets/TicketsListClient";
 
@@ -10,13 +10,13 @@ export const metadata: Metadata = {
 };
 
 export default async function AllTicketsPage() {
-  await assertManagementOrAdmin();
+  await assertOperationsOrAbove();
 
   const result = await getTickets("all");
   const tickets = result.data || [];
 
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <div className="flex items-center gap-3">
         <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10">
           <Ticket className="h-5 w-5 text-primary" />

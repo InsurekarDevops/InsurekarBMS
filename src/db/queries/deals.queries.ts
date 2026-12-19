@@ -21,6 +21,7 @@ import {
   dealStages,
   deals,
   insuranceCompanies,
+  insuranceTypes,
   profiles,
 } from "@/db/schema";
 import { planCollectedRatio } from "@/lib/installments";
@@ -97,6 +98,7 @@ export function buildDealFilterWhere(filters: DealListFilters): SQL | undefined 
   if (filters.companyId) parts.push(eq(deals.insuranceCompanyId, filters.companyId));
   if (filters.stageId) parts.push(eq(deals.stageId, filters.stageId));
   if (filters.doId) parts.push(eq(deals.assignedDoId, filters.doId));
+  if (filters.insuranceTypeId) parts.push(eq(deals.insuranceTypeId, filters.insuranceTypeId));
 
   if (filters.month) {
     // Deal Date is the booking month the user picks at deal creation; older
@@ -185,6 +187,8 @@ export async function getPaginatedDeals(
         stageName: dealStages.name,
         companyId: deals.insuranceCompanyId,
         companyName: insuranceCompanies.name,
+        insuranceTypeId: deals.insuranceTypeId,
+        insuranceTypeName: insuranceTypes.name,
         assignedDoId: deals.assignedDoId,
         doFullName: profiles.fullName,
         doEmail: profiles.email,
@@ -196,6 +200,7 @@ export async function getPaginatedDeals(
       .leftJoin(clients, eq(deals.clientId, clients.id))
       .leftJoin(dealStages, eq(deals.stageId, dealStages.id))
       .leftJoin(insuranceCompanies, eq(deals.insuranceCompanyId, insuranceCompanies.id))
+      .leftJoin(insuranceTypes, eq(deals.insuranceTypeId, insuranceTypes.id))
       .leftJoin(profiles, eq(deals.assignedDoId, profiles.id))
       .where(combinedWhere)
       .orderBy(...dealOrderBy(options.sort ?? "createdAt", options.direction ?? "desc"))
@@ -225,6 +230,8 @@ export async function getPaginatedDeals(
       stageName: d.stageName ?? "—",
       companyId: d.companyId,
       companyName: d.companyName ?? "—",
+      insuranceTypeId: d.insuranceTypeId,
+      insuranceTypeName: d.insuranceTypeName ?? "—",
       assignedDoId: d.assignedDoId,
       doName: d.doFullName || d.doEmail || "—",
       grossPremium: d.grossPremium,

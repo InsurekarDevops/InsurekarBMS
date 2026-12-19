@@ -21,6 +21,8 @@ export const travelTransfers = pgTable(
     transferDate: date("transfer_date").notNull(),
     transferMode: text("transfer_mode").notNull(),
     transferRef: text("transfer_ref"),
+    bankName: text("bank_name"),
+    agent: text("agent"),
     amount: numeric("amount", { precision: 15, scale: 2 }).notNull(),
     remarks: text("remarks"),
     /** `company` = paid to company (receivable in Accounts); `insurance_company` = paid directly to insurer. */

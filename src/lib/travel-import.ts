@@ -15,6 +15,8 @@ export interface TravelImportRow {
   policyNumber: string;
   premium: string;
   commissionPercentage: string;
+  agentName?: string;
+  remarks?: string;
 }
 
 export type TravelPaymentDestination = "company" | "insurance_company";
@@ -22,9 +24,11 @@ export type TravelPaymentDestination = "company" | "insurance_company";
 export interface TravelImportTransfer {
   id: string;
   transferDate: string;
+  bankName?: string;
   transferMode: TravelTransferMode;
   transferRef: string;
   amount: string;
+  agent?: string;
   remarks: string;
   paymentDestination: TravelPaymentDestination;
 }

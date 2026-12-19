@@ -6,11 +6,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
   LabelList,
-  Legend,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -38,18 +34,8 @@ export interface InsurerChartPoint {
   pct: number;
 }
 
-const INSURER_COLORS = [
-  "#0267d4",
-  "#059669",
-  "#d97706",
-  "#7c3aed",
-  "#e11d48",
-  "#0891b2",
-  "#ea580c",
-  "#4f46e5",
-  "#16a34a",
-  "#db2777",
-];
+const BAR_PREMIUM_COLOR = "#0267d4";
+const BAR_INCOME_COLOR = "#059669";
 
 const fmtCompact = (val: number) => formatCompactAmount(val, true);
 
@@ -87,25 +73,37 @@ function MonthlyChart({
       >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 26, right: 24, left: 4, bottom: 4 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+            <CartesianGrid
+              vertical={false}
+              strokeDasharray="3 3"
+              stroke="var(--border)"
+              strokeOpacity={0.55}
+            />
             <XAxis
               dataKey="month"
               interval={0}
               tick={{ fontSize: 12, fill: "var(--muted-foreground)" }}
-              axisLine={{ stroke: "var(--border)" }}
+              axisLine={false}
+              tickLine={false}
             />
             <YAxis
               tickFormatter={fmtAxis}
               tick={{ fontSize: 11, fill: "var(--muted-foreground)" }}
-              axisLine={{ stroke: "var(--border)" }}
-              width={56}
+              axisLine={false}
+              tickLine={false}
+              width={52}
             />
             <Tooltip
               formatter={(value: number, name: string) => [fmtPKR(value), name]}
               contentStyle={TOOLTIP_STYLE}
+              cursor={{ fill: "var(--muted)", opacity: 0.35 }}
             />
-            <Legend wrapperStyle={{ fontSize: "12px", color: "var(--muted-foreground)" }} />
-            <Bar dataKey="premium" name="Gross Premium" fill="#0267d4" radius={[4, 4, 0, 0]}>
+            <Bar
+              dataKey="premium"
+              name="Gross Premium"
+              fill={BAR_PREMIUM_COLOR}
+              radius={[4, 4, 0, 0]}
+            >
               <LabelList
                 dataKey="premium"
                 position="top"
@@ -118,7 +116,12 @@ function MonthlyChart({
               />
             </Bar>
             {showIncome && (
-              <Bar dataKey="income" name="Total Income" fill="#059669" radius={[4, 4, 0, 0]}>
+              <Bar
+                dataKey="income"
+                name="Total Income"
+                fill={BAR_INCOME_COLOR}
+                radius={[4, 4, 0, 0]}
+              >
                 <LabelList
                   dataKey="income"
                   position="top"
@@ -139,9 +142,9 @@ function MonthlyChart({
 }
 
 /**
- * Shared pie + legend body. Percentages live in the complete legend rather
- * than outside the pie, where small slices clipped or overlapped on narrow
- * cards. The legend is never height-capped, so every company value is visible.
+ * Sorted horizontal bar breakdown for Premium by Insurance Company.
+ * Replaces a multi-slice donut + separate color legend with direct inline
+ * length comparison and exact PKR + share labels (higher data-ink ratio).
  */
 function InsurerChart({
   data,
@@ -150,56 +153,55 @@ function InsurerChart({
   data: InsurerChartPoint[];
   fullscreen?: boolean;
 }) {
+  const sorted = [...data].sort((a, b) => b.value - a.value);
+  const maxVal = sorted[0]?.value || 1;
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className={fullscreen ? "h-[55vh] min-h-[320px] w-full" : "h-[210px] w-full"}>
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie
-              data={data}
-              dataKey="value"
-              nameKey="name"
-              cx="50%"
-              cy="50%"
-              innerRadius="52%"
-              outerRadius="84%"
-              paddingAngle={2}
-            >
-              {data.map((_, idx) => (
-                <Cell key={idx} fill={INSURER_COLORS[idx % INSURER_COLORS.length]} />
-              ))}
-            </Pie>
-            <Tooltip
-              formatter={(value: number) => fmtPKR(value)}
-              contentStyle={TOOLTIP_STYLE}
-            />
-          </PieChart>
-        </ResponsiveContainer>
-      </div>
-      <div
-        className={
-          fullscreen
-            ? "grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2"
-            : "space-y-1.5 text-xs"
-        }
-      >
-        {data.map((item, idx) => (
-          <div key={item.name} className="flex items-start justify-between gap-3">
-            <div className="flex min-w-0 items-start gap-2">
+    <div className={fullscreen ? "space-y-3.5" : "space-y-2.5"}>
+      {sorted.map((item) => {
+        const widthPct = maxVal > 0 ? Math.max(1.5, (item.value / maxVal) * 100) : 0;
+        return (
+          <div key={item.name} className="space-y-1">
+            <div className="flex items-baseline justify-between gap-3">
               <span
-                className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full"
+                className={
+                  fullscreen
+                    ? "truncate text-sm font-medium text-foreground"
+                    : "truncate text-xs font-medium text-foreground"
+                }
+                title={item.name}
+              >
+                {item.name}
+              </span>
+              <span
+                className={
+                  fullscreen
+                    ? "shrink-0 whitespace-nowrap text-sm tabular-nums text-muted-foreground"
+                    : "shrink-0 whitespace-nowrap text-xs tabular-nums text-muted-foreground"
+                }
+              >
+                <span className="font-semibold text-foreground">{fmtPKR(item.value)}</span>{" "}
+                <span>({item.pct.toFixed(1)}%)</span>
+              </span>
+            </div>
+            <div
+              className={
+                fullscreen
+                  ? "h-2.5 w-full overflow-hidden rounded-full bg-muted/60"
+                  : "h-2 w-full overflow-hidden rounded-full bg-muted/60"
+              }
+            >
+              <div
+                className="h-full rounded-full transition-all"
                 style={{
-                  backgroundColor: INSURER_COLORS[idx % INSURER_COLORS.length],
+                  width: `${widthPct}%`,
+                  backgroundColor: BAR_PREMIUM_COLOR,
                 }}
               />
-              <span className="break-words font-medium text-foreground">{item.name}</span>
             </div>
-            <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
-              {fmtPKR(item.value)} ({item.pct.toFixed(1)}%)
-            </span>
           </div>
-        ))}
-      </div>
+        );
+      })}
     </div>
   );
 }
@@ -221,8 +223,28 @@ export function DashboardCharts({
         {/* Monthly Premium & Income */}
         <Card className="lg:col-span-7">
           <CardHeader className="pb-2">
-            <div className="flex items-center justify-between gap-2">
-              <CardTitle className="text-base font-semibold">Monthly Premium &amp; Income</CardTitle>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <CardTitle className="text-base font-semibold">Monthly Premium &amp; Income</CardTitle>
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className="h-2.5 w-2.5 rounded-sm"
+                      style={{ backgroundColor: BAR_PREMIUM_COLOR }}
+                    />
+                    Gross Premium
+                  </span>
+                  {showIncome && (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className="h-2.5 w-2.5 rounded-sm"
+                        style={{ backgroundColor: BAR_INCOME_COLOR }}
+                      />
+                      Total Income
+                    </span>
+                  )}
+                </div>
+              </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 <span className="text-xs text-muted-foreground">Excludes lost deals</span>
                 <Button

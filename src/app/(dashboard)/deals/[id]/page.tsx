@@ -271,12 +271,28 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       travelPostingId={travelPostingRow?.id ?? null}
       travelPostingSentStatus={postingSentStatus(postingStatusRow?.sentStatus)}
       canManagePostingStatus={canTrackPosting}
+      travelPostingHeader={
+        travelPostingRow
+          ? {
+              totalPolicyAmount: String(travelPostingRow.totalPolicyAmount ?? "0"),
+              totalPostingAmount: String(travelPostingRow.totalPostingAmount ?? "0"),
+              postingFrom: toDateInput(travelPostingRow.postingFrom) || null,
+              postingTo: toDateInput(travelPostingRow.postingTo) || null,
+              status: travelPostingRow.status,
+            }
+          : null
+      }
       travelRows={travelRowItems.map((r) => ({
         id: r.id,
+        srNo: r.srNo === null || r.srNo === undefined ? null : String(r.srNo),
         travelAgent: r.travelAgent ?? "",
+        dateIssued: toDateInput(r.dateIssued) || null,
         policyNumber: r.policyNumber,
         premium: String(r.premium),
         commissionPercentage: String(r.commissionPercentage),
+        payableOwn: r.payableOwn === null ? null : String(r.payableOwn),
+        payableInsurance: r.payableInsurance === null ? null : String(r.payableInsurance),
+        agentName: r.agentName,
         commissionApproval: r.commissionApproval,
         remarks: r.remarks,
       }))}
@@ -285,6 +301,8 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         transferDate: toDateInput(t.transferDate),
         transferMode: t.transferMode,
         transferRef: t.transferRef,
+        bankName: t.bankName,
+        agent: t.agent,
         amount: String(t.amount),
         remarks: t.remarks,
         paymentDestination: t.paymentDestination,

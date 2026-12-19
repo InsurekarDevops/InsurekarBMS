@@ -93,6 +93,10 @@ const CustomInstallmentSchema = z.object({
   marketingBudgetPercentage: MoneyStringSchema.optional().or(z.literal("")),
   loading: MoneyStringSchema.optional().or(z.literal("")),
   b2bCommission: MoneyStringSchema.optional().or(z.literal("")),
+  paymentDestination: z.enum(["company", "insurance_company"]).optional(),
+  paymentMode: z.string().trim().optional().nullable(),
+  transactionReference: z.string().trim().optional().nullable(),
+  paymentRemarks: z.string().trim().optional().nullable(),
 });
 
 const TravelPolicySchema = z.object({
@@ -102,6 +106,8 @@ const TravelPolicySchema = z.object({
   policyNumber: z.string().trim().min(1, "Validation: Policy number required"),
   premium: MoneyStringSchema,
   commissionPercentage: MoneyStringSchema,
+  agentName: z.string().trim().optional(),
+  remarks: z.string().trim().optional(),
 });
 
 const TravelTransferSchema = z.object({
@@ -129,14 +135,14 @@ const BulkPolicySchema = z.object({
 
 const CreateDealSchema = z.object({
   submissionKey: z.string().min(8, "Validation: Stable submission key required"),
-  dealType: z.enum(["fresh", "renewal"]).default("fresh"),
+  dealType: z.enum(["fresh", "renewal"], { message: "Validation: Deal type is required" }),
   policyType: z.enum(["single", "bulk"]).default("single"),
   clientId: z.string().uuid("Validation: Invalid client ID"),
   stageId: z.string().uuid("Validation: Invalid stage ID"),
-  insuranceCompanyId: z.string().uuid().optional().nullable(),
-  insuranceTypeId: z.string().uuid().optional().nullable(),
-  sourceId: z.string().uuid().optional().nullable(),
-  assignedDoId: z.string().uuid().optional().nullable(),
+  insuranceCompanyId: z.string().uuid("Validation: Insurance company is required"),
+  insuranceTypeId: z.string().uuid("Validation: Insurance type is required"),
+  sourceId: z.string().uuid("Validation: Lead source is required"),
+  assignedDoId: z.string().uuid("Validation: Assigned DO is required"),
   city: z.string().trim().max(120).optional().nullable(),
 
   // Financial fields
@@ -394,14 +400,18 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
     // *whether* to check, the database confirms the person exists and belongs
     // to a team the caller leads.
     if (producer.validateTeam && assignedDoId) {
-      const ownTeamIds = new Set(
-        [...scope.ledTeamIds, scope.teamId].filter((id): id is string => Boolean(id)),
-      );
+      // Only teams this user actually leads count. A Team Lead may always
+      // assign a deal to themselves, even before they lead any team.
+      const ownTeamIds = new Set(scope.ledTeamIds);
       const target = await db.query.profiles.findFirst({
         where: eq(profiles.id, assignedDoId),
         columns: { id: true, teamId: true },
       });
-      if (!target || !target.teamId || !ownTeamIds.has(target.teamId)) {
+      if (
+        !target ||
+        (assignedDoId !== session.profileId &&
+          (!target.teamId || !ownTeamIds.has(target.teamId)))
+      ) {
         throw new Error("Forbidden: You can only assign a deal to a DO on your own team.");
       }
     }
@@ -502,7 +512,16 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             insuranceTypeId: parsed.insuranceTypeId ?? null,
             sourceId: parsed.sourceId ?? null,
             assignedDoId,
-            teamId: doProfile?.teamId ?? session.teamId,
+            // A Team Lead's own deal belongs to a team they lead when one
+            // exists, so it also appears in team-wise business totals.
+            teamId:
+              session.role === "team_lead" &&
+              assignedDoId === session.profileId &&
+              scope.ledTeamIds.length > 0
+                ? (doProfile?.teamId && scope.ledTeamIds.includes(doProfile.teamId)
+                    ? doProfile.teamId
+                    : scope.ledTeamIds[0])
+                : (doProfile?.teamId ?? session.teamId),
             // A Team Lead creating a deal supervises it, whether they kept it
             // for themselves or handed it to one of their DOs.
             teamLeadId:
@@ -590,19 +609,23 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               ? new Decimal(supplied?.paidAmount || inst.amount || "0").toFixed(2)
               : "0.00";
             const tagged = isPaid && paidDateVal ? deriveTaggedPeriod(paidDateVal) : null;
+            const rowGrossDec = new Decimal(
+              supplied?.grossPremium || supplied?.amount || inst.amount || "0",
+            );
+            const rowCommPctDec = new Decimal(supplied?.commissionPercentage || "0");
+            const rowMktPctDec = new Decimal(supplied?.marketingBudgetPercentage || "0");
             return {
               dealId: deal.id,
               installmentNumber: idx + 1,
               label: supplied?.label || inst.label,
               amount: supplied?.amount ? new Decimal(supplied.amount).toFixed(2) : inst.amount,
-              grossPremium: supplied?.grossPremium
-                ? new Decimal(supplied.grossPremium).toFixed(2)
-                : supplied?.amount
-                  ? new Decimal(supplied.amount).toFixed(2)
-                  : inst.amount,
+              grossPremium: rowGrossDec.toFixed(2),
               netPremium: supplied?.netPremium
                 ? new Decimal(supplied.netPremium).toFixed(2)
                 : (netShares[idx] ?? "0.00"),
+              commissionPercentage: rowCommPctDec.toFixed(4),
+              commission: rowGrossDec.times(rowCommPctDec).div(100).toFixed(2),
+              marketingBudget: rowGrossDec.times(rowMktPctDec).div(100).toFixed(2),
               loading: supplied?.loading ? new Decimal(supplied.loading).toFixed(2) : "0.00",
               b2bCommission: supplied?.b2bCommission
                 ? new Decimal(supplied.b2bCommission).toFixed(2)
@@ -612,6 +635,9 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               paidAmount: paidAmtVal,
               paymentStatus: (isPaid ? "paid" : "due") as "paid" | "due",
               collectionStatus: (isPaid ? "paid" : "due") as "paid" | "due",
+              paymentMode: supplied?.paymentMode || null,
+              transactionReference: supplied?.transactionReference || null,
+              paymentRemarks: supplied?.paymentRemarks || null,
               taggedMonth: tagged?.taggedMonth ?? null,
               taggedYear: tagged?.taggedYear ?? null,
             };
@@ -680,6 +706,8 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
                 // payable_insurance recorded an override nobody asked for.
                 payableOwn: null,
                 payableInsurance: null,
+                agentName: policy.agentName || null,
+                remarks: policy.remarks || null,
                 companyId: parsed.insuranceCompanyId ?? null,
                 commissionApproval: commPct.gt(45),
               };
@@ -1932,13 +1960,28 @@ export async function assignDealOwnerAction(input: z.infer<typeof AssignDealOwne
         with: { team: true },
       });
       if (!target) throw new Error("Not found: The selected user does not exist.");
-      if (!scope.all && (!target.teamId || !scope.ledTeamIds.includes(target.teamId))) {
+      const assigningSelf = userId === session.profileId;
+      if (
+        !scope.all &&
+        !assigningSelf &&
+        (!target.teamId || !scope.ledTeamIds.includes(target.teamId))
+      ) {
         throw new Error("Forbidden: That user is not in a team you lead.");
       }
       // Keep team ownership in step with the new DO so team scoping and
       // production attribution both follow the assignment.
-      patch.teamId = target.teamId ?? deal.teamId ?? null;
-      patch.teamLeadId = target.team?.leadId ?? deal.teamLeadId ?? null;
+      if (assigningSelf && !scope.all) {
+        patch.teamId =
+          deal.teamId && scope.ledTeamIds.includes(deal.teamId)
+            ? deal.teamId
+            : (target.teamId && scope.ledTeamIds.includes(target.teamId)
+                ? target.teamId
+                : (scope.ledTeamIds[0] ?? deal.teamId ?? null));
+        patch.teamLeadId = session.profileId;
+      } else {
+        patch.teamId = target.teamId ?? deal.teamId ?? null;
+        patch.teamLeadId = target.team?.leadId ?? deal.teamLeadId ?? null;
+      }
     } else {
       if (!scope.all && userId !== session.profileId) {
         throw new Error(

@@ -214,7 +214,7 @@ const CreateUserSchema = z.object({
   password: strongPasswordSchema,
   phone: z.string().trim().optional().nullable(),
   designation: z.string().trim().optional().nullable(),
-  role: z.enum(["admin", "management", "team_lead", "do"]).default("do"),
+  role: z.enum(["admin", "management", "team_lead", "do", "operation", "accounts"]).default("do"),
   teamId: z.string().uuid().optional().nullable(),
   /** Rehire an existing terminated profile under a new email address. */
   reuseProfileId: z.string().uuid().optional().nullable(),
@@ -437,7 +437,7 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
  */
 async function syncTeamLeadForProfile(
   profileId: string,
-  role: "admin" | "management" | "team_lead" | "do",
+  role: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts",
   teamId: string | null,
 ): Promise<void> {
   if (role === "team_lead") {
@@ -461,7 +461,7 @@ async function syncTeamLeadForProfile(
 
 const UpdateUserSchema = z.object({
   userId: z.string().uuid("Validation: Invalid user ID"),
-  role: z.enum(["admin", "management", "team_lead", "do"]).optional(),
+  role: z.enum(["admin", "management", "team_lead", "do", "operation", "accounts"]).optional(),
   teamId: z.string().uuid("Validation: Invalid team ID").optional().nullable(),
   isLocked: z.boolean().optional(),
 });
@@ -484,7 +484,7 @@ async function getActiveAdminCount(): Promise<number> {
 
 export async function updateUserAction(input: {
   userId: string;
-  role?: "admin" | "management" | "team_lead" | "do";
+  role?: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   teamId?: string | null;
   isLocked?: boolean;
 }) {

@@ -1,6 +1,6 @@
 export default function DealDetailLoading() {
   return (
-    <div className="p-6 max-w-[1440px] mx-auto space-y-6 animate-pulse">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6 animate-pulse">
       <div className="flex items-center justify-between gap-4">
         <div className="space-y-2">
           <div className="h-4 w-24 rounded bg-muted" />

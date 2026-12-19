@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
+import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtDate, fmtPKR } from "@/lib/format";
@@ -85,7 +86,7 @@ export interface DashboardTargetAlert {
 }
 
 interface DashboardClientProps {
-  role: "admin" | "management" | "team_lead" | "do";
+  role: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   currentUserId: string;
   currentTeamId: string | null;
   deals: DashboardDealRow[];
@@ -97,6 +98,7 @@ interface DashboardClientProps {
   /** Open tickets past their SLA due time; Management-only alert. */
   slaDelayedCount?: number;
   targetAlert?: DashboardTargetAlert | null;
+  userTargets?: Array<{ userId: string; periodMonth: string; targetAmount: string }>;
 }
 
 type FilterMode = "all" | "my_personal" | "team_do_rollup" | "specific_do";
@@ -143,6 +145,7 @@ export function DashboardClient({
   renewalReminders = [],
   slaDelayedCount = 0,
   targetAlert = null,
+  userTargets = [],
 }: DashboardClientProps) {
   const router = useRouter();
   const [slaAlertDismissed, setSlaAlertDismissed] = useState(false);
@@ -446,13 +449,13 @@ export function DashboardClient({
       { value: "all", label: "All Authorized Business" },
       { value: "my_personal", label: "My Personal Production (Direct Sales)" },
     ];
-    if (role === "team_lead" || role === "admin" || role === "management") {
+    if (role === "team_lead" || role === "admin" || role === "management" || role === "accounts") {
       base.push({
         value: "team_do_rollup",
         label: "Team DO Production (Excludes Team Lead Direct)",
       });
     }
-    if (role === "admin" || role === "management" || role === "team_lead") {
+    if (role === "admin" || role === "management" || role === "accounts" || role === "team_lead") {
       base.push({
         value: "specific_do",
         label: "Specific DO / Staff Member",
@@ -467,7 +470,7 @@ export function DashboardClient({
   // premium; income (commission/marketing math) stays with Admin & Management —
   // the same gate the deals and pipeline screens use.
   const canSeeFinancials = role !== "do";
-  const canSeeIncome = role === "admin" || role === "management";
+  const canSeeIncome = role === "admin" || role === "management" || role === "accounts";
 
   const kpiCards = [
     {
@@ -523,7 +526,7 @@ export function DashboardClient({
   const totalRow = pipelineRows[2];
 
   return (
-    <div className="mx-auto max-w-[1440px] space-y-5 p-6">
+    <div className="w-full min-w-0 space-y-5 p-6">
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -1030,7 +1033,7 @@ export function DashboardClient({
         </DialogContent>
       </Dialog>
 
-      {(role === "admin" || role === "management") && staffOptions.length > 0 && (
+      {(role === "admin" || role === "management" || role === "accounts") && staffOptions.length > 0 && (
         <Card>
           <CardHeader className="pb-3">
             <CardTitle className="text-base font-semibold">
@@ -1056,6 +1059,12 @@ export function DashboardClient({
                   <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                     Tagged Business
                   </th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Target
+                  </th>
+                  <th className="text-right p-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    Target %
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1067,6 +1076,24 @@ export function DashboardClient({
                     return m;
                   }, new Map<string, typeof installments>());
 
+                  const targetByUser = new Map<string, number>();
+                  for (const t of userTargets) {
+                    const yr = t.periodMonth.slice(0, 4);
+                    const mo = Number(t.periodMonth.slice(5, 7));
+                    if (selectedYear !== "all" && yr !== selectedYear) continue;
+                    if (periodMode === "month" && selectedMonth !== "all" && mo !== Number(selectedMonth)) {
+                      continue;
+                    }
+                    if (periodMode === "quarter" && selectedQuarter !== "all") {
+                      const q = Math.floor((mo - 1) / 3) + 1;
+                      if (String(q) !== selectedQuarter) continue;
+                    }
+                    targetByUser.set(
+                      t.userId,
+                      (targetByUser.get(t.userId) ?? 0) + (Number(t.targetAmount) || 0),
+                    );
+                  }
+
                   return staffOptions
                     .map((u) => {
                       const userDeals = filteredDeals.filter((d) => d.assignedDoId === u.value);
@@ -1075,16 +1102,29 @@ export function DashboardClient({
                         instByDeal,
                         defaultBasePercentage,
                       );
-                      return { u, um };
+                      const target = targetByUser.get(u.value) ?? 0;
+                      const tagged = Number(um.wonTaggedPremium);
+                      const achievementPct = target > 0 ? (tagged / target) * 100 : null;
+                      return { u, um, target, achievementPct };
                     })
-                    .filter(({ um }) => um.wonCount > 0 || Number(um.wonGrossPremium) > 0)
+                    .filter(({ um, target }) => um.wonCount > 0 || Number(um.wonGrossPremium) > 0 || target > 0)
                     .sort((a, b) => {
+                      // Rank by target completion % (highest to lowest); users with a target
+                      // rank ahead of users with no target set, then tie-break by Tagged Business.
+                      if (a.achievementPct !== null && b.achievementPct !== null) {
+                        const pctDiff = b.achievementPct - a.achievementPct;
+                        if (pctDiff !== 0) return pctDiff;
+                      } else if (a.achievementPct !== null) {
+                        return -1;
+                      } else if (b.achievementPct !== null) {
+                        return 1;
+                      }
                       const taggedDiff =
                         Number(b.um.wonTaggedPremium) - Number(a.um.wonTaggedPremium);
                       if (taggedDiff !== 0) return taggedDiff;
                       return Number(b.um.wonGrossPremium) - Number(a.um.wonGrossPremium);
                     })
-                    .map(({ u, um }) => (
+                    .map(({ u, um, target, achievementPct }) => (
                       <tr key={u.value} className="hover:bg-muted/30">
                         <td className="p-3 font-medium">{u.label}</td>
                         <td className="p-3 text-right tabular-nums">{um.wonCount}</td>
@@ -1096,6 +1136,26 @@ export function DashboardClient({
                         </td>
                         <td className="p-3 text-right font-semibold tabular-nums">
                           {fmtPKR(Number(um.wonTaggedPremium))}
+                        </td>
+                        <td className="p-3 text-right tabular-nums text-muted-foreground">
+                          {target > 0 ? fmtPKR(target) : "—"}
+                        </td>
+                        <td className="p-3 text-right tabular-nums">
+                          {achievementPct !== null ? (
+                            <Badge
+                              variant={
+                                achievementPct >= 100
+                                  ? "success"
+                                  : achievementPct >= 50
+                                    ? "warning"
+                                    : "danger"
+                              }
+                            >
+                              {achievementPct.toFixed(1)}%
+                            </Badge>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
                         </td>
                       </tr>
                     ));
