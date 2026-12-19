@@ -276,3 +276,54 @@ export const branches = pgTable("branches", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+
+export const attendanceRecords = pgTable("attendance_records", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  employeeId: uuid("employee_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  attendanceDate: date("attendance_date").notNull(),
+  clockInAt: timestamp("clock_in_at", { withTimezone: true }).defaultNow().notNull(),
+  branchId: uuid("branch_id").references(() => branches.id, { onDelete: "set null" }),
+  branchName: text("branch_name"),
+  latitude: doublePrecision("latitude"),
+  longitude: doublePrecision("longitude"),
+  accuracyMeters: doublePrecision("accuracy_meters"),
+  distanceMeters: doublePrecision("distance_meters"),
+  verificationStatus: text("verification_status").notNull().default("verified_in_zone"),
+  publicIp: text("public_ip"),
+  userAgent: text("user_agent"),
+  snapshotR2Key: text("snapshot_r2_key"),
+  snapshotSha256: text("snapshot_sha256"),
+  snapshotPurgedAt: timestamp("snapshot_purged_at", { withTimezone: true }),
+  prevHash: text("prev_hash").notNull().default("GENESIS"),
+  recordHash: text("record_hash").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const attendanceCorrections = pgTable("attendance_corrections", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  attendanceRecordId: uuid("attendance_record_id")
+    .notNull()
+    .references(() => attendanceRecords.id, { onDelete: "cascade" }),
+  correctedBy: uuid("corrected_by")
+    .notNull()
+    .references(() => profiles.id),
+  reason: text("reason").notNull(),
+  previousStatus: text("previous_status").notNull(),
+  newStatus: text("new_status").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const attendanceAccessLogs = pgTable("attendance_access_logs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  actorId: uuid("actor_id")
+    .notNull()
+    .references(() => profiles.id),
+  action: text("action").notNull(),
+  attendanceRecordId: uuid("attendance_record_id").references(() => attendanceRecords.id, {
+    onDelete: "set null",
+  }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
