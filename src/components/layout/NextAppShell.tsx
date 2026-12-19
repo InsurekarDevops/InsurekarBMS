@@ -191,13 +191,19 @@ const groups: NavGroup[] = [
     icon: UserCog,
     roles: ["admin", "management"],
     items: [
-      { to: "/teams", label: "Teams", icon: UsersRound, roles: ["admin"] },
       {
         to: "/users",
         label: "User Management",
         icon: Users,
         roles: ["admin"],
       },
+      {
+        to: "/branches",
+        label: "Branches",
+        icon: Building2,
+        roles: ["admin"],
+      },
+      { to: "/teams", label: "Teams", icon: UsersRound, roles: ["admin"] },
       { to: "/assets", label: "Assets", icon: Boxes },
       {
         to: "/permissions",

@@ -7,6 +7,7 @@ import {
   boolean,
   bigint,
   date,
+  doublePrecision,
   timestamp,
 } from "drizzle-orm/pg-core";
 import { profiles } from "./auth";
@@ -260,4 +261,18 @@ export const travelExcessPayments = pgTable("travel_excess_payments", {
   notes: text("notes"),
   createdBy: uuid("created_by").references(() => profiles.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+
+export const branches = pgTable("branches", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull().unique(),
+  city: text("city"),
+  address: text("address"),
+  latitude: doublePrecision("latitude").notNull(),
+  longitude: doublePrecision("longitude").notNull(),
+  radiusMeters: integer("radius_meters").notNull().default(175),
+  isActive: boolean("is_active").notNull().default(true),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
