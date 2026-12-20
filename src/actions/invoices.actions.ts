@@ -5,7 +5,7 @@ import { eq, and, or, ilike, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { accountsAuditLog, invoices, receivables, clients, deals } from "@/db/schema";
-import { assertManagementOrAdmin, getServerVisibilityScope } from "@/lib/rbac";
+import { assertAccountsOrAbove, getServerVisibilityScope } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import Decimal from "decimal.js";
 
@@ -31,7 +31,7 @@ const MarkInvoiceSentSchema = z.object({
  */
 export async function approveInvoiceAction(input: z.infer<typeof ApproveInvoiceSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = ApproveInvoiceSchema.parse(input);
 
     const invoice = await db.query.invoices.findFirst({
@@ -64,7 +64,7 @@ export async function approveInvoiceAction(input: z.infer<typeof ApproveInvoiceS
  */
 export async function rejectInvoiceAction(input: z.infer<typeof RejectInvoiceSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = RejectInvoiceSchema.parse(input);
 
     const invoice = await db.query.invoices.findFirst({
@@ -97,7 +97,7 @@ export async function rejectInvoiceAction(input: z.infer<typeof RejectInvoiceSch
  */
 export async function markInvoiceSentAction(input: z.infer<typeof MarkInvoiceSentSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = MarkInvoiceSentSchema.parse(input);
 
     const invoice = await db.query.invoices.findFirst({
@@ -155,7 +155,7 @@ function documentNumber(prefix: string) {
  */
 export async function createInvoiceAction(input: z.infer<typeof CreateInvoiceSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = CreateInvoiceSchema.parse(input);
     const amount = new Decimal(parsed.amount).toFixed(2);
 
@@ -257,7 +257,7 @@ const SettleInvoiceSchema = z.object({
  */
 export async function settleInvoiceAction(input: z.infer<typeof SettleInvoiceSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = SettleInvoiceSchema.parse(input);
 
     const invoice = await db.query.invoices.findFirst({

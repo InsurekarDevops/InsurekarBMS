@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { expenses, payrollRuns, profiles, salaryAdvances, salaryRevisions } from "@/db/schema";
-import { assertManagementOrAdmin } from "@/lib/rbac";
+import { assertAccountsOrAbove } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import { applyAdvanceDeduction } from "@/lib/services/payroll-and-travel.service";
 
@@ -27,7 +27,7 @@ export async function updateEmployeeSalaryProfileAction(
   input: z.infer<typeof UpdateSalaryProfileSchema>,
 ) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = UpdateSalaryProfileSchema.parse(input);
 
     const existing = await db.query.profiles.findFirst({
@@ -73,7 +73,7 @@ export async function generateMonthlyPayrollAction(input: {
   periodMonth: number;
 }) {
   return safeActionHandler(async () => {
-    await assertManagementOrAdmin();
+    await assertAccountsOrAbove();
     const { periodYear, periodMonth } = z
       .object({
         periodYear: z.number().int().min(2020).max(2100),
@@ -158,7 +158,7 @@ const UpdatePayrollRunSchema = z.object({
 
 export async function updatePayrollRunAction(input: z.infer<typeof UpdatePayrollRunSchema>) {
   return safeActionHandler(async () => {
-    await assertManagementOrAdmin();
+    await assertAccountsOrAbove();
     const parsed = UpdatePayrollRunSchema.parse(input);
 
     const gross = new Decimal(parsed.grossSalary || "0");
@@ -202,7 +202,7 @@ export async function updatePayrollRunAction(input: z.infer<typeof UpdatePayroll
 
 export async function approvePayrollRunAction(input: { runId: string }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     await db
       .update(payrollRuns)
       .set({
@@ -223,7 +223,7 @@ export async function markPayrollPaidAction(input: {
   transactionReference?: string | null;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const run = await db.query.payrollRuns.findFirst({
       where: eq(payrollRuns.id, input.runId),
     });
@@ -286,7 +286,7 @@ const AddAdvanceSchema = z.object({
 
 export async function addSalaryAdvanceAction(input: z.infer<typeof AddAdvanceSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = AddAdvanceSchema.parse(input);
     const amt = new Decimal(parsed.amount || "0");
     const monthly = new Decimal(parsed.monthlyDeduction || "0");

@@ -1,13 +1,15 @@
-import { asc, desc, isNull } from "drizzle-orm";
+import { asc, desc, eq, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import {
   clients,
   dealStages,
   deals,
+  hrmsPayrollRuns,
   insuranceCompanies,
   insuranceTypes,
   leadSources,
   payrollRuns,
+  payslips,
   profiles,
   receivables,
   reimbursements,
@@ -112,14 +114,25 @@ export default async function OperationsReportsPage() {
         targetAmount: userTargets.targetAmount,
       })
       .from(userTargets),
-    db
-      .select({
-        profileId: payrollRuns.profileId,
-        periodMonth: payrollRuns.periodMonth,
-        periodYear: payrollRuns.periodYear,
-        netSalary: payrollRuns.netSalary,
-      })
-      .from(payrollRuns),
+    Promise.all([
+      db
+        .select({
+          profileId: payrollRuns.profileId,
+          periodMonth: payrollRuns.periodMonth,
+          periodYear: payrollRuns.periodYear,
+          netSalary: payrollRuns.netSalary,
+        })
+        .from(payrollRuns),
+      db
+        .select({
+          profileId: payslips.profileId,
+          periodMonth: hrmsPayrollRuns.month,
+          periodYear: hrmsPayrollRuns.year,
+          netSalary: payslips.netPay,
+        })
+        .from(payslips)
+        .innerJoin(hrmsPayrollRuns, eq(payslips.runId, hrmsPayrollRuns.id)),
+    ]).then(([legacy, hrms]) => [...legacy, ...hrms]),
     db
       .select({
         employeeId: reimbursements.employeeId,

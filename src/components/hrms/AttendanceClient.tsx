@@ -38,8 +38,22 @@ import { TableExportButton } from "@/components/shared/TableExportButton";
 import {
   addAttendanceCorrectionAction,
   clockInAttendanceAction,
+  logAttendanceExportAction,
 } from "@/actions/attendance.actions";
 import { fmtDate } from "@/lib/format";
+
+type CorrectionStatus = "present" | "absent" | "half_day" | "leave";
+
+const CORRECTION_STATUS_LABELS: Record<CorrectionStatus, string> = {
+  present: "Present",
+  absent: "Absent",
+  half_day: "Half Day",
+  leave: "Leave",
+};
+
+function statusLabel(value: string): string {
+  return CORRECTION_STATUS_LABELS[value as CorrectionStatus] ?? value;
+}
 
 export interface AdminAttendanceRow {
   id: string;
@@ -52,6 +66,7 @@ export interface AdminAttendanceRow {
   accuracyMeters: number | null;
   distanceMeters: number | null;
   verificationStatus: string;
+  effectiveStatus: CorrectionStatus;
   publicIp: string | null;
   userAgent: string | null;
   hasSnapshot: boolean;
@@ -94,7 +109,6 @@ export function AttendanceClient({
 }: AttendanceClientProps) {
   const router = useRouter();
   const isManager = role === "admin" || role === "management";
-  const isAdmin = role === "admin";
 
   // Clock-In modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -110,9 +124,7 @@ export function AttendanceClient({
 
   // Admin detail & correction dialog state
   const [selectedRow, setSelectedRow] = useState<AdminAttendanceRow | null>(null);
-  const [correctionStatus, setCorrectionStatus] = useState<
-    "verified_in_zone" | "flagged_weak_gps" | "present_corrected" | "absent_corrected" | "late_corrected"
-  >("present_corrected");
+  const [correctionStatus, setCorrectionStatus] = useState<CorrectionStatus>("present");
   const [correctionReason, setCorrectionReason] = useState("");
   const [correctionBusy, setCorrectionBusy] = useState(false);
 
@@ -287,6 +299,9 @@ export function AttendanceClient({
           <TableExportButton
             title="Attendance Sheet"
             filename="attendance-sheet"
+            onExport={async () => {
+              await logAttendanceExportAction();
+            }}
             columns={[
               { header: "Date", key: "attendanceDate", width: 14 },
               { header: "Employee", key: "employeeName", width: 22 },
@@ -294,6 +309,7 @@ export function AttendanceClient({
               { header: "Branch", key: "branchName", width: 18 },
               { header: "Distance (m)", key: "distanceMeters", width: 14 },
               { header: "Status", key: "verificationStatus", width: 18 },
+              { header: "Effective Status", key: "effectiveStatus", width: 16 },
               { header: "Public IP", key: "publicIp", width: 16 },
             ]}
             rows={adminRows.map((r) => ({
@@ -303,6 +319,7 @@ export function AttendanceClient({
               branchName: r.branchName || "—",
               distanceMeters: r.distanceMeters ?? "—",
               verificationStatus: r.verificationStatus,
+              effectiveStatus: statusLabel(r.effectiveStatus),
               publicIp: r.publicIp || "—",
             }))}
           />
@@ -386,7 +403,9 @@ export function AttendanceClient({
                               : "No Zone"}
                         </Badge>
                         {r.corrections.length > 0 && (
-                          <Badge variant="neutral">Edited ({r.corrections.length})</Badge>
+                          <Badge variant="neutral">
+                            Corrected: {statusLabel(r.effectiveStatus)}
+                          </Badge>
                         )}
                       </div>
                     </td>
@@ -589,7 +608,7 @@ export function AttendanceClient({
                     <div key={c.id} className="rounded-md border p-2.5 bg-muted/20">
                       <div className="flex justify-between font-medium">
                         <span>
-                          {c.correctedByName} → {c.newStatus}
+                          {c.correctedByName} → {statusLabel(c.newStatus)}
                         </span>
                         <span className="text-muted-foreground">{fmtDate(c.createdAt)}</span>
                       </div>
@@ -599,31 +618,31 @@ export function AttendanceClient({
                 </div>
               )}
 
-              {isAdmin && (
+              {isManager && (
                 <form onSubmit={handleAddCorrection} className="space-y-3 border-t pt-3">
-                  <div className="font-semibold">Add Reason-Gated Correction (Admin Only)</div>
+                  <div className="font-semibold">Add Reason-Gated Correction (Admin / Management)</div>
                   <div className="space-y-1.5">
                     <Label className="text-xs">New Status</Label>
                     <Select
                       value={correctionStatus}
                       onValueChange={(v) =>
-                        setCorrectionStatus(v as typeof correctionStatus)
+                        setCorrectionStatus(v as CorrectionStatus)
                       }
                     >
                       <SelectTrigger className="h-8 text-xs">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="present_corrected">Present (Corrected)</SelectItem>
-                        <SelectItem value="late_corrected">Late (Corrected)</SelectItem>
-                        <SelectItem value="absent_corrected">Absent (Corrected)</SelectItem>
-                        <SelectItem value="verified_in_zone">Verified In Zone</SelectItem>
+                        <SelectItem value="present">{CORRECTION_STATUS_LABELS.present}</SelectItem>
+                        <SelectItem value="absent">{CORRECTION_STATUS_LABELS.absent}</SelectItem>
+                        <SelectItem value="half_day">{CORRECTION_STATUS_LABELS.half_day}</SelectItem>
+                        <SelectItem value="leave">{CORRECTION_STATUS_LABELS.leave}</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="corr-reason" className="text-xs">
-                      Mandatory Reason *
+                      Mandatory Note *
                     </Label>
                     <Textarea
                       id="corr-reason"

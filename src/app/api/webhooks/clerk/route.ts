@@ -16,7 +16,7 @@ interface ClerkWebhookEvent {
     last_name?: string | null;
     public_metadata?: {
       invited?: boolean;
-      role?: "admin" | "management" | "team_lead" | "do";
+      role?: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
       team_id?: string;
     };
   };

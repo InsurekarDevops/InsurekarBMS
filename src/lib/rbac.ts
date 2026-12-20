@@ -322,20 +322,46 @@ export async function assertCanManageEmployee(
   return assertTeamLeadOrAbove(target.teamId);
 }
 
+function defaultLevelForRole(role: UserRole, key: string): AccessLevel {
+  if (role === "accounts") {
+    if (
+      key.startsWith("accounts.") ||
+      key.startsWith("hrms.") ||
+      key === "admin.payroll" ||
+      key === "admin.expenses" ||
+      key === "operations.expenses"
+    ) {
+      return "full";
+    }
+    return "none";
+  }
+  if (role === "operation") {
+    if (key.startsWith("operations.")) {
+      return "full";
+    }
+  }
+  return PERM_DEFS[key]?.defaultLevel ?? "none";
+}
+
 /**
  * Resolves the authoritative server-side visibility scope for Drizzle DAL queries.
  */
 export async function getServerVisibilityScope(): Promise<ServerVisibilityScope> {
   const session = await requireSession();
 
-  if (
-    session.role === "admin" ||
-    session.role === "management" ||
-    session.role === "accounts" ||
-    session.role === "operation"
-  ) {
+  if (session.role === "admin" || session.role === "management") {
     return {
       all: true,
+      role: session.role,
+      profileId: session.profileId,
+      teamId: session.teamId,
+      ledTeamIds: [],
+    };
+  }
+
+  if (session.role === "accounts" || session.role === "operation") {
+    return {
+      all: false,
       role: session.role,
       profileId: session.profileId,
       teamId: session.teamId,
@@ -394,7 +420,7 @@ export const getPermissionLevel = cache(async (key: string): Promise<AccessLevel
     return row.level as AccessLevel;
   }
 
-  return PERM_DEFS[key]?.defaultLevel ?? "none";
+  return defaultLevelForRole(session.role, key);
 });
 
 /**
@@ -428,7 +454,7 @@ export const getPermissionLevels = cache(
 
     const stored = new Map(rows.map((row) => [row.permKey, row.level as AccessLevel]));
     for (const key of keys) {
-      levels[key] = stored.get(key) ?? PERM_DEFS[key]?.defaultLevel ?? "none";
+      levels[key] = stored.get(key) ?? defaultLevelForRole(session.role, key);
     }
     return levels;
   },

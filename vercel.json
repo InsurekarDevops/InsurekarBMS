@@ -13,7 +13,7 @@
     },
     {
       "path": "/api/cron/attendance-snapshot-purge",
-      "schedule": "0 2 15 * *"
+      "schedule": "0 2 * * *"
     }
   ]
 }

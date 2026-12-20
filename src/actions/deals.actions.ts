@@ -480,7 +480,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
     // 7. Create the deal and every dependent row atomically. A partial save
     // (deal without its policies / instalments / travel posting) is worse than
     // a clean failure, so everything happens inside one transaction.
-    const dealDate = parsed.dealDate ?? todayInKarachi();
+    const dealDate = todayInKarachi();
     // Old app tagged every instalment to the policy start year (fallback
     // current year). Prefer the explicit policy start date, then deal date.
     const paymentYear = Number(
@@ -1266,12 +1266,22 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
       }
     }
 
+    const canEditFinancials =
+      scope.role === "admin" || scope.role === "management" || scope.role === "accounts";
     const gross = new Decimal(parsed.grossPremium);
     const net = new Decimal(parsed.netPremium);
-    const commPct = new Decimal(parsed.commissionPercentage);
-    const mktPct = new Decimal(parsed.marketingBudgetPercentage);
-    const loading = new Decimal(parsed.loading);
-    const b2bComm = new Decimal(parsed.b2bCommission);
+    const commPct = new Decimal(
+      canEditFinancials ? parsed.commissionPercentage : (existing.commissionPercentage ?? "0"),
+    );
+    const mktPct = new Decimal(
+      canEditFinancials
+        ? parsed.marketingBudgetPercentage
+        : (existing.marketingBudgetPercentage ?? "0"),
+    );
+    const loading = new Decimal(canEditFinancials ? parsed.loading : (existing.loading ?? "0"));
+    const b2bComm = new Decimal(
+      canEditFinancials ? parsed.b2bCommission : (existing.b2bCommission ?? "0"),
+    );
 
     // A premium change must not silently diverge from the payment plan or the
     // receivable already raised against the old figure.

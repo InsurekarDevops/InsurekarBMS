@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { accountsAuditLog, deals, payables, payments, receivables, taxRecords } from "@/db/schema";
 import {
-  assertManagementOrAdmin,
+  assertAccountsOrAbove,
   assertPermission,
   getServerVisibilityScope,
 } from "@/lib/rbac";
@@ -48,7 +48,7 @@ const CreatePayableSchema = z.object({
 /** Create a manual payable entry (Admin/Management only). */
 export async function createPayableAction(input: z.input<typeof CreatePayableSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = CreatePayableSchema.parse(input);
     const amount = new Decimal(parsed.originalAmount);
 
@@ -109,7 +109,7 @@ export async function recordPayablePaymentAction(
   input: z.input<typeof RecordPayablePaymentSchema>,
 ) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = RecordPayablePaymentSchema.parse(input);
     const amount = new Decimal(parsed.amount);
 
@@ -225,7 +225,7 @@ const RecordTaxPaymentSchema = z.object({
 /** Record a tax/WHT payment. Admin/Management only (company-wide ledger). */
 export async function recordTaxPaymentAction(input: z.input<typeof RecordTaxPaymentSchema>) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertAccountsOrAbove();
     const parsed = RecordTaxPaymentSchema.parse(input);
     const amount = new Decimal(parsed.amount);
 

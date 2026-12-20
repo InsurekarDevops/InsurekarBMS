@@ -7,6 +7,7 @@ import {
   deals,
   exGratiaPayments,
   payrollRuns,
+  payslips,
   profiles,
   reimbursements,
   teams,
@@ -43,9 +44,14 @@ export default async function HrmsEmployeeCostPage() {
         .from(deals)
         .where(isNull(deals.deletedAt)),
       db.select({ id: dealStages.id, isLost: dealStages.isLost }).from(dealStages),
-      db
-        .select({ profileId: payrollRuns.profileId, netSalary: payrollRuns.netSalary })
-        .from(payrollRuns),
+      Promise.all([
+        db
+          .select({ profileId: payrollRuns.profileId, netSalary: payrollRuns.netSalary })
+          .from(payrollRuns),
+        db
+          .select({ profileId: payslips.profileId, netSalary: payslips.netPay })
+          .from(payslips),
+      ]).then(([legacy, hrms]) => [...legacy, ...hrms]),
       db
         .select({ assignedTo: assets.assignedTo, purchaseCost: assets.purchaseCost })
         .from(assets),

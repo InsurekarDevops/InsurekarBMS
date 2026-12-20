@@ -103,6 +103,8 @@ export const expenses = pgTable("expenses", {
   paymentDate: date("payment_date"),
   expenseDate: date("expense_date").notNull(),
   attachmentUrl: text("attachment_url"),
+  paymentProofUrl: text("payment_proof_url"),
+  partialReason: text("partial_reason"),
   approvalStatus: text("approval_status").notNull().default("approved"),
   approvedBy: uuid("approved_by").references(() => profiles.id, { onDelete: "set null" }),
   createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),

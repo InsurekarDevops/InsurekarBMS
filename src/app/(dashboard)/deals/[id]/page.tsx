@@ -317,7 +317,9 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
           remarks: t.remarks,
           paymentDestination: t.paymentDestination,
         })),
-        ...legacyTransferRows.map((t) => ({
+        ...legacyTransferRows
+          .filter((t) => !transferRows.some((nt) => nt.id === t.id))
+          .map((t) => ({
           id: t.id,
           transferDate: toDateInput(t.transferDate),
           transferMode: "bank_transfer",
@@ -395,19 +397,58 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         underwrittenPremium: deal.underwrittenPremium,
         basePercentage: deal.basePercentage,
         taggedPremium: deal.taggedPremium,
-        commissionPercentage: deal.commissionPercentage,
-        marketingBudgetPercentage: deal.marketingBudgetPercentage,
-        loading: deal.loading,
-        b2bCommission: deal.b2bCommission,
-        b2bTakerName: deal.b2bTakerName,
-        commissionBeforeTax: deal.commissionBeforeTax,
-        commissionTax: deal.commissionTax,
-        commissionAfterTax: deal.commissionAfterTax,
-        marketingBeforeTax: deal.marketingBeforeTax,
-        marketingTax: deal.marketingTax,
-        marketingAfterTax: deal.marketingAfterTax,
-        totalIncome: deal.totalIncome,
-        incomePercentage: deal.incomePercentage,
+        commissionPercentage:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.commissionPercentage
+            : "0",
+        marketingBudgetPercentage:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.marketingBudgetPercentage
+            : "0",
+        loading:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.loading
+            : "0",
+        b2bCommission:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.b2bCommission
+            : "0",
+        b2bTakerName:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.b2bTakerName
+            : null,
+        commissionBeforeTax:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.commissionBeforeTax
+            : "0",
+        commissionTax:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.commissionTax
+            : "0",
+        commissionAfterTax:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.commissionAfterTax
+            : "0",
+        marketingBeforeTax:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.marketingBeforeTax
+            : "0",
+        marketingTax:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.marketingTax
+            : "0",
+        marketingAfterTax:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.marketingAfterTax
+            : "0",
+        totalIncome:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.totalIncome
+            : "0",
+        incomePercentage:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? deal.incomePercentage
+            : "0",
         wonDate: toDateInput(deal.wonDate) || null,
         lostReason: deal.lostReason ?? null,
         city: deal.city ?? null,
@@ -443,10 +484,22 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         amount: i.amount,
         grossPremium: i.grossPremium,
         netPremium: i.netPremium,
-        loading: i.loading,
-        commission: i.commission,
-        marketingBudget: i.marketingBudget,
-        b2bCommission: i.b2bCommission,
+        loading:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? i.loading
+            : "0",
+        commission:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? i.commission
+            : "0",
+        marketingBudget:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? i.marketingBudget
+            : "0",
+        b2bCommission:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? i.b2bCommission
+            : "0",
         paidAmount: i.paidAmount,
         paidDate: toDateInput(i.paidDate) || null,
         paymentStatus: i.paymentStatus,

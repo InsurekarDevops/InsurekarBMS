@@ -25,6 +25,7 @@ export type AttachmentFolder =
   | "expenses"
   | "refunds"
   | "reimbursements"
+  | "attendance"
   | "general";
 
 function scopedTeamIds(scope: ServerVisibilityScope): string[] {
@@ -192,6 +193,15 @@ export async function assertFolderAccess(
         if (owner?.teamId && scope.ledTeamIds.includes(owner.teamId)) return;
       }
       throw new Error("Forbidden: Access denied to this refund's documents.");
+    }
+
+    case "attendance": {
+      // Attendance snapshots (keyed attendance/<YYYY-MM>/<recordId>.<ext>) are
+      // private audit evidence: Admin and Management only.
+      if (scope.role !== "admin" && scope.role !== "management") {
+        throw new Error("Forbidden: Access denied to attendance snapshots.");
+      }
+      return;
     }
 
     case "general": {

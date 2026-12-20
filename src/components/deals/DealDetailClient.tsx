@@ -1065,31 +1065,41 @@ export function DealDetailClient({
               label="Net Premium (all instalments)"
               value={fmtPKR(planSummary.netAll.toNumber())}
             />
-            <SummaryBox label="B2B Commission" value={fmtPKR(planSummary.b2b.toNumber())} />
             <SummaryBox label="Tagged Premium" value={fmtPKR(planSummary.tagged.toNumber())} />
-            <SummaryBox
-              label="Commission Before Tax"
-              value={fmtPKR(planSummary.commBefore.toNumber())}
-            />
-            <SummaryBox
-              label="Commission Tax (17%)"
-              value={fmtPKR(planSummary.commTax.toNumber())}
-            />
-            <SummaryBox
-              label="Commission After Tax"
-              value={fmtPKR(planSummary.commAfter.toNumber())}
-            />
-            <SummaryBox
-              label="Marketing Before Tax"
-              value={fmtPKR(planSummary.mktBefore.toNumber())}
-            />
-            <SummaryBox label="Marketing Tax (9%)" value={fmtPKR(planSummary.mktTax.toNumber())} />
-            <SummaryBox
-              label="Marketing After Tax"
-              value={fmtPKR(planSummary.mktAfter.toNumber())}
-            />
-            <SummaryBox label="Loading" value={fmtPKR(planSummary.loading.toNumber())} />
-            <SummaryBox label="Total Income" value={fmtPKR(planSummary.totalIncome.toNumber())} />
+            {(canManage || userRole === "accounts") && (
+              <>
+                <SummaryBox label="B2B Commission" value={fmtPKR(planSummary.b2b.toNumber())} />
+                <SummaryBox
+                  label="Commission Before Tax"
+                  value={fmtPKR(planSummary.commBefore.toNumber())}
+                />
+                <SummaryBox
+                  label="Commission Tax (17%)"
+                  value={fmtPKR(planSummary.commTax.toNumber())}
+                />
+                <SummaryBox
+                  label="Commission After Tax"
+                  value={fmtPKR(planSummary.commAfter.toNumber())}
+                />
+                <SummaryBox
+                  label="Marketing Before Tax"
+                  value={fmtPKR(planSummary.mktBefore.toNumber())}
+                />
+                <SummaryBox
+                  label="Marketing Tax (9%)"
+                  value={fmtPKR(planSummary.mktTax.toNumber())}
+                />
+                <SummaryBox
+                  label="Marketing After Tax"
+                  value={fmtPKR(planSummary.mktAfter.toNumber())}
+                />
+                <SummaryBox label="Loading" value={fmtPKR(planSummary.loading.toNumber())} />
+                <SummaryBox
+                  label="Total Income"
+                  value={fmtPKR(planSummary.totalIncome.toNumber())}
+                />
+              </>
+            )}
           </div>
 
           {rows.length > 0 && planSummary.grossAll.minus(recognized.gross).abs().gt("0.01") && (

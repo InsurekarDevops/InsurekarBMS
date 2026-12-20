@@ -38,8 +38,16 @@ export async function upsertUserPermissionAction(input: z.infer<typeof UpsertPer
         where: eq(userRoles.userId, parsed.userId),
         columns: { role: true },
       });
-      if (!targetRole || (targetRole.role !== "team_lead" && targetRole.role !== "do")) {
-        throw new Error("Forbidden: Management can only manage Team Lead and DO permissions.");
+      if (
+        !targetRole ||
+        (targetRole.role !== "team_lead" &&
+          targetRole.role !== "do" &&
+          targetRole.role !== "operation" &&
+          targetRole.role !== "accounts")
+      ) {
+        throw new Error(
+          "Forbidden: Management can only manage Team Lead, DO, Operation, and Accounts permissions.",
+        );
       }
     }
 

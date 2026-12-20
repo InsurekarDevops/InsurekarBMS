@@ -8,7 +8,6 @@ import {
   assets,
   dealStages,
   deals,
-  employeeAttendance,
   employeeDependents,
   employeeDocuments,
   employeeExpenses,
@@ -33,7 +32,6 @@ export const dynamic = "force-dynamic";
 const VALID_SECTIONS: HrmsSection[] = [
   "employees",
   "expenses",
-  "attendance",
   "payroll",
   "asset-requests",
   "performance",
@@ -53,7 +51,8 @@ const SECTION_ROLES: Record<
 > = {
   employees: ["admin", "management", "team_lead", "accounts"],
   expenses: ["admin", "management", "team_lead", "do", "operation", "accounts"],
-  attendance: ["admin", "management", "do", "operation", "accounts"],
+  // Attendance is served by the dedicated /hrms/attendance clock-in page.
+  attendance: [],
   payroll: ["admin", "management", "team_lead", "do", "operation", "accounts"],
   "asset-requests": ["admin", "management", "team_lead", "do", "operation", "accounts"],
   performance: ["admin", "management", "team_lead", "do", "operation", "accounts"],
@@ -94,14 +93,6 @@ export default async function HrmsSectionPage({
           .from(employeeExpenses)
           .orderBy(desc(employeeExpenses.createdAt))
           .limit(200)
-      : [];
-  const allAttendance: (typeof employeeAttendance.$inferSelect)[] =
-    sectionKey === "attendance"
-      ? await db
-          .select()
-          .from(employeeAttendance)
-          .orderBy(desc(employeeAttendance.attendanceDate))
-          .limit(5000)
       : [];
   const allLoansPerks: (typeof employeeLoansPerks.$inferSelect)[] =
     sectionKey === "payroll"
@@ -483,19 +474,7 @@ export default async function HrmsSectionPage({
             netPay: slip.netPay,
             notes: slip.notes,
           }))}
-        attendance={allAttendance
-          .filter((a) => allowedIds.has(a.profileId))
-          .map((a) => ({
-            id: a.id,
-            profileId: a.profileId,
-            employeeName: nameMap.get(a.profileId) ?? "Unknown",
-            attendanceDate: a.attendanceDate,
-            checkInTime: a.checkInTime,
-            status: a.status,
-            notes: a.notes,
-            markedByName: a.markedBy ? (nameMap.get(a.markedBy) ?? null) : null,
-            createdAt: a.createdAt.toISOString(),
-          }))}
+        attendance={[]}
         loansPerks={allLoansPerks
           .filter((l) =>
             canSeeSalary ? allowedIds.has(l.profileId) : l.profileId === session.profileId,

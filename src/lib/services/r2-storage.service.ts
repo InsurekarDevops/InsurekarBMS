@@ -17,6 +17,7 @@ export const ALLOWED_FOLDERS = [
   "employees",
   "reimbursements",
   "general",
+  "attendance",
 ] as const;
 
 export type R2Folder = (typeof ALLOWED_FOLDERS)[number];

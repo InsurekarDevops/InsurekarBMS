@@ -1,10 +1,19 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { attendanceCorrections, attendanceRecords, profiles } from "@/db/schema";
+import {
+  attendanceAccessLogs,
+  attendanceCorrections,
+  attendanceRecords,
+  profiles,
+} from "@/db/schema";
 import { requireSession } from "@/lib/rbac";
 import { todayInKarachi } from "@/lib/notifications";
 import { toDateInput } from "@/lib/format";
-import { AttendanceClient, type AdminAttendanceRow } from "@/components/hrms/AttendanceClient";
+import { resolveEffectiveAttendanceStatus } from "@/lib/services/attendance.service";
+import {
+  AttendanceClient,
+  type AdminAttendanceRow,
+} from "@/components/hrms/AttendanceClient";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +50,19 @@ export default async function HrmsAttendancePage() {
       : Promise.resolve([]),
   ]);
 
+  if (isManager) {
+    // Manager sheet views (IP, device, location, status) are themselves audited.
+    try {
+      await db.insert(attendanceAccessLogs).values({
+        actorId: session.profileId,
+        action: "view_records",
+        attendanceRecordId: null,
+      });
+    } catch (err) {
+      console.error("[attendance] failed to record view_records access log:", err);
+    }
+  }
+
   const profileMap = new Map(allProfiles.map((p) => [p.id, p.fullName || p.email]));
   const corrByRecord = new Map<string, AdminAttendanceRow["corrections"]>();
   for (const c of allCorrections) {
@@ -56,23 +78,27 @@ export default async function HrmsAttendancePage() {
     corrByRecord.set(c.attendanceRecordId, list);
   }
 
-  const adminRows: AdminAttendanceRow[] = allRecords.map((r) => ({
-    id: r.id,
-    employeeName: profileMap.get(r.employeeId) ?? "Employee",
-    attendanceDate: toDateInput(r.attendanceDate),
-    clockInAt: r.clockInAt.toISOString(),
-    branchName: r.branchName,
-    latitude: r.latitude,
-    longitude: r.longitude,
-    accuracyMeters: r.accuracyMeters,
-    distanceMeters: r.distanceMeters,
-    verificationStatus: r.verificationStatus,
-    publicIp: r.publicIp,
-    userAgent: r.userAgent,
-    hasSnapshot: Boolean(r.snapshotR2Key),
-    snapshotPurgedAt: r.snapshotPurgedAt ? r.snapshotPurgedAt.toISOString() : null,
-    corrections: corrByRecord.get(r.id) ?? [],
-  }));
+  const adminRows: AdminAttendanceRow[] = allRecords.map((r) => {
+    const corrections = corrByRecord.get(r.id) ?? [];
+    return {
+      id: r.id,
+      employeeName: profileMap.get(r.employeeId) ?? "Employee",
+      attendanceDate: toDateInput(r.attendanceDate),
+      clockInAt: r.clockInAt.toISOString(),
+      branchName: r.branchName,
+      latitude: r.latitude,
+      longitude: r.longitude,
+      accuracyMeters: r.accuracyMeters,
+      distanceMeters: r.distanceMeters,
+      verificationStatus: r.verificationStatus,
+      publicIp: r.publicIp,
+      userAgent: r.userAgent,
+      hasSnapshot: Boolean(r.snapshotR2Key),
+      snapshotPurgedAt: r.snapshotPurgedAt ? r.snapshotPurgedAt.toISOString() : null,
+      effectiveStatus: resolveEffectiveAttendanceStatus(corrections),
+      corrections,
+    };
+  });
 
   return (
     <AttendanceClient

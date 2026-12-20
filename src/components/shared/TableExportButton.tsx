@@ -28,6 +28,8 @@ interface TableExportButtonProps {
   columns: ExportColumn[];
   rows: Record<string, string | number | null | undefined>[];
   dateKey?: string;
+  /** Optional server-side audit hook awaited before a file is generated. */
+  onExport?: () => void | Promise<void>;
 }
 
 export function TableExportButton({
@@ -36,6 +38,7 @@ export function TableExportButton({
   columns,
   rows,
   dateKey,
+  onExport,
 }: TableExportButtonProps) {
   const [open, setOpen] = useState(false);
   const [period, setPeriod] = useState<"all" | "month" | "range">("all");
@@ -61,28 +64,36 @@ export function TableExportButton({
 
   const handleExcel = async () => {
     setBusy(true);
-    await exportToStyledExcel({
-      filename,
-      sheetName: title.slice(0, 30),
-      columns,
-      rows: getFilteredRows(),
-    });
-    setBusy(false);
-    setOpen(false);
+    try {
+      await onExport?.();
+      await exportToStyledExcel({
+        filename,
+        sheetName: title.slice(0, 30),
+        columns,
+        rows: getFilteredRows(),
+      });
+    } finally {
+      setBusy(false);
+      setOpen(false);
+    }
   };
 
   const handlePdf = async () => {
     setBusy(true);
-    const filtered = getFilteredRows();
-    await exportToBrandedPdf({
-      filename,
-      title,
-      subtitle: `${filtered.length} records`,
-      columns,
-      rows: filtered,
-    });
-    setBusy(false);
-    setOpen(false);
+    try {
+      await onExport?.();
+      const filtered = getFilteredRows();
+      await exportToBrandedPdf({
+        filename,
+        title,
+        subtitle: `${filtered.length} records`,
+        columns,
+        rows: filtered,
+      });
+    } finally {
+      setBusy(false);
+      setOpen(false);
+    }
   };
 
   return (

@@ -52,7 +52,17 @@ export default async function TargetsPage({
   const now = new Date();
   const currentMonth = monthValue(now.getFullYear(), now.getMonth());
   const requested = typeof params.month === "string" ? params.month : "";
-  const selectedMonth = months.some((m) => m.value === requested) ? requested : currentMonth;
+  const isValidMonth = /^\d{4}-(0[1-9]|1[0-2])-01$/.test(requested);
+  const selectedMonth = isValidMonth ? requested : currentMonth;
+  if (isValidMonth && !months.some((m) => m.value === selectedMonth)) {
+    const [ry, rm] = selectedMonth.split("-").map(Number);
+    const rd = new Date(ry, rm - 1, 1);
+    months.push({
+      value: selectedMonth,
+      label: rd.toLocaleString("en-US", { month: "long", year: "numeric" }),
+    });
+    months.sort((a, b) => a.value.localeCompare(b.value));
+  }
 
   const [year, month] = selectedMonth.split("-").map(Number);
   const monthStart = new Date(year, month - 1, 1);

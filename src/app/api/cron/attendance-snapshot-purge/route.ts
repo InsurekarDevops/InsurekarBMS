@@ -1,26 +1,39 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, isNotNull, lt } from "drizzle-orm";
+import { and, asc, eq, isNotNull, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { attendanceRecords } from "@/db/schema";
+import { todayInKarachi } from "@/lib/notifications";
 import { deleteObjectFromR2 } from "@/lib/services/r2-storage.service";
 
 export const dynamic = "force-dynamic";
 
+/** Snapshot retention: records older than this many PKT business days are purged. */
+export const ATTENDANCE_SNAPSHOT_RETENTION_DAYS = 45;
+const BATCH_LIMIT = 1000;
+
+function shiftBusinessDate(dateStr: string, days: number): string {
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, (month ?? 1) - 1, (day ?? 1) + days));
+  return shifted.toISOString().slice(0, 10);
+}
+
 /**
- * Scheduled monthly purge (intended for the 15th of each month).
- * Permanently destroys attendance snapshots from previous months / older than 45 days
- * from private R2 storage while preserving the append-only attendance ledger rows.
+ * Daily cron: permanently destroys attendance snapshots whose business date is
+ * older than the 45-day PKT retention window, while preserving the append-only
+ * attendance ledger rows (only snapshot_r2_key / snapshot_purged_at change).
+ *
+ * Fails closed: refuses to run unless CRON_SECRET is configured and matches.
  */
 export async function GET(req: NextRequest) {
-  const authHeader = req.headers.get("authorization");
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && authHeader !== `Bearer ${cronSecret}`) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) {
+    return NextResponse.json({ error: "CRON_SECRET is not configured." }, { status: 503 });
+  }
+  if (req.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  // Cutoff: 1st of current month (purges all previous months' photos when run on the 15th)
-  const now = new Date();
-  const firstOfCurrentMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}-01`;
+  const cutoffDate = shiftBusinessDate(todayInKarachi(), -ATTENDANCE_SNAPSHOT_RETENTION_DAYS);
 
   const targets = await db
     .select({ id: attendanceRecords.id, snapshotR2Key: attendanceRecords.snapshotR2Key })
@@ -28,9 +41,11 @@ export async function GET(req: NextRequest) {
     .where(
       and(
         isNotNull(attendanceRecords.snapshotR2Key),
-        lt(attendanceRecords.attendanceDate, firstOfCurrentMonth),
+        lt(attendanceRecords.attendanceDate, cutoffDate),
       ),
-    );
+    )
+    .orderBy(asc(attendanceRecords.clockInAt))
+    .limit(BATCH_LIMIT);
 
   let purged = 0;
   let failed = 0;
@@ -41,7 +56,7 @@ export async function GET(req: NextRequest) {
       await db
         .update(attendanceRecords)
         .set({ snapshotR2Key: null, snapshotPurgedAt: new Date() })
-        .where(and(isNotNull(attendanceRecords.snapshotR2Key), lt(attendanceRecords.attendanceDate, firstOfCurrentMonth)));
+        .where(eq(attendanceRecords.id, row.id));
       purged++;
     } catch {
       failed++;
@@ -50,7 +65,8 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     ok: true,
-    cutoffDate: firstOfCurrentMonth,
+    cutoffDate,
+    retentionDays: ATTENDANCE_SNAPSHOT_RETENTION_DAYS,
     purged,
     failed,
   });

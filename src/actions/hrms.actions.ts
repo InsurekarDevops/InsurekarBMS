@@ -2,14 +2,15 @@
 
 import { revalidatePath } from "next/cache";
 import Decimal from "decimal.js";
-import { and, eq, gte, lt, ne, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
   assetAssignments,
   assetRequests,
   assets,
-  employeeAttendance,
+  attendanceCorrections,
+  attendanceRecords,
   employeeDependents,
   employeeExpenses,
   employeeLoansPerks,
@@ -33,6 +34,10 @@ import {
   requireSession,
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
+import {
+  absentDayWeight,
+  resolveEffectiveAttendanceStatus,
+} from "@/lib/services/attendance.service";
 import {
   computeQueryDueAt,
   QUERY_DEPARTMENTS,
@@ -620,21 +625,54 @@ export async function generatePayrollRunAction(input: {
       throw new Error("Validation: No employees are available for this payroll period.");
     }
 
+    // Payroll reads the live append-only attendance ledger (one clock-in row per
+    // employee per PKT business date), with the latest Admin/Management
+    // correction (if any) overriding the default "present" effective status.
     const attendanceRows = await db
-      .select({ profileId: employeeAttendance.profileId, status: employeeAttendance.status })
-      .from(employeeAttendance)
+      .select({
+        recordId: attendanceRecords.id,
+        profileId: attendanceRecords.employeeId,
+      })
+      .from(attendanceRecords)
       .where(
         and(
-          gte(employeeAttendance.attendanceDate, start),
-          lt(employeeAttendance.attendanceDate, end),
+          gte(attendanceRecords.attendanceDate, start),
+          lt(attendanceRecords.attendanceDate, end),
         ),
       );
 
+    const recordIds = attendanceRows.map((row) => row.recordId);
+    const correctionRows =
+      recordIds.length > 0
+        ? await db
+            .select({
+              attendanceRecordId: attendanceCorrections.attendanceRecordId,
+              newStatus: attendanceCorrections.newStatus,
+              createdAt: attendanceCorrections.createdAt,
+            })
+            .from(attendanceCorrections)
+            .where(inArray(attendanceCorrections.attendanceRecordId, recordIds))
+        : [];
+
+    const correctionsByRecord = new Map<
+      string,
+      { newStatus: string; createdAt: Date }[]
+    >();
+    for (const correction of correctionRows) {
+      const list = correctionsByRecord.get(correction.attendanceRecordId) ?? [];
+      list.push({ newStatus: correction.newStatus, createdAt: correction.createdAt });
+      correctionsByRecord.set(correction.attendanceRecordId, list);
+    }
+
     const absentDaysByProfile = new Map<string, Decimal>();
     for (const row of attendanceRows) {
-      if (row.status !== "absent" && row.status !== "half_day") continue;
+      const effectiveStatus = resolveEffectiveAttendanceStatus(
+        correctionsByRecord.get(row.recordId) ?? [],
+      );
+      const weight = absentDayWeight(effectiveStatus);
+      if (weight === 0) continue;
       const current = absentDaysByProfile.get(row.profileId) ?? new Decimal(0);
-      absentDaysByProfile.set(row.profileId, current.plus(row.status === "absent" ? 1 : 0.5));
+      absentDaysByProfile.set(row.profileId, current.plus(weight));
     }
 
     const loanRows = await db
@@ -938,137 +976,24 @@ export async function deleteAssetRequestAction(input: { requestId: string }) {
   });
 }
 
-export async function markAttendanceAction(input: {
-  profileId?: string;
-  attendanceDate: string;
-  status: "present" | "absent" | "leave" | "half_day";
-  checkInTime?: string;
-  notes?: string;
-}) {
+/**
+ * Legacy attendance write paths are disabled: public.employee_attendance is a
+ * migration-era archive only. Live clock-ins go through /hrms/attendance and
+ * corrections go through attendance.actions.
+ */
+export async function markAttendanceAction(_input?: unknown) {
   return safeActionHandler(async () => {
-    const session = await requireSession();
-    const parsed = z
-      .object({
-        profileId: z.string().uuid().optional(),
-        attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Use YYYY-MM-DD"),
-        status: z.enum(["present", "absent", "leave", "half_day"]),
-        checkInTime: z
-          .string()
-          .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Validation: Use HH:MM")
-          .optional()
-          .or(z.literal("")),
-        notes: z.string().trim().max(300).optional(),
-      })
-      .parse(input);
-
-    const targetProfileId = parsed.profileId ?? session.profileId;
-    const todayIso = todayInKarachi();
-
-    // Attendance role matrix:
-    //   admin       - mark anyone (today or past), correct and delete
-    //   management  - read-only
-    //   team_lead   - no attendance access (client brief)
-    //   do          - mark own attendance for today only, view own only
-    if (session.role === "management") {
-      throw new Error("Forbidden: Your role has read-only access to attendance.");
-    }
-    if (session.role === "team_lead") {
-      throw new Error("Forbidden: Attendance is not available for your role.");
-    }
-    if (parsed.attendanceDate > todayIso) {
-      throw new Error("Validation: Attendance cannot be marked for a future date.");
-    }
-    if (session.role === "do") {
-      if (targetProfileId !== session.profileId) {
-        throw new Error("Forbidden: You can only mark your own attendance.");
-      }
-      if (parsed.attendanceDate !== todayIso) {
-        throw new Error("Forbidden: Only Admin can mark attendance for another date.");
-      }
-    }
-    if (session.role === "admin" && targetProfileId !== session.profileId) {
-      const target = await db.query.profiles.findFirst({
-        where: eq(profiles.id, targetProfileId),
-        columns: { id: true },
-      });
-      if (!target) throw new Error("Not Found: Employee does not exist.");
-    }
-
-    const nowTime = new Date().toTimeString().slice(0, 5);
-    const checkInTime =
-      parsed.status === "present" || parsed.status === "half_day"
-        ? parsed.checkInTime || (parsed.attendanceDate === todayIso ? nowTime : null)
-        : null;
-
-    // Once a day is marked only Admin may correct it. Management, Team Leads
-    // and DOs cannot overwrite an existing record.
-    const existing = await db.query.employeeAttendance.findFirst({
-      where: and(
-        eq(employeeAttendance.profileId, targetProfileId),
-        eq(employeeAttendance.attendanceDate, parsed.attendanceDate),
-      ),
-      columns: { id: true },
-    });
-    const canOverride = session.role === "admin";
-    if (existing && !canOverride) {
-      throw new Error(
-        "Forbidden: Attendance is already marked for this date. Only Admin can change it.",
-      );
-    }
-
-    await db
-      .insert(employeeAttendance)
-      .values({
-        profileId: targetProfileId,
-        attendanceDate: parsed.attendanceDate,
-        checkInTime,
-        status: parsed.status,
-        notes: parsed.notes || null,
-        markedBy: session.profileId,
-      })
-      .onConflictDoUpdate({
-        target: [employeeAttendance.profileId, employeeAttendance.attendanceDate],
-        set: {
-          checkInTime,
-          status: parsed.status,
-          notes: parsed.notes || null,
-          markedBy: session.profileId,
-        },
-      });
-
-    revalidatePath("/hrms");
-    revalidatePath("/hrms/attendance");
-    return { saved: true, checkInTime, wasUpdate: Boolean(existing) };
+    await requireSession();
+    throw new Error(
+      "Forbidden: Legacy attendance marking is disabled. Use the Attendance clock-in page.",
+    );
   });
 }
 
-export async function deleteAttendanceAction(input: { profileId: string; attendanceDate: string }) {
+export async function deleteAttendanceAction(_input?: unknown) {
   return safeActionHandler(async () => {
-    await assertAdmin();
-    const parsed = z
-      .object({
-        profileId: z.string().uuid("Validation: Invalid employee ID"),
-        attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Use YYYY-MM-DD"),
-      })
-      .parse(input);
-
-    const deleted = await db
-      .delete(employeeAttendance)
-      .where(
-        and(
-          eq(employeeAttendance.profileId, parsed.profileId),
-          eq(employeeAttendance.attendanceDate, parsed.attendanceDate),
-        ),
-      )
-      .returning({ id: employeeAttendance.id });
-
-    if (deleted.length === 0) {
-      throw new Error("Not Found: No attendance record exists for that day.");
-    }
-
-    revalidatePath("/hrms");
-    revalidatePath("/hrms/attendance");
-    return { deleted: true };
+    await requireSession();
+    throw new Error("Forbidden: Legacy attendance records are read-only.");
   });
 }
 

@@ -2,7 +2,14 @@ import { z } from "zod";
 
 export type DealCreatorRole = "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
 
-export const DealCreatorRoleSchema = z.enum(["admin", "management", "team_lead", "do"]);
+export const DealCreatorRoleSchema = z.enum([
+  "admin",
+  "management",
+  "team_lead",
+  "do",
+  "operation",
+  "accounts",
+]);
 
 export interface DealProducerDecision {
   /** DO the deal's production belongs to (`null` = unassigned). */
@@ -31,7 +38,7 @@ export function resolveDealProducer(params: {
   profileId: string;
   requestedDoId?: string | null;
 }): DealProducerDecision {
-  if (params.role === "do") {
+  if (params.role === "do" || params.role === "operation" || params.role === "accounts") {
     return { assignedDoId: params.profileId, validateTeam: false };
   }
 

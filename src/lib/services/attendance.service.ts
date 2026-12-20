@@ -24,7 +24,16 @@ export type GeofenceEvaluation =
 
 const EARTH_RADIUS_M = 6_371_000;
 export const GPS_ACCURACY_THRESHOLD_M = 100;
+/** Weak-accuracy fixes are accepted only within this multiple of the branch radius. */
+export const WEAK_GPS_RADIUS_MULTIPLIER = 2;
 export const MAX_SNAPSHOT_BYTES = 3 * 1024 * 1024; // 3 MB
+
+export const ATTENDANCE_CORRECTION_STATUSES = ["present", "absent", "half_day", "leave"] as const;
+export type AttendanceCorrectionStatus = (typeof ATTENDANCE_CORRECTION_STATUSES)[number];
+
+export function isAttendanceCorrectionStatus(value: string): value is AttendanceCorrectionStatus {
+  return (ATTENDANCE_CORRECTION_STATUSES as readonly string[]).includes(value);
+}
 
 export function haversineMeters(
   lat1: number,
@@ -47,7 +56,9 @@ export function haversineMeters(
 
 /**
  * Evaluates an employee's GPS coordinates against all active office branches.
- * Nearest active branch wins.
+ * Nearest active branch wins. A weak fix (accuracy > 100 m) is never a free
+ * pass: it is accepted only within `WEAK_GPS_RADIUS_MULTIPLIER` × the branch
+ * radius, and is flagged for management review.
  */
 export function evaluateGeofence(
   latitude: number,
@@ -78,11 +89,20 @@ export function evaluateGeofence(
   const roundedDist = Math.round(nearestDist);
 
   if (accuracyMeters > GPS_ACCURACY_THRESHOLD_M) {
+    const weakLimit = nearest.radiusMeters * WEAK_GPS_RADIUS_MULTIPLIER;
+    if (nearestDist <= weakLimit) {
+      return {
+        allowed: true,
+        status: "flagged_weak_gps",
+        branch: nearest,
+        distanceMeters: roundedDist,
+      };
+    }
     return {
-      allowed: true,
-      status: "flagged_weak_gps",
+      allowed: false,
       branch: nearest,
       distanceMeters: roundedDist,
+      error: `Validation: Location accuracy is too low (${Math.round(accuracyMeters)} m) and you are ${roundedDist} m from ${nearest.name}. Move within ${Math.round(weakLimit)} m of the office or enable precise location, then retry.`,
     };
   }
 
@@ -140,23 +160,106 @@ export function decodeAndValidateSnapshot(dataUrl: string): {
   };
 }
 
-/** Computes a tamper-evident hash chain linking each attendance event to the previous one. */
-export function computeAttendanceRecordHash(params: {
+/**
+ * Every field that identifies a clock-in is covered by the record hash, so any
+ * direct database edit to IP / location / device / verification / snapshot
+ * pointer breaks the chain (on top of the immutability trigger).
+ */
+export interface AttendanceHashPayload {
+  id: string;
   prevHash: string;
   employeeId: string;
   attendanceDate: string;
   clockInIso: string;
-  snapshotSha256: string;
-}): string {
-  return createHash("sha256")
-    .update(
-      [
-        params.prevHash,
-        params.employeeId,
-        params.attendanceDate,
-        params.clockInIso,
-        params.snapshotSha256,
-      ].join("|"),
-    )
-    .digest("hex");
+  branchId: string | null;
+  branchName: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  accuracyMeters: number | null;
+  distanceMeters: number | null;
+  verificationStatus: string;
+  publicIp: string | null;
+  userAgent: string | null;
+  snapshotSha256: string | null;
+  snapshotR2Key: string | null;
+}
+
+export interface ChainedAttendanceRecord extends AttendanceHashPayload {
+  recordHash: string;
+}
+
+/** Computes a tamper-evident hash linking a clock-in record to the previous one. */
+export function computeAttendanceRecordHash(params: AttendanceHashPayload): string {
+  const canonical = [
+    params.prevHash,
+    params.id,
+    params.employeeId,
+    params.attendanceDate,
+    params.clockInIso,
+    params.branchId ?? "",
+    params.branchName ?? "",
+    params.latitude === null ? "" : String(params.latitude),
+    params.longitude === null ? "" : String(params.longitude),
+    params.accuracyMeters === null ? "" : String(params.accuracyMeters),
+    params.distanceMeters === null ? "" : String(params.distanceMeters),
+    params.verificationStatus,
+    params.publicIp ?? "",
+    params.userAgent ?? "",
+    params.snapshotSha256 ?? "",
+    params.snapshotR2Key ?? "",
+  ];
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex");
+}
+
+/**
+ * Verifies a chronologically ordered attendance ledger: each record must point
+ * at the previous record's hash and recompute to its stored hash.
+ */
+export function verifyAttendanceChain(records: readonly ChainedAttendanceRecord[]): {
+  valid: boolean;
+  brokenRecordId: string | null;
+} {
+  let prev = "GENESIS";
+  for (const record of records) {
+    if (record.prevHash !== prev) {
+      return { valid: false, brokenRecordId: record.id };
+    }
+    if (computeAttendanceRecordHash(record) !== record.recordHash) {
+      return { valid: false, brokenRecordId: record.id };
+    }
+    prev = record.recordHash;
+  }
+  return { valid: true, brokenRecordId: null };
+}
+
+export interface AttendanceCorrectionLike {
+  newStatus: string;
+  createdAt: Date | string;
+}
+
+/**
+ * Effective status = the most recent valid correction, otherwise "present"
+ * (the employee did clock in). Ordering is by correction timestamp.
+ */
+export function resolveEffectiveAttendanceStatus(
+  corrections: readonly AttendanceCorrectionLike[],
+): AttendanceCorrectionStatus {
+  let latest: AttendanceCorrectionStatus | null = null;
+  let latestTime = -Infinity;
+  for (const correction of corrections) {
+    if (!isAttendanceCorrectionStatus(correction.newStatus)) continue;
+    const time = new Date(correction.createdAt).getTime();
+    if (latest === null || time >= latestTime) {
+      latest = correction.newStatus;
+      latestTime = time;
+    }
+  }
+  return latest ?? "present";
+}
+
+/** Days deducted from pay for an effective attendance status (1 = absent). */
+export function absentDayWeight(status: AttendanceCorrectionStatus): number {
+  if (status === "absent") return 1;
+  if (status === "half_day") return 0.5;
+  return 0;
 }

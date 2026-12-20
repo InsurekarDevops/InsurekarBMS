@@ -146,7 +146,7 @@ const groups: NavGroup[] = [
         to: "/hrms/attendance",
         label: "Attendance",
         icon: CalendarClock,
-        roles: ["admin", "management", "do", "operation", "accounts"],
+        roles: ["admin", "management", "team_lead", "do", "operation", "accounts"],
       },
       {
         to: "/hrms/payroll",
