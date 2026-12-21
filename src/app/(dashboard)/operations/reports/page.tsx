@@ -4,6 +4,8 @@ import {
   clients,
   dealStages,
   deals,
+  expenseCategories,
+  expenses,
   hrmsPayrollRuns,
   insuranceCompanies,
   insuranceTypes,
@@ -47,6 +49,7 @@ export default async function OperationsReportsPage() {
     payrollRows,
     reimbursementRows,
     excessRows,
+    expenseRows,
   ] = await Promise.all([
     db
       .select({
@@ -137,11 +140,14 @@ export default async function OperationsReportsPage() {
     ]).then(([legacy, hrms]) => mergePayrollPeriodRows(legacy, hrms)),
     db
       .select({
+        requestCode: reimbursements.requestCode,
         employeeId: reimbursements.employeeId,
         expenseDate: reimbursements.expenseDate,
         amount: reimbursements.amount,
+        status: reimbursements.status,
       })
-      .from(reimbursements),
+      .from(reimbursements)
+      .orderBy(desc(reimbursements.expenseDate)),
     db
       .select({
         id: travelExcessPayments.id,
@@ -153,6 +159,18 @@ export default async function OperationsReportsPage() {
       })
       .from(travelExcessPayments)
       .orderBy(desc(travelExcessPayments.createdAt)),
+    db
+      .select({
+        expenseCode: expenses.expenseCode,
+        expenseDate: expenses.expenseDate,
+        categoryName: expenseCategories.name,
+        vendor: expenses.vendor,
+        amount: expenses.amount,
+        taxAmount: expenses.taxAmount,
+      })
+      .from(expenses)
+      .leftJoin(expenseCategories, eq(expenses.categoryId, expenseCategories.id))
+      .orderBy(desc(expenses.expenseDate)),
   ]);
 
   const stageMap = new Map(stageRows.map((s) => [s.id, s]));
@@ -240,9 +258,20 @@ export default async function OperationsReportsPage() {
           : []
       }
       reimbursements={reimbursementRows.map((r) => ({
+        requestCode: r.requestCode ?? "—",
+        employeeName: r.employeeId ? (profileMap.get(r.employeeId) ?? "—") : "—",
         profileId: r.employeeId,
         date: toDateInput(r.expenseDate) || todayIso,
         amount: String(r.amount),
+        status: r.status,
+      }))}
+      expenses={expenseRows.map((e) => ({
+        expenseCode: e.expenseCode ?? "—",
+        date: toDateInput(e.expenseDate) || todayIso,
+        category: e.categoryName ?? "Uncategorized",
+        vendor: e.vendor ?? "—",
+        amount: String(e.amount ?? "0"),
+        taxAmount: String(e.taxAmount ?? "0"),
       }))}
       excessPayments={excessRows.map((x) => {
         const dl = dealRows.find((d) => d.id === x.dealId);

@@ -38,6 +38,7 @@ import { DateField } from "@/components/shared/DateField";
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { StatusBadge } from "@/components/shared/StatusBadge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import {
   createReimbursementAction,
@@ -95,6 +96,7 @@ export function ReimbursementsClient({
   const [file, setFile] = useState<File | null>(null);
 
   const [reviewing, setReviewing] = useState<ReimbursementRow | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<{ fileName: string; key: string } | null>(null);
   const [rejectionReason, setRejectionReason] = useState("");
 
   const [paying, setPaying] = useState<ReimbursementRow | null>(null);
@@ -267,15 +269,19 @@ export function ReimbursementsClient({
                 <TableCell className="text-right">
                   <div className="flex items-center justify-end gap-1">
                     {row.attachmentUrl && (
-                      <Button size="sm" variant="ghost" className="h-8" asChild>
-                        <a
-                          href={`/api/documents/file?key=${encodeURIComponent(row.attachmentUrl)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <Eye className="mr-1 h-3.5 w-3.5" />
-                          Bill
-                        </a>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-8"
+                        onClick={() =>
+                          setPreviewDoc({
+                            fileName: row.attachmentUrl?.split("/").pop() || "Reimbursement Bill",
+                            key: row.attachmentUrl!,
+                          })
+                        }
+                      >
+                        <Eye className="mr-1 h-3.5 w-3.5" />
+                        Bill
                       </Button>
                     )}
                     {canReview && ["submitted", "under_review"].includes(row.status) && (
@@ -571,6 +577,19 @@ export function ReimbursementsClient({
         destructive
         onConfirm={remove}
       />
+
+      {previewDoc && (
+        <DocumentPreviewDialog
+          open={Boolean(previewDoc)}
+          onOpenChange={(open) => {
+            if (!open) setPreviewDoc(null);
+          }}
+          fileName={previewDoc.fileName}
+          docType="Reimbursement Bill"
+          previewUrl={`/api/documents/preview?key=${encodeURIComponent(previewDoc.key)}&name=${encodeURIComponent(previewDoc.fileName)}`}
+          downloadUrl={`/api/documents/file?key=${encodeURIComponent(previewDoc.key)}&name=${encodeURIComponent(previewDoc.fileName)}&download=1`}
+        />
+      )}
     </div>
   );
 }

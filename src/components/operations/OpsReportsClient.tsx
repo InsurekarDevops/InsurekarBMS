@@ -75,9 +75,21 @@ export interface OpsReportPayroll {
 }
 
 export interface OpsReportReimbursement {
+  requestCode?: string;
+  employeeName?: string;
   profileId: string;
   date: string; // YYYY-MM-DD
   amount: string;
+  status?: string;
+}
+
+export interface OpsReportExpense {
+  expenseCode: string;
+  date: string;
+  category: string;
+  vendor: string;
+  amount: string;
+  taxAmount: string;
 }
 
 export interface OpsReportExcessPayment {
@@ -99,6 +111,7 @@ interface OpsReportsClientProps {
   targets: OpsReportTarget[];
   payrolls: OpsReportPayroll[];
   reimbursements: OpsReportReimbursement[];
+  expenses?: OpsReportExpense[];
   excessPayments?: OpsReportExcessPayment[];
   canViewPayrollCost?: boolean;
 }
@@ -148,12 +161,13 @@ export function OpsReportsClient({
   targets,
   payrolls,
   reimbursements,
+  expenses = [],
   excessPayments = [],
   canViewPayrollCost = true,
 }: OpsReportsClientProps) {
-  const [activeTab, setActiveTab] = useState<"business" | "performance" | "cost" | "excess">(
-    "business",
-  );
+  const [activeTab, setActiveTab] = useState<
+    "business" | "performance" | "cost" | "excess" | "pnl" | "expenses"
+  >("business");
   const [periodMode, setPeriodMode] = useState<"monthly" | "yearly" | "range">("monthly");
   const [year, setYear] = useState<string>(String(defaultYear));
   const [month, setMonth] = useState<string>(String(defaultMonth));
@@ -748,7 +762,9 @@ export function OpsReportsClient({
 
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setActiveTab(v as "business" | "performance" | "cost" | "excess")}
+        onValueChange={(v) =>
+          setActiveTab(v as "business" | "performance" | "cost" | "excess" | "pnl" | "expenses")
+        }
         className="space-y-4"
       >
         <TabsList>
@@ -759,6 +775,10 @@ export function OpsReportsClient({
           {canViewPayrollCost && (
             <TabsTrigger value="cost">Cost &amp; Paid Cost Summary</TabsTrigger>
           )}
+          <TabsTrigger value="pnl">P&amp;L &amp; Revenue by Employee</TabsTrigger>
+          <TabsTrigger value="expenses">
+            Expenses &amp; Reimbursements ({expenses.length + reimbursements.length})
+          </TabsTrigger>
           <TabsTrigger value="excess">
             Travel Excess Payments ({excessPayments.length})
           </TabsTrigger>
@@ -1097,6 +1117,233 @@ export function OpsReportsClient({
               </table>
             </CardContent>
           </Card>
+        </TabsContent>
+
+        {/* Tab 5: P&L Summary & Revenue by Employee */}
+        <TabsContent value="pnl" className="space-y-4">
+          {(() => {
+            const totalRevenue = filteredDeals.reduce(
+              (acc, dl) => acc.plus(dl.isWon ? sheetIncome(dl) : 0),
+              new Decimal(0),
+            );
+            const totalExpenses = expenses.reduce(
+              (acc, e) => acc.plus(d(e.amount)).plus(d(e.taxAmount)),
+              new Decimal(0),
+            );
+            const netProfit = totalRevenue.minus(totalExpenses);
+            const byEmp = new Map<
+              string,
+              { employee: string; wonDeals: number; revenue: Decimal; gross: Decimal }
+            >();
+            for (const dl of filteredDeals) {
+              if (!dl.isWon) continue;
+              const key = dl.assignedDoId ?? "unassigned";
+              const prev = byEmp.get(key) ?? {
+                employee: dl.doName || "Unassigned",
+                wonDeals: 0,
+                revenue: new Decimal(0),
+                gross: new Decimal(0),
+              };
+              prev.wonDeals += 1;
+              prev.revenue = prev.revenue.plus(sheetIncome(dl));
+              prev.gross = prev.gross.plus(d(dl.grossPremium));
+              byEmp.set(key, prev);
+            }
+            const empRows = Array.from(byEmp.values()).sort((a, b) =>
+              b.revenue.comparedTo(a.revenue),
+            );
+            return (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <Card>
+                    <CardContent className="p-4">
+                      <p className="text-xs uppercase text-muted-foreground">Total Revenue (Won)</p>
+                      <p className="text-xl font-semibold tabular-nums mt-1">
+                        {fmtPKR(totalRevenue.toNumber())}
+                      </p>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4">
+                      <p className="text-xs uppercase text-muted-foreground">Operational Expenses</p>
+                      <p className="text-xl font-semibold tabular-nums mt-1">
+                        {fmtPKR(totalExpenses.toNumber())}
+                      </p>
+                    </CardContent>
+                  </Card>
+                  <Card>
+                    <CardContent className="p-4">
+                      <p className="text-xs uppercase text-muted-foreground">Net Profit</p>
+                      <p
+                        className={`text-xl font-semibold tabular-nums mt-1 ${
+                          netProfit.lt(0)
+                            ? "text-rose-600 dark:text-rose-400"
+                            : "text-emerald-600 dark:text-emerald-400"
+                        }`}
+                      >
+                        {fmtPKR(netProfit.toNumber())}
+                      </p>
+                    </CardContent>
+                  </Card>
+                </div>
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Revenue by Employee</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-0 overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
+                        <tr>
+                          <th className="p-3 text-left">Employee</th>
+                          <th className="p-3 text-right">Won Deals</th>
+                          <th className="p-3 text-right">Revenue</th>
+                          <th className="p-3 text-right">Gross Premium</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {empRows.map((r) => (
+                          <tr key={r.employee} className="hover:bg-muted/30">
+                            <td className="p-3 font-medium">{r.employee}</td>
+                            <td className="p-3 text-right tabular-nums">{r.wonDeals}</td>
+                            <td className="p-3 text-right tabular-nums font-semibold">
+                              {fmtPKR(r.revenue.toNumber())}
+                            </td>
+                            <td className="p-3 text-right tabular-nums">
+                              {fmtPKR(r.gross.toNumber())}
+                            </td>
+                          </tr>
+                        ))}
+                        {empRows.length === 0 && (
+                          <tr>
+                            <td colSpan={4} className="p-8 text-center text-muted-foreground">
+                              No won deals in the selected period.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </CardContent>
+                </Card>
+              </>
+            );
+          })()}
+        </TabsContent>
+
+        {/* Tab 6: Expenses by Category, Expense Ledger & Reimbursements */}
+        <TabsContent value="expenses" className="space-y-4">
+          {(() => {
+            const catTotals = new Map<string, Decimal>();
+            for (const e of expenses) {
+              const total = d(e.amount).plus(d(e.taxAmount));
+              catTotals.set(e.category, (catTotals.get(e.category) ?? new Decimal(0)).plus(total));
+            }
+            return (
+              <>
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Expenses by Category</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-0 overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
+                        <tr>
+                          <th className="p-3 text-left">Category</th>
+                          <th className="p-3 text-right">Total (incl. Tax)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {Array.from(catTotals.entries()).map(([cat, total]) => (
+                          <tr key={cat} className="hover:bg-muted/30">
+                            <td className="p-3 font-medium">{cat}</td>
+                            <td className="p-3 text-right tabular-nums font-semibold">
+                              {fmtPKR(total.toNumber())}
+                            </td>
+                          </tr>
+                        ))}
+                        {catTotals.size === 0 && (
+                          <tr>
+                            <td colSpan={2} className="p-6 text-center text-muted-foreground">
+                              No expenses recorded.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">Expense Ledger ({expenses.length})</CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-0 overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
+                        <tr>
+                          <th className="p-3 text-left">Code</th>
+                          <th className="p-3 text-left">Date</th>
+                          <th className="p-3 text-left">Category</th>
+                          <th className="p-3 text-left">Vendor</th>
+                          <th className="p-3 text-right">Amount</th>
+                          <th className="p-3 text-right">Tax</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {expenses.map((e, i) => (
+                          <tr key={`${e.expenseCode}-${i}`} className="hover:bg-muted/30">
+                            <td className="p-3 font-mono">{e.expenseCode}</td>
+                            <td className="p-3 whitespace-nowrap">{fmtDate(e.date)}</td>
+                            <td className="p-3">{e.category}</td>
+                            <td className="p-3 text-muted-foreground">{e.vendor}</td>
+                            <td className="p-3 text-right tabular-nums">
+                              {fmtPKR(Number(e.amount))}
+                            </td>
+                            <td className="p-3 text-right tabular-nums">
+                              {fmtPKR(Number(e.taxAmount))}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">
+                      Reimbursements ({reimbursements.length})
+                    </CardTitle>
+                  </CardHeader>
+                  <CardContent className="p-0 overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
+                        <tr>
+                          <th className="p-3 text-left">Code</th>
+                          <th className="p-3 text-left">Employee</th>
+                          <th className="p-3 text-left">Date</th>
+                          <th className="p-3 text-right">Amount</th>
+                          <th className="p-3 text-left">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border">
+                        {reimbursements.map((r, i) => (
+                          <tr key={`${r.requestCode ?? r.profileId}-${i}`} className="hover:bg-muted/30">
+                            <td className="p-3 font-mono">{r.requestCode || "—"}</td>
+                            <td className="p-3">{r.employeeName || "—"}</td>
+                            <td className="p-3 whitespace-nowrap">{fmtDate(r.date)}</td>
+                            <td className="p-3 text-right tabular-nums font-semibold">
+                              {fmtPKR(Number(r.amount))}
+                            </td>
+                            <td className="p-3 capitalize">{r.status || "—"}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </CardContent>
+                </Card>
+              </>
+            );
+          })()}
         </TabsContent>
       </Tabs>
     </div>

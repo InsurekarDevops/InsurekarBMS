@@ -23,6 +23,7 @@ import {
 } from "@/actions/employee-profile.actions";
 import { setYearlyTargetAction } from "@/actions/targets.actions";
 import { MoneyInput } from "@/components/shared/MoneyInput";
+import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -121,6 +122,9 @@ export function EmployeeProfileClient({
 
   const [uploadingSlot, setUploadingSlot] = useState<string | null>(null);
   const [uploadPercent, setUploadPercent] = useState<number>(0);
+  const [previewDoc, setPreviewDoc] = useState<{ fileName: string; storagePath: string } | null>(
+    null,
+  );
 
   const DOC_SLOTS = [
     "Profile Picture",
@@ -587,14 +591,18 @@ export function EmployeeProfileClient({
                           <span className="truncate font-medium">{slotDoc.fileName}</span>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
-                          <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                            <a
-                              href={`/api/r2/download?key=${encodeURIComponent(slotDoc.storagePath)}`}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              View
-                            </a>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs"
+                            onClick={() =>
+                              setPreviewDoc({
+                                fileName: slotDoc.fileName,
+                                storagePath: slotDoc.storagePath,
+                              })
+                            }
+                          >
+                            View
                           </Button>
                           {canManage && (
                             <Button
@@ -798,6 +806,19 @@ export function EmployeeProfileClient({
           )}
         </CardContent>
       </Card>
+
+      {previewDoc && (
+        <DocumentPreviewDialog
+          open={Boolean(previewDoc)}
+          onOpenChange={(open) => {
+            if (!open) setPreviewDoc(null);
+          }}
+          fileName={previewDoc.fileName}
+          docType="Employee Document"
+          previewUrl={`/api/r2/preview?key=${encodeURIComponent(previewDoc.storagePath)}&name=${encodeURIComponent(previewDoc.fileName)}`}
+          downloadUrl={`/api/r2/download?key=${encodeURIComponent(previewDoc.storagePath)}&name=${encodeURIComponent(previewDoc.fileName)}`}
+        />
+      )}
     </div>
   );
 }

@@ -47,6 +47,7 @@ import {
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TableExportButton } from "@/components/shared/TableExportButton";
+import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
 import { Field } from "@/components/shared/Field";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import { parseRefundSheet, type ParsedRow } from "@/lib/refunds";
@@ -128,6 +129,9 @@ export function RefundsClient({
   permissions: RefundPermissions;
 }) {
   const router = useRouter();
+  const [previewDoc, setPreviewDoc] = useState<{ fileName: string; storagePath: string } | null>(
+    null,
+  );
   const [rows, setRows] = useState(initialRefunds);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
@@ -830,14 +834,19 @@ export function RefundsClient({
                     </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <Button variant="ghost" size="icon" className="h-8 w-8" asChild title="Open">
-                      <a
-                        href={`/api/documents/file?key=${encodeURIComponent(doc.storagePath)}&name=${encodeURIComponent(doc.fileName)}`}
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        <Eye className="h-4 w-4" />
-                      </a>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8"
+                      title="Open"
+                      onClick={() =>
+                        setPreviewDoc({
+                          fileName: doc.fileName,
+                          storagePath: doc.storagePath,
+                        })
+                      }
+                    >
+                      <Eye className="h-4 w-4" />
                     </Button>
                     {permissions.edit && (
                       <Button
@@ -973,6 +982,19 @@ export function RefundsClient({
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {previewDoc && (
+        <DocumentPreviewDialog
+          open={Boolean(previewDoc)}
+          onOpenChange={(open) => {
+            if (!open) setPreviewDoc(null);
+          }}
+          fileName={previewDoc.fileName}
+          docType="Refund Document"
+          previewUrl={`/api/documents/preview?key=${encodeURIComponent(previewDoc.storagePath)}&name=${encodeURIComponent(previewDoc.fileName)}`}
+          downloadUrl={`/api/documents/file?key=${encodeURIComponent(previewDoc.storagePath)}&name=${encodeURIComponent(previewDoc.fileName)}&download=1`}
+        />
+      )}
     </div>
   );
 }

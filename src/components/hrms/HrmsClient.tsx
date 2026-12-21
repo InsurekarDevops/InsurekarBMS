@@ -18,6 +18,7 @@ import {
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import { Breadcrumbs } from "@/components/shared/Breadcrumbs";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { DocumentPreviewDialog } from "@/components/shared/DocumentPreviewDialog";
 import {
   addLoanOrPerkAction,
   advanceExpenseStatusAction,
@@ -421,6 +422,9 @@ export function HrmsClient({
   const [rejectTarget, setRejectTarget] = React.useState<{ id: string; name: string } | null>(null);
   const [rejectReason, setRejectReason] = React.useState("");
   const [uploadingReceiptId, setUploadingReceiptId] = React.useState<string | null>(null);
+  const [previewReceipt, setPreviewReceipt] = React.useState<{ id: string; fileName: string } | null>(
+    null,
+  );
 
   const [lpEmpId, setLpEmpId] = React.useState(employees[0]?.id ?? "");
   const [lpType, setLpType] = React.useState<"loan" | "perk">("perk");
@@ -1020,15 +1024,19 @@ export function HrmsClient({
                                 </div>
                               )}
                               {ex.receiptUrl ? (
-                                <a
-                                  href={`/api/hrms/expense-receipt?id=${ex.id}`}
-                                  target="_blank"
-                                  rel="noreferrer"
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewReceipt({
+                                      id: ex.id,
+                                      fileName: ex.receiptName ?? "Receipt",
+                                    })
+                                  }
                                   className="mt-1 inline-flex items-center gap-1 text-xs text-primary hover:underline"
                                 >
                                   <FileText className="h-3 w-3" />
                                   {ex.receiptName ?? "Receipt"}
-                                </a>
+                                </button>
                               ) : ex.status === "submitted" ? (
                                 <label className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer">
                                   <Receipt className="h-3 w-3" />
@@ -3699,6 +3707,19 @@ export function HrmsClient({
           </div>
         </DialogContent>
       </Dialog>
+
+      {previewReceipt && (
+        <DocumentPreviewDialog
+          open={Boolean(previewReceipt)}
+          onOpenChange={(open) => {
+            if (!open) setPreviewReceipt(null);
+          }}
+          fileName={previewReceipt.fileName}
+          docType="Expense Receipt"
+          previewUrl={`/api/hrms/expense-receipt?id=${previewReceipt.id}`}
+          downloadUrl={`/api/hrms/expense-receipt?id=${previewReceipt.id}&download=1`}
+        />
+      )}
     </div>
   );
 }
