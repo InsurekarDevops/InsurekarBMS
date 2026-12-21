@@ -50,7 +50,7 @@ const loadDashboardData = unstable_cache(
       timeoutMs: 12_000,
     });
   },
-  ["dashboard-dataset"],
+  ["dashboard-dataset-v2"],
   { revalidate: 30, tags: ["dashboard"] },
 );
 
@@ -194,7 +194,7 @@ export default async function DashboardPage() {
     renewalClientRows,
     currentTargetRow,
     targetProfileRow,
-    allUserTargets,
+    allUserTargets = [],
   ] = await loadDashboardData(scope);
 
   // Management gets an SLA-delay alert: open tickets whose SLA due time has
@@ -393,7 +393,7 @@ export default async function DashboardPage() {
       renewalReminders={renewalReminders}
       slaDelayedCount={slaDelayedCount}
       targetAlert={targetAlert}
-      userTargets={allUserTargets.map((t) => ({
+      userTargets={(allUserTargets ?? []).map((t) => ({
         userId: t.userId,
         periodMonth: String(t.periodMonth),
         targetAmount: String(t.targetAmount),

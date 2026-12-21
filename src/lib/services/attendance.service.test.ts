@@ -81,6 +81,39 @@ describe("attendance.service", () => {
     }
   });
 
+  it("evaluates the employee's assigned branch when it is active instead of the nearest one", () => {
+    const karachi: BranchZone = {
+      id: "branch-khi",
+      name: "Karachi Branch",
+      latitude: 24.8607,
+      longitude: 67.0011,
+      radiusMeters: 175,
+    };
+    // Employee stands inside the Lahore geofence but is assigned to Karachi.
+    const assigned = evaluateGeofence(31.5086, 74.3151, 20, [LAHORE, karachi], karachi.id);
+    expect(assigned.allowed).toBe(false);
+    if (!assigned.allowed) {
+      expect(assigned.branch.name).toBe("Karachi Branch");
+      expect(assigned.error).toContain("Karachi Branch");
+    }
+    // A newly added active branch works for employees assigned to it.
+    const atKarachi = evaluateGeofence(24.8607, 67.0011, 20, [LAHORE, karachi], karachi.id);
+    expect(atKarachi.allowed).toBe(true);
+    if (atKarachi.allowed) {
+      expect(atKarachi.status).toBe("verified_in_zone");
+      expect(atKarachi.branch?.name).toBe("Karachi Branch");
+    }
+  });
+
+  it("falls back to the nearest active branch when the assigned branch is inactive or missing", () => {
+    const fallback = evaluateGeofence(31.5086, 74.3151, 20, [LAHORE], "inactive-or-deleted-id");
+    expect(fallback.allowed).toBe(true);
+    if (fallback.allowed) {
+      expect(fallback.branch?.name).toBe("Lahore Branch");
+      expect(fallback.status).toBe("verified_in_zone");
+    }
+  });
+
   it("produces deterministic hashes and changes when any covered field changes", () => {
     const h1 = computeAttendanceRecordHash(basePayload());
     const h2 = computeAttendanceRecordHash(basePayload());

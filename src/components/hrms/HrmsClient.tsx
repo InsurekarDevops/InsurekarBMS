@@ -26,12 +26,10 @@ import {
   attachExpenseReceiptAction,
   createQueryLogAction,
   deleteAssetRequestAction,
-  deleteAttendanceAction,
   deletePayrollRunAction,
   finalizePerformanceReviewAction,
   generatePayrollRunAction,
   markPayrollRunPaidAction,
-  markAttendanceAction,
   reopenQueryLogAction,
   resolveQueryLogAction,
   respondToQueryAction,
@@ -65,7 +63,6 @@ import { todayInKarachi } from "@/lib/notifications";
 export type HrmsSection =
   | "employees"
   | "expenses"
-  | "attendance"
   | "payroll"
   | "asset-requests"
   | "performance"
@@ -178,17 +175,6 @@ export interface HrmsClientProps {
     netPay: string;
     notes: string | null;
   }[];
-  attendance: {
-    id: string;
-    profileId: string;
-    employeeName: string;
-    attendanceDate: string;
-    checkInTime: string | null;
-    status: string;
-    notes: string | null;
-    markedByName: string | null;
-    createdAt: string;
-  }[];
   loansPerks: {
     id: string;
     profileId: string;
@@ -273,11 +259,6 @@ const SECTION_META: Record<HrmsSection, { title: string; subtitle: string; cta?:
     subtitle:
       "Track employee advances and reimbursements from project submission to Accounts settlement.",
     cta: "Submit Expense",
-  },
-  attendance: {
-    title: "Attendance",
-    subtitle: "Daily attendance records across present, leave, and half-day statuses.",
-    cta: "Mark Attendance",
   },
   payroll: {
     title: "Payroll & Compensation",
@@ -394,7 +375,6 @@ export function HrmsClient({
   myAssets,
   dependents,
   expenses,
-  attendance,
   loansPerks,
   payrollRuns,
   payslips,
@@ -407,12 +387,6 @@ export function HrmsClient({
   const router = useRouter();
   const isManagerOrAdmin = role === "admin" || role === "management";
   const isTlOrAbove = isManagerOrAdmin || role === "team_lead";
-  // Attendance is narrower than the rest of HRMS: only Admin may correct or
-  // delete; DOs may mark their own day. Team Leads have no attendance access.
-  const isAdmin = role === "admin";
-  const canMarkAttendance = isAdmin || role === "do";
-  const canCorrectAttendance = isAdmin;
-  const isSelfServiceAttendance = role === "do";
 
   const [search, setSearch] = React.useState("");
   const [modalOpen, setModalOpen] = React.useState(false);
@@ -447,19 +421,6 @@ export function HrmsClient({
   const [rejectTarget, setRejectTarget] = React.useState<{ id: string; name: string } | null>(null);
   const [rejectReason, setRejectReason] = React.useState("");
   const [uploadingReceiptId, setUploadingReceiptId] = React.useState<string | null>(null);
-
-  const [attEmpId, setAttEmpId] = React.useState(currentUserId || employees[0]?.id || "");
-  const [attDate, setAttDate] = React.useState(todayInKarachi());
-  const [attTime, setAttTime] = React.useState(new Date().toTimeString().slice(0, 5));
-  const [attStatus, setAttStatus] = React.useState<"present" | "absent" | "leave" | "half_day">(
-    "present",
-  );
-  const [attNotes, setAttNotes] = React.useState("");
-  const [attMonth, setAttMonth] = React.useState(String(new Date().getMonth()));
-  const [attYear, setAttYear] = React.useState(String(new Date().getFullYear()));
-  const [attUserFilter, setAttUserFilter] = React.useState("all");
-  const [attView, setAttView] = React.useState<"month" | "list">("month");
-  const [attExporting, setAttExporting] = React.useState<"csv" | "pdf" | null>(null);
 
   const [lpEmpId, setLpEmpId] = React.useState(employees[0]?.id ?? "");
   const [lpType, setLpType] = React.useState<"loan" | "perk">("perk");
@@ -694,19 +655,10 @@ export function HrmsClient({
   const meta = SECTION_META[section];
   const q = search.trim().toLowerCase();
 
-  const attEditingRecord =
-    attendance.find(
-      (a) =>
-        a.profileId === (isTlOrAbove ? attEmpId : currentUserId) && a.attendanceDate === attDate,
-    ) ?? null;
-
-  const attLockedForCaller = Boolean(attEditingRecord) && !canCorrectAttendance;
-
   const canTriggerCta =
     section === "expenses" ||
     section === "asset-requests" ||
     section === "queries" ||
-    (section === "attendance" && canMarkAttendance) ||
     (section === "performance" && isManagerOrAdmin) ||
     (section === "payroll" && isManagerOrAdmin);
 
@@ -723,26 +675,6 @@ export function HrmsClient({
         {meta.cta && canTriggerCta && (
           <Button
             onClick={() => {
-              if (section === "attendance") {
-                const now = new Date();
-                const today = todayInKarachi(now);
-                if (
-                  !canCorrectAttendance &&
-                  attendance.some(
-                    (a) => a.profileId === currentUserId && a.attendanceDate === today,
-                  )
-                ) {
-                  toast.error(
-                    "Your attendance is already marked for today. Only Admin can change it.",
-                  );
-                  return;
-                }
-                setAttEmpId(currentUserId || employees[0]?.id || "");
-                setAttDate(today);
-                setAttTime(now.toTimeString().slice(0, 5));
-                setAttNotes("");
-                setAttStatus("present");
-              }
               setModalOpen(true);
             }}
             className="shrink-0"
@@ -1231,478 +1163,6 @@ export function HrmsClient({
                 </CardContent>
               </Card>
             </>
-          );
-        })()}
-
-      {/* SECTION 3: ATTENDANCE */}
-      {section === "attendance" &&
-        (() => {
-          const MONTH_LABELS = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-          ];
-          const monthIdx = Number(attMonth);
-          const yearNum = Number(attYear);
-          const daysInMonth = new Date(yearNum, monthIdx + 1, 0).getDate();
-          const pad2 = (n: number) => String(n).padStart(2, "0");
-          const monthPrefix = `${yearNum}-${pad2(monthIdx + 1)}-`;
-          const todayIso = todayInKarachi();
-          const yearOptions = Array.from(
-            new Set([
-              String(new Date().getFullYear()),
-              ...attendance.map((a) => a.attendanceDate.slice(0, 4)),
-            ]),
-          ).sort((a, b) => Number(b) - Number(a));
-
-          const scopedEmployees =
-            attUserFilter === "all" ? employees : employees.filter((e) => e.id === attUserFilter);
-          const monthRows = attendance.filter(
-            (a) =>
-              a.attendanceDate.startsWith(monthPrefix) &&
-              (attUserFilter === "all" || a.profileId === attUserFilter),
-          );
-          const recordMap = new Map(
-            monthRows.map((a) => [`${a.profileId}|${a.attendanceDate}`, a]),
-          );
-          const counts = { present: 0, absent: 0, leave: 0, half_day: 0 };
-          for (const a of monthRows) {
-            if (a.status in counts) {
-              counts[a.status as keyof typeof counts] += 1;
-            }
-          }
-
-          const rows = monthRows.filter(
-            (a) =>
-              !q || a.employeeName.toLowerCase().includes(q) || a.status.toLowerCase().includes(q),
-          );
-
-          const cellTone = (status: string | undefined) => {
-            if (status === "present")
-              return "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-400 dark:hover:bg-emerald-900/40";
-            if (status === "absent")
-              return "bg-rose-50 text-rose-700 border-rose-200 hover:bg-rose-100 dark:border-rose-800/60 dark:bg-rose-950/40 dark:text-rose-400 dark:hover:bg-rose-900/40";
-            if (status === "leave")
-              return "bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-400 dark:hover:bg-amber-900/40";
-            if (status === "half_day")
-              return "bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-400 dark:hover:bg-sky-900/40";
-            return "bg-card text-muted-foreground border-border hover:border-primary/40 hover:bg-muted/40";
-          };
-          const statusLetter = (status: string | undefined) =>
-            status === "present"
-              ? "P"
-              : status === "absent"
-                ? "A"
-                : status === "leave"
-                  ? "L"
-                  : status === "half_day"
-                    ? "H"
-                    : "·";
-
-          const openMark = (empId: string, dateStr: string) => {
-            if (!canMarkAttendance) {
-              toast.error("Attendance is view-only for your role.");
-              return;
-            }
-            if (isSelfServiceAttendance && empId !== currentUserId) {
-              toast.error("You can only mark your own attendance.");
-              return;
-            }
-            if (isSelfServiceAttendance && dateStr !== todayIso) {
-              toast.error("Only Admin can mark attendance for another date.");
-              return;
-            }
-            const rec = recordMap.get(`${empId}|${dateStr}`);
-            if (rec && !canCorrectAttendance) {
-              toast.error("Attendance already marked. Only Admin can change a marked day.");
-              return;
-            }
-            setAttEmpId(empId);
-            setAttDate(dateStr);
-            setAttStatus((rec?.status as "present" | "absent" | "leave" | "half_day") ?? "present");
-            setAttTime(rec?.checkInTime?.slice(0, 5) ?? new Date().toTimeString().slice(0, 5));
-            setAttNotes(rec?.notes ?? "");
-            setModalOpen(true);
-          };
-
-          const dayNumbers = Array.from({ length: daysInMonth }, (_, i) => i + 1);
-          const monthLabel = `${MONTH_LABELS[monthIdx]} ${yearNum}`;
-          const fileBase = `attendance-${yearNum}-${pad2(monthIdx + 1)}`;
-          const scopeLabel =
-            attUserFilter === "all"
-              ? "All employees in scope"
-              : (employees.find((e) => e.id === attUserFilter)?.fullName ?? "Employee");
-
-          const buildExportRows = () =>
-            scopedEmployees.map((emp) => {
-              const totals = { present: 0, absent: 0, leave: 0, half_day: 0 };
-              const perDay = dayNumbers.map((day) => {
-                const rec = recordMap.get(`${emp.id}|${monthPrefix}${pad2(day)}`);
-                if (rec && rec.status in totals) {
-                  totals[rec.status as keyof typeof totals] += 1;
-                }
-                return rec ? statusLetter(rec.status) : "";
-              });
-              return { emp, perDay, totals };
-            });
-
-          const downloadCsv = () => {
-            const head = [
-              "Employee",
-              "Designation",
-              ...dayNumbers.map(String),
-              "Present",
-              "Absent",
-              "Leave",
-              "Half-Day",
-            ];
-            const body = buildExportRows().map((row) => [
-              row.emp.fullName,
-              row.emp.designation ?? "",
-              ...row.perDay,
-              String(row.totals.present),
-              String(row.totals.absent),
-              String(row.totals.leave),
-              String(row.totals.half_day),
-            ]);
-            const escape = (value: string) => `"${value.replace(/"/g, '""')}"`;
-            const csv = `\uFEFF${[head, ...body]
-              .map((line) => line.map(escape).join(","))
-              .join("\r\n")}`;
-            const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement("a");
-            link.href = url;
-            link.download = `${fileBase}.csv`;
-            link.click();
-            URL.revokeObjectURL(url);
-            toast.success(`Exported ${monthLabel} attendance as CSV.`);
-          };
-
-          const downloadPdf = async () => {
-            setAttExporting("pdf");
-            try {
-              const { exportToBrandedPdf } = await import("@/lib/export-utils");
-              const columns = [
-                { header: "Employee", key: "employee", width: 38 },
-                ...dayNumbers.map((day) => ({
-                  header: String(day),
-                  key: `d${day}`,
-                  width: 6,
-                })),
-                { header: "P", key: "present", width: 8 },
-                { header: "A", key: "absent", width: 8 },
-                { header: "L", key: "leave", width: 8 },
-                { header: "H", key: "halfDay", width: 8 },
-              ];
-              const rows = buildExportRows().map((row) => ({
-                employee: `${row.emp.fullName}${row.emp.designation ? ` (${row.emp.designation})` : ""}`,
-                ...Object.fromEntries(
-                  dayNumbers.map((day, index) => [`d${day}`, row.perDay[index] || "·"]),
-                ),
-                present: String(row.totals.present),
-                absent: String(row.totals.absent),
-                leave: String(row.totals.leave),
-                halfDay: String(row.totals.half_day),
-              }));
-              await exportToBrandedPdf({
-                filename: fileBase,
-                title: `Attendance Register — ${monthLabel}`,
-                subtitle: `${scopeLabel} · P Present · A Absent · L Leave · H Half-Day`,
-                summaryPairs: [
-                  { label: "Month", value: monthLabel },
-                  { label: "Employees", value: String(scopedEmployees.length) },
-                  { label: "Present", value: String(counts.present) },
-                  { label: "Absent", value: String(counts.absent) },
-                  { label: "Leave", value: String(counts.leave) },
-                  { label: "Half-Day", value: String(counts.half_day) },
-                ],
-                columns,
-                rows,
-                orientation: "landscape",
-              });
-              toast.success(`Exported ${monthLabel} attendance as PDF.`);
-            } catch {
-              toast.error("Could not generate the PDF. Please try again.");
-            } finally {
-              setAttExporting(null);
-            }
-          };
-
-          return (
-            <div className="space-y-3">
-              <Card>
-                <CardContent className="p-4 space-y-3">
-                  <div className="flex flex-wrap items-end gap-3">
-                    <div className="space-y-1.5 w-36">
-                      <Label className="text-xs">Month</Label>
-                      <SearchableSelect
-                        options={MONTH_LABELS.map((m, i) => ({
-                          value: String(i),
-                          label: m,
-                        }))}
-                        value={attMonth}
-                        onValueChange={setAttMonth}
-                      />
-                    </div>
-                    <div className="space-y-1.5 w-28">
-                      <Label className="text-xs">Year</Label>
-                      <SearchableSelect
-                        options={yearOptions.map((y) => ({ value: y, label: y }))}
-                        value={attYear}
-                        onValueChange={setAttYear}
-                      />
-                    </div>
-                    <div className="space-y-1.5 w-52">
-                      <Label className="text-xs">Employee</Label>
-                      <SearchableSelect
-                        options={[{ value: "all", label: "All employees" }, ...empOptions]}
-                        value={attUserFilter}
-                        onValueChange={setAttUserFilter}
-                      />
-                    </div>
-                    <div className="ml-auto flex flex-wrap items-center gap-2">
-                      <div className="inline-flex rounded-lg border bg-card p-1">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={attView === "month" ? "default" : "ghost"}
-                          className="h-8 px-3 text-xs"
-                          onClick={() => setAttView("month")}
-                        >
-                          Monthly
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant={attView === "list" ? "default" : "ghost"}
-                          className="h-8 px-3 text-xs"
-                          onClick={() => setAttView("list")}
-                        >
-                          List
-                        </Button>
-                      </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 px-3 text-xs"
-                        onClick={downloadCsv}
-                      >
-                        <Download className="h-3.5 w-3.5 mr-1.5" />
-                        CSV
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        className="h-8 px-3 text-xs"
-                        disabled={attExporting === "pdf"}
-                        onClick={() => void downloadPdf()}
-                      >
-                        <FileText className="h-3.5 w-3.5 mr-1.5" />
-                        {attExporting === "pdf" ? "Preparing..." : "PDF"}
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="text-muted-foreground">
-                      {MONTH_LABELS[monthIdx]} {yearNum}:
-                    </span>
-                    <StatusChip value={`${counts.present} present`} />
-                    <StatusChip value={`${counts.absent} absent`} />
-                    <StatusChip value={`${counts.leave} leave`} />
-                    <StatusChip value={`${counts.half_day} half-day`} />
-                    <span className="text-muted-foreground">
-                      ·{" "}
-                      {isManagerOrAdmin
-                        ? "Click any day to mark or edit."
-                        : "Click an empty day to mark; marked days can only be changed by Management/Admin."}
-                    </span>
-                  </div>
-                </CardContent>
-              </Card>
-
-              {attView === "month" ? (
-                <Card>
-                  <CardContent className="p-0 overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-muted/50 text-muted-foreground border-b">
-                        <tr>
-                          <th className="sticky left-0 z-10 bg-muted/50 text-left py-2 px-3 font-medium min-w-[160px]">
-                            Employee
-                          </th>
-                          {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
-                            const dow = new Date(yearNum, monthIdx, day).getDay();
-                            return (
-                              <th
-                                key={day}
-                                className={`py-2 px-0.5 text-center font-medium min-w-[36px] ${
-                                  dow === 0 || dow === 6 ? "bg-muted/70" : ""
-                                }`}
-                              >
-                                <div>{day}</div>
-                                <div className="text-[9px] font-normal">
-                                  {["S", "M", "T", "W", "T", "F", "S"][dow]}
-                                </div>
-                              </th>
-                            );
-                          })}
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/70">
-                        {scopedEmployees.map((emp) => (
-                          <tr key={emp.id} className="hover:bg-muted/20">
-                            <td className="sticky left-0 z-10 bg-card py-1.5 px-3">
-                              <div className="font-semibold whitespace-nowrap">{emp.fullName}</div>
-                              <div className="text-xs text-muted-foreground">
-                                {emp.designation || "—"}
-                              </div>
-                            </td>
-                            {Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
-                              const dateStr = `${monthPrefix}${pad2(day)}`;
-                              const rec = recordMap.get(`${emp.id}|${dateStr}`);
-                              const dow = new Date(yearNum, monthIdx, day).getDay();
-                              const weekend = dow === 0 || dow === 6;
-                              const isFuture = dateStr > todayIso;
-                              // Team Leads may only mark their own *today* cell;
-                              // Management/DOs get a read-only grid.
-                              const canMarkCell =
-                                canMarkAttendance &&
-                                (isAdmin || (emp.id === currentUserId && dateStr === todayIso));
-                              const isLocked = Boolean(rec) && !canCorrectAttendance;
-                              const cellTitle = rec
-                                ? `${emp.fullName} · ${fmtDate(dateStr)} · ${rec.status.replace(
-                                    "_",
-                                    " ",
-                                  )}${
-                                    rec.checkInTime
-                                      ? ` · check-in ${rec.checkInTime.slice(0, 5)}`
-                                      : ""
-                                  }${
-                                    canCorrectAttendance
-                                      ? ` · recorded ${fmtDateTime(rec.createdAt)}`
-                                      : " · locked (Admin only)"
-                                  }`
-                                : `${emp.fullName} · ${fmtDate(dateStr)} · ${
-                                    canMarkCell ? "Not marked" : "View only"
-                                  }`;
-                              return (
-                                <td
-                                  key={day}
-                                  className={`p-0.5 text-center ${weekend ? "bg-muted/30" : ""}`}
-                                >
-                                  <button
-                                    type="button"
-                                    disabled={isFuture || isLocked || !canMarkCell}
-                                    onClick={() => openMark(emp.id, dateStr)}
-                                    title={cellTitle}
-                                    className={`mx-auto flex h-9 w-9 flex-col items-center justify-center rounded-md border text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${cellTone(
-                                      rec?.status,
-                                    )}`}
-                                  >
-                                    <span>{statusLetter(rec?.status)}</span>
-                                    {rec?.checkInTime && (
-                                      <span className="text-[8px] font-normal tabular-nums">
-                                        {rec.checkInTime.slice(0, 5)}
-                                      </span>
-                                    )}
-                                  </button>
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        ))}
-                        {scopedEmployees.length === 0 && (
-                          <tr>
-                            <td
-                              colSpan={daysInMonth + 1}
-                              className="py-8 text-center text-muted-foreground"
-                            >
-                              No employees in scope.
-                            </td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </CardContent>
-                </Card>
-              ) : (
-                <Card>
-                  <CardContent className="p-0 overflow-x-auto">
-                    <table className="w-full text-xs">
-                      <thead className="bg-muted/50 text-muted-foreground border-b">
-                        <tr>
-                          <th className="text-left py-3 px-4 font-medium">Employee</th>
-                          <th className="text-left py-3 px-4 font-medium">Date</th>
-                          <th className="text-left py-3 px-4 font-medium">Check-in</th>
-                          <th className="text-left py-3 px-4 font-medium">Status</th>
-                          {isManagerOrAdmin && (
-                            <th className="text-left py-3 px-4 font-medium">Recorded At</th>
-                          )}
-                          {isManagerOrAdmin && (
-                            <th className="text-left py-3 px-4 font-medium">Marked By</th>
-                          )}
-                          <th className="text-left py-3 px-4 font-medium">Notes</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-border/70">
-                        {rows.length === 0 ? (
-                          <tr>
-                            <td colSpan={isManagerOrAdmin ? 7 : 5} className="p-4">
-                              <EmptyState
-                                icon={CalendarClock}
-                                title="No attendance logs for this month"
-                                description="Use the monthly grid or Mark Attendance to record attendance."
-                                actionLabel={canMarkAttendance ? "Mark Attendance" : undefined}
-                                onAction={canMarkAttendance ? () => setModalOpen(true) : undefined}
-                              />
-                            </td>
-                          </tr>
-                        ) : (
-                          rows.map((a) => (
-                            <tr key={a.id} className="hover:bg-muted/30">
-                              <td className="py-3.5 px-4 font-semibold">{a.employeeName}</td>
-                              <td className="py-3.5 px-4 text-muted-foreground tabular-nums">
-                                {fmtDate(a.attendanceDate)}
-                              </td>
-                              <td className="py-3.5 px-4 text-muted-foreground tabular-nums">
-                                {a.checkInTime ? a.checkInTime.slice(0, 5) : "—"}
-                              </td>
-                              <td className="py-3.5 px-4">
-                                <StatusChip value={a.status} />
-                              </td>
-                              {isManagerOrAdmin && (
-                                <td className="py-3.5 px-4 text-muted-foreground tabular-nums whitespace-nowrap">
-                                  {fmtDateTime(a.createdAt)}
-                                </td>
-                              )}
-                              {isManagerOrAdmin && (
-                                <td className="py-3.5 px-4 text-muted-foreground">
-                                  {a.markedByName || "—"}
-                                </td>
-                              )}
-                              <td className="py-3.5 px-4 text-muted-foreground">
-                                {a.notes || "—"}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                      </tbody>
-                    </table>
-                  </CardContent>
-                </Card>
-              )}
-            </div>
           );
         })()}
 
@@ -3230,150 +2690,6 @@ export function HrmsClient({
                   }
                 >
                   {busy ? "Submitting..." : "Submit Expense"}
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {section === "attendance" && (
-            <div className="space-y-4 py-2">
-              {attEditingRecord && (
-                <div
-                  className={`rounded-lg border px-3 py-2 text-xs space-y-0.5 ${
-                    isManagerOrAdmin
-                      ? "border-sky-200 bg-sky-50/70 text-sky-800 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300"
-                      : "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-300"
-                  }`}
-                >
-                  <div>
-                    Already marked:{" "}
-                    <span className="font-semibold capitalize">
-                      {attEditingRecord.status.replace("_", " ")}
-                    </span>
-                    {attEditingRecord.checkInTime
-                      ? ` · selected check-in ${attEditingRecord.checkInTime.slice(0, 5)}`
-                      : ""}
-                  </div>
-                  {canCorrectAttendance && (
-                    <div className="tabular-nums">
-                      Recorded in database: {fmtDateTime(attEditingRecord.createdAt)}
-                      {attEditingRecord.markedByName
-                        ? ` · by ${attEditingRecord.markedByName}`
-                        : ""}
-                    </div>
-                  )}
-                  {!canCorrectAttendance && (
-                    <div className="font-medium">Locked — only Admin can change a marked day.</div>
-                  )}
-                </div>
-              )}
-              {isManagerOrAdmin ? (
-                <div className="space-y-1.5">
-                  <Label>Employee</Label>
-                  <SearchableSelect
-                    options={empOptions}
-                    value={attEmpId}
-                    onValueChange={setAttEmpId}
-                    disabled={attLockedForCaller}
-                  />
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <Label>Employee</Label>
-                  <div className="h-10 rounded-md border bg-muted/40 px-3 flex items-center text-sm">
-                    {employees.find((e) => e.id === currentUserId)?.fullName ?? "You"}
-                  </div>
-                </div>
-              )}
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>Date</Label>
-                  <Input
-                    type="date"
-                    value={attDate}
-                    max={todayInKarachi()}
-                    disabled={attLockedForCaller || isSelfServiceAttendance}
-                    onChange={(e) => setAttDate(e.target.value)}
-                    className="h-10"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Check-in Time</Label>
-                  <Input
-                    type="time"
-                    value={attTime}
-                    disabled={attLockedForCaller || attStatus === "absent" || attStatus === "leave"}
-                    onChange={(e) => setAttTime(e.target.value)}
-                    className="h-10 tabular-nums disabled:opacity-50"
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Status</Label>
-                <SearchableSelect
-                  options={[
-                    { value: "present", label: "Present" },
-                    { value: "absent", label: "Absent" },
-                    { value: "leave", label: "Leave" },
-                    { value: "half_day", label: "Half-Day" },
-                  ]}
-                  value={attStatus}
-                  onValueChange={(v) =>
-                    setAttStatus(v as "present" | "absent" | "leave" | "half_day")
-                  }
-                  disabled={attLockedForCaller}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Notes (Optional)</Label>
-                <Input
-                  value={attNotes}
-                  onChange={(e) => setAttNotes(e.target.value)}
-                  disabled={attLockedForCaller}
-                  placeholder="Late arrival, half-day reason, etc."
-                  className="h-10"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2 border-t">
-                {isAdmin && attEditingRecord && (
-                  <Button
-                    variant="outline"
-                    className="mr-auto text-destructive hover:text-destructive"
-                    disabled={busy}
-                    onClick={() =>
-                      runAction(
-                        () =>
-                          deleteAttendanceAction({
-                            profileId: attEmpId,
-                            attendanceDate: attDate,
-                          }),
-                        "Attendance record deleted.",
-                      )
-                    }
-                  >
-                    Delete Record
-                  </Button>
-                )}
-                <Button variant="outline" onClick={() => setModalOpen(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  disabled={busy || attLockedForCaller}
-                  onClick={() =>
-                    runAction(
-                      () =>
-                        markAttendanceAction({
-                          profileId: isManagerOrAdmin ? attEmpId : currentUserId,
-                          attendanceDate: attDate,
-                          status: attStatus,
-                          checkInTime: attTime,
-                          notes: attNotes || undefined,
-                        }),
-                      "Attendance saved.",
-                    )
-                  }
-                >
-                  {busy ? "Saving..." : "Save Attendance"}
                 </Button>
               </div>
             </div>

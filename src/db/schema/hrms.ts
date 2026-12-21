@@ -7,7 +7,6 @@ import {
   numeric,
   pgTable,
   text,
-  time,
   timestamp,
   uniqueIndex,
   uuid,
@@ -81,25 +80,6 @@ export const employeeExpenses = pgTable("employee_expenses", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
-
-export const employeeAttendance = pgTable(
-  "employee_attendance",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    profileId: uuid("profile_id")
-      .notNull()
-      .references(() => profiles.id, { onDelete: "cascade" }),
-    attendanceDate: date("attendance_date").notNull(),
-    checkInTime: time("check_in_time"),
-    status: text("status").notNull().default("present"),
-    notes: text("notes"),
-    markedBy: uuid("marked_by"),
-    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
-  },
-  (table) => [
-    uniqueIndex("uq_employee_attendance_profile_date").on(table.profileId, table.attendanceDate),
-  ],
-);
 
 export const employeeLoansPerks = pgTable("employee_loans_perks", {
   id: uuid("id").primaryKey().defaultRandom(),

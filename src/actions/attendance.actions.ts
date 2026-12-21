@@ -6,12 +6,14 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
+  attendanceAbsenceMarks,
   attendanceAccessLogs,
   attendanceCorrections,
   attendanceRecords,
   branches,
+  profiles,
 } from "@/db/schema";
-import { assertManagementOrAdmin, requireSession } from "@/lib/rbac";
+import { assertManagementOrAdmin, assertPermission } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import { todayInKarachi } from "@/lib/notifications";
 import {
@@ -42,7 +44,7 @@ const ClockInSchema = z.object({
 
 export async function clockInAttendanceAction(input: z.infer<typeof ClockInSchema>) {
   return safeActionHandler(async () => {
-    const session = await requireSession();
+    const session = await assertPermission("hrms.attendance", "add");
     const parsed = ClockInSchema.parse(input);
     const todayPkt = todayInKarachi();
 
@@ -61,23 +63,32 @@ export async function clockInAttendanceAction(input: z.infer<typeof ClockInSchem
     // Validate live snapshot (magic bytes + size cap + SHA-256)
     const snapshot = decodeAndValidateSnapshot(parsed.snapshotDataUrl);
 
-    // Evaluate geofence against all active office branches
-    const activeBranches = await db
-      .select({
-        id: branches.id,
-        name: branches.name,
-        latitude: branches.latitude,
-        longitude: branches.longitude,
-        radiusMeters: branches.radiusMeters,
-      })
-      .from(branches)
-      .where(eq(branches.isActive, true));
+    // Evaluate geofence: the employee's assigned branch wins when it is active;
+    // otherwise the nearest active branch. Active branches are loaded fresh on
+    // every clock-in so newly added branches apply immediately.
+    const [employeeProfile, activeBranches] = await Promise.all([
+      db.query.profiles.findFirst({
+        where: eq(profiles.id, session.profileId),
+        columns: { branchId: true },
+      }),
+      db
+        .select({
+          id: branches.id,
+          name: branches.name,
+          latitude: branches.latitude,
+          longitude: branches.longitude,
+          radiusMeters: branches.radiusMeters,
+        })
+        .from(branches)
+        .where(eq(branches.isActive, true)),
+    ]);
 
     const geo = evaluateGeofence(
       parsed.latitude,
       parsed.longitude,
       parsed.accuracyMeters,
       activeBranches,
+      employeeProfile?.branchId ?? null,
     );
     if (!geo.allowed) {
       throw new Error(geo.error);
@@ -236,6 +247,76 @@ export async function addAttendanceCorrectionAction(input: z.infer<typeof AddCor
 
     revalidatePath("/hrms/attendance");
     return { corrected: true };
+  });
+}
+
+const MarkAbsenceSchema = z.object({
+  employeeId: z.string().uuid("Validation: Invalid employee ID."),
+  attendanceDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid attendance date."),
+  status: z.enum(["absent", "leave", "half_day"]),
+  reason: z
+    .string()
+    .trim()
+    .min(5, "Validation: A written note (min 5 characters) is required.")
+    .max(1000, "Validation: Reason is too long."),
+});
+
+/**
+ * Admin / Management only: record an absence, leave or half-day for an employee
+ * on a date where they have no clock-in record (payroll counts these days).
+ * Append-only; a newer mark for the same employee + date overrides an older one.
+ * A clock-in record always takes precedence, so this rejects dates that already
+ * have one — use addAttendanceCorrectionAction for those instead.
+ */
+export async function markAttendanceAbsenceAction(input: z.infer<typeof MarkAbsenceSchema>) {
+  return safeActionHandler(async () => {
+    const session = await assertManagementOrAdmin();
+    const parsed = MarkAbsenceSchema.parse(input);
+
+    const parsedDate = new Date(`${parsed.attendanceDate}T00:00:00Z`);
+    if (
+      Number.isNaN(parsedDate.getTime()) ||
+      parsedDate.toISOString().slice(0, 10) !== parsed.attendanceDate
+    ) {
+      throw new Error("Validation: Invalid attendance date.");
+    }
+    if (parsed.attendanceDate > todayInKarachi()) {
+      throw new Error("Validation: Future dates cannot be marked absent.");
+    }
+
+    const employee = await db.query.profiles.findFirst({
+      where: eq(profiles.id, parsed.employeeId),
+      columns: { id: true },
+    });
+    if (!employee) {
+      throw new Error("Not Found: Employee profile does not exist.");
+    }
+
+    const clockIn = await db.query.attendanceRecords.findFirst({
+      where: and(
+        eq(attendanceRecords.employeeId, parsed.employeeId),
+        eq(attendanceRecords.attendanceDate, parsed.attendanceDate),
+      ),
+      columns: { id: true },
+    });
+    if (clockIn) {
+      throw new Error(
+        "Validation: This employee already has a clock-in record for that date. Use a correction on the record instead.",
+      );
+    }
+
+    await db.insert(attendanceAbsenceMarks).values({
+      employeeId: parsed.employeeId,
+      attendanceDate: parsed.attendanceDate,
+      status: parsed.status,
+      reason: parsed.reason,
+      markedBy: session.profileId,
+    });
+
+    revalidatePath("/hrms/attendance");
+    return { marked: true };
   });
 }
 

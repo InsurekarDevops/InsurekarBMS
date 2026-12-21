@@ -41,8 +41,8 @@ const VALID_SECTIONS: HrmsSection[] = [
 /**
  * HRMS is Admin/Management, with two scoped exceptions:
  * - Employees: Team Leads get a read-only view of profiles in teams they lead.
- * - Attendance: DOs self-mark only (Team Leads do not see attendance).
  * - Performance: Team Leads see KPIs/OKRs for teams they lead.
+ * Attendance has its own dedicated page at /hrms/attendance.
  * Writes remain gated inside each action.
  */
 const SECTION_ROLES: Record<
@@ -51,8 +51,6 @@ const SECTION_ROLES: Record<
 > = {
   employees: ["admin", "management", "team_lead", "accounts"],
   expenses: ["admin", "management", "team_lead", "do", "operation", "accounts"],
-  // Attendance is served by the dedicated /hrms/attendance clock-in page.
-  attendance: [],
   payroll: ["admin", "management", "team_lead", "do", "operation", "accounts"],
   "asset-requests": ["admin", "management", "team_lead", "do", "operation", "accounts"],
   performance: ["admin", "management", "team_lead", "do", "operation", "accounts"],
@@ -474,7 +472,6 @@ export default async function HrmsSectionPage({
             netPay: slip.netPay,
             notes: slip.notes,
           }))}
-        attendance={[]}
         loansPerks={allLoansPerks
           .filter((l) =>
             canSeeSalary ? allowedIds.has(l.profileId) : l.profileId === session.profileId,

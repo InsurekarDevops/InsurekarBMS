@@ -2,13 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import Decimal from "decimal.js";
-import { and, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
   assetAssignments,
   assetRequests,
   assets,
+  attendanceAbsenceMarks,
   attendanceCorrections,
   attendanceRecords,
   employeeDependents,
@@ -36,6 +37,7 @@ import {
 import { safeActionHandler } from "@/lib/safe-action";
 import {
   absentDayWeight,
+  isAttendanceCorrectionStatus,
   resolveEffectiveAttendanceStatus,
 } from "@/lib/services/attendance.service";
 import {
@@ -632,6 +634,7 @@ export async function generatePayrollRunAction(input: {
       .select({
         recordId: attendanceRecords.id,
         profileId: attendanceRecords.employeeId,
+        attendanceDate: attendanceRecords.attendanceDate,
       })
       .from(attendanceRecords)
       .where(
@@ -640,6 +643,12 @@ export async function generatePayrollRunAction(input: {
           lt(attendanceRecords.attendanceDate, end),
         ),
       );
+
+    const clockInDayKeys = new Set(
+      attendanceRows.map(
+        (row) => `${row.profileId}|${String(row.attendanceDate).slice(0, 10)}`,
+      ),
+    );
 
     const recordIds = attendanceRows.map((row) => row.recordId);
     const correctionRows =
@@ -673,6 +682,40 @@ export async function generatePayrollRunAction(input: {
       if (weight === 0) continue;
       const current = absentDaysByProfile.get(row.profileId) ?? new Decimal(0);
       absentDaysByProfile.set(row.profileId, current.plus(weight));
+    }
+
+    // Admin/Management absence marks for days with no clock-in record. The
+    // newest mark per employee + date wins; clock-in days always take
+    // precedence over manual marks.
+    const absenceMarkRows = await db
+      .select({
+        employeeId: attendanceAbsenceMarks.employeeId,
+        attendanceDate: attendanceAbsenceMarks.attendanceDate,
+        status: attendanceAbsenceMarks.status,
+        createdAt: attendanceAbsenceMarks.createdAt,
+      })
+      .from(attendanceAbsenceMarks)
+      .where(
+        and(
+          gte(attendanceAbsenceMarks.attendanceDate, start),
+          lt(attendanceAbsenceMarks.attendanceDate, end),
+        ),
+      )
+      .orderBy(desc(attendanceAbsenceMarks.createdAt), desc(attendanceAbsenceMarks.id));
+
+    const latestAbsenceStatus = new Map<string, string>();
+    for (const mark of absenceMarkRows) {
+      const dayKey = `${mark.employeeId}|${String(mark.attendanceDate).slice(0, 10)}`;
+      if (clockInDayKeys.has(dayKey)) continue;
+      if (!latestAbsenceStatus.has(dayKey)) latestAbsenceStatus.set(dayKey, mark.status);
+    }
+    for (const [dayKey, status] of latestAbsenceStatus) {
+      if (!isAttendanceCorrectionStatus(status)) continue;
+      const weight = absentDayWeight(status);
+      if (weight === 0) continue;
+      const profileId = dayKey.split("|")[0] ?? "";
+      const current = absentDaysByProfile.get(profileId) ?? new Decimal(0);
+      absentDaysByProfile.set(profileId, current.plus(weight));
     }
 
     const loanRows = await db
@@ -973,27 +1016,6 @@ export async function deleteAssetRequestAction(input: { requestId: string }) {
     revalidatePath("/hrms");
     revalidatePath("/hrms/asset-requests");
     return { deleted: true };
-  });
-}
-
-/**
- * Legacy attendance write paths are disabled: public.employee_attendance is a
- * migration-era archive only. Live clock-ins go through /hrms/attendance and
- * corrections go through attendance.actions.
- */
-export async function markAttendanceAction(_input?: unknown) {
-  return safeActionHandler(async () => {
-    await requireSession();
-    throw new Error(
-      "Forbidden: Legacy attendance marking is disabled. Use the Attendance clock-in page.",
-    );
-  });
-}
-
-export async function deleteAttendanceAction(_input?: unknown) {
-  return safeActionHandler(async () => {
-    await requireSession();
-    throw new Error("Forbidden: Legacy attendance records are read-only.");
   });
 }
 

@@ -284,7 +284,7 @@ export const attendanceRecords = pgTable("attendance_records", {
   id: uuid("id").primaryKey().defaultRandom(),
   employeeId: uuid("employee_id")
     .notNull()
-    .references(() => profiles.id, { onDelete: "cascade" }),
+    .references(() => profiles.id, { onDelete: "restrict" }),
   attendanceDate: date("attendance_date").notNull(),
   clockInAt: timestamp("clock_in_at", { withTimezone: true }).defaultNow().notNull(),
   branchId: uuid("branch_id").references(() => branches.id, { onDelete: "set null" }),
@@ -327,5 +327,24 @@ export const attendanceAccessLogs = pgTable("attendance_access_logs", {
   attendanceRecordId: uuid("attendance_record_id").references(() => attendanceRecords.id, {
     onDelete: "set null",
   }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/**
+ * Admin/Management-only absence marks for days with no clock-in record.
+ * Append-only: the newest row per (employee_id, attendance_date) is effective,
+ * and a clock-in record for the same day always takes precedence.
+ */
+export const attendanceAbsenceMarks = pgTable("attendance_absence_marks", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  employeeId: uuid("employee_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "restrict" }),
+  attendanceDate: date("attendance_date").notNull(),
+  status: text("status").notNull(),
+  reason: text("reason").notNull(),
+  markedBy: uuid("marked_by")
+    .notNull()
+    .references(() => profiles.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

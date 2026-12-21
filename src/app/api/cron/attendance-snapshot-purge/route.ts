@@ -49,17 +49,27 @@ export async function GET(req: NextRequest) {
 
   let purged = 0;
   let failed = 0;
+  let orphanedObjects = 0;
   for (const row of targets) {
     if (!row.snapshotR2Key) continue;
+    const r2Key = row.snapshotR2Key;
     try {
-      await deleteObjectFromR2(row.snapshotR2Key);
+      // Clear the ledger pointer first: a leftover R2 object is recoverable,
+      // while a ledger row pointing at a deleted object is a broken audit entry.
       await db
         .update(attendanceRecords)
         .set({ snapshotR2Key: null, snapshotPurgedAt: new Date() })
         .where(eq(attendanceRecords.id, row.id));
-      purged++;
     } catch {
       failed++;
+      continue;
+    }
+    purged++;
+    try {
+      await deleteObjectFromR2(r2Key);
+    } catch (err) {
+      orphanedObjects++;
+      console.error(`[attendance-snapshot-purge] orphaned R2 object ${r2Key}:`, err);
     }
   }
 
@@ -69,5 +79,6 @@ export async function GET(req: NextRequest) {
     retentionDays: ATTENDANCE_SNAPSHOT_RETENTION_DAYS,
     purged,
     failed,
+    orphanedObjects,
   });
 }

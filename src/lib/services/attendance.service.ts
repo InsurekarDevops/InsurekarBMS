@@ -55,16 +55,21 @@ export function haversineMeters(
 }
 
 /**
- * Evaluates an employee's GPS coordinates against all active office branches.
- * Nearest active branch wins. A weak fix (accuracy > 100 m) is never a free
- * pass: it is accepted only within `WEAK_GPS_RADIUS_MULTIPLIER` × the branch
- * radius, and is flagged for management review.
+ * Evaluates an employee's GPS coordinates against the active office branches.
+ * When the employee is assigned to an active branch (`preferredBranchId`), only
+ * that branch is evaluated; otherwise (unassigned, or the assigned branch was
+ * deactivated/removed) the nearest active branch wins. Newly added active
+ * branches are picked up automatically because the caller loads them fresh on
+ * every clock-in. A weak fix (accuracy > 100 m) is never a free pass: it is
+ * accepted only within `WEAK_GPS_RADIUS_MULTIPLIER` × the branch radius, and is
+ * flagged for management review.
  */
 export function evaluateGeofence(
   latitude: number,
   longitude: number,
   accuracyMeters: number,
   activeBranches: BranchZone[],
+  preferredBranchId?: string | null,
 ): GeofenceEvaluation {
   if (activeBranches.length === 0) {
     return {
@@ -75,14 +80,20 @@ export function evaluateGeofence(
     };
   }
 
-  let nearest = activeBranches[0];
+  const preferred = preferredBranchId
+    ? activeBranches.find((b) => b.id === preferredBranchId)
+    : undefined;
+
+  let nearest = preferred ?? activeBranches[0];
   let nearestDist = haversineMeters(latitude, longitude, nearest.latitude, nearest.longitude);
-  for (let i = 1; i < activeBranches.length; i++) {
-    const b = activeBranches[i];
-    const dist = haversineMeters(latitude, longitude, b.latitude, b.longitude);
-    if (dist < nearestDist) {
-      nearest = b;
-      nearestDist = dist;
+  if (!preferred) {
+    for (let i = 1; i < activeBranches.length; i++) {
+      const b = activeBranches[i];
+      const dist = haversineMeters(latitude, longitude, b.latitude, b.longitude);
+      if (dist < nearestDist) {
+        nearest = b;
+        nearestDist = dist;
+      }
     }
   }
 

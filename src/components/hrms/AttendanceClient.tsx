@@ -4,14 +4,18 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  CalendarDays,
   Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   ExternalLink,
   Eye,
   MapPin,
   RefreshCw,
   ShieldCheck,
+  UserX,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -24,6 +28,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -34,21 +39,30 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { TableExportButton } from "@/components/shared/TableExportButton";
 import {
   addAttendanceCorrectionAction,
   clockInAttendanceAction,
   logAttendanceExportAction,
+  markAttendanceAbsenceAction,
 } from "@/actions/attendance.actions";
 import { fmtDate } from "@/lib/format";
 
 type CorrectionStatus = "present" | "absent" | "half_day" | "leave";
+type AbsenceStatus = "absent" | "leave" | "half_day";
 
 const CORRECTION_STATUS_LABELS: Record<CorrectionStatus, string> = {
   present: "Present",
   absent: "Absent",
   half_day: "Half Day",
   leave: "Leave",
+};
+
+const ABSENCE_STATUS_LABELS: Record<AbsenceStatus, string> = {
+  absent: "Absent",
+  leave: "Leave",
+  half_day: "Half Day",
 };
 
 function statusLabel(value: string): string {
@@ -81,11 +95,51 @@ export interface AdminAttendanceRow {
   }>;
 }
 
+export interface AttendanceSheetDay {
+  date: string;
+  day: number;
+  weekday: string;
+}
+
+export interface AttendanceSheetCell {
+  status: string;
+  clockInAt?: string;
+  branchName?: string | null;
+  verificationStatus?: string;
+  reason?: string;
+  markedByName?: string | null;
+}
+
+export interface AttendanceSheetEmployee {
+  id: string;
+  name: string;
+  designation: string | null;
+  cells: Record<string, AttendanceSheetCell>;
+}
+
+export interface AbsenceLogRow {
+  id: string;
+  employeeName: string;
+  attendanceDate: string;
+  status: string;
+  reason: string;
+  markedByName: string;
+  createdAt: string;
+}
+
 interface AttendanceClientProps {
   role: string;
   todayMarked: boolean;
   todayClockInTime: string | null;
   adminRows: AdminAttendanceRow[];
+  month: string;
+  monthLabel: string;
+  days: AttendanceSheetDay[];
+  todayPkt: string;
+  mySheet: Record<string, AttendanceSheetCell>;
+  sheetEmployees: AttendanceSheetEmployee[];
+  absenceLog: AbsenceLogRow[];
+  employeeOptions: { value: string; label: string }[];
 }
 
 function formatPktTime(iso: string): string {
@@ -101,14 +155,136 @@ function formatPktTime(iso: string): string {
   }
 }
 
+function shiftMonth(month: string, delta: number): string {
+  const [year, mon] = month.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year, (mon ?? 1) - 1 + delta, 1));
+  return `${shifted.getUTCFullYear()}-${String(shifted.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+const SUBMIT_TIMEOUT_MS = 45_000;
+
+/** Prevents a stalled server action from leaving the submit button stuck forever. */
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(
+        new Error(
+          "Request timed out. Refresh the page to check whether it was saved before retrying.",
+        ),
+      );
+    }, ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
+function statusBadgeVariant(
+  status: string,
+): "success" | "destructive" | "warning" | "neutral" | "outline" | "secondary" {
+  switch (status) {
+    case "present":
+      return "success";
+    case "absent":
+      return "destructive";
+    case "leave":
+      return "warning";
+    case "half_day":
+      return "warning";
+    case "not_marked":
+      return "outline";
+    default:
+      return "neutral";
+  }
+}
+
+function sheetStatusLabel(status: string): string {
+  switch (status) {
+    case "present":
+      return "Present";
+    case "absent":
+      return "Absent";
+    case "leave":
+      return "Leave";
+    case "half_day":
+      return "Half Day";
+    case "not_marked":
+      return "Not Marked";
+    case "future":
+      return "—";
+    default:
+      return status;
+  }
+}
+
+function matrixCellLabel(status: string): string {
+  switch (status) {
+    case "present":
+      return "P";
+    case "absent":
+      return "A";
+    case "leave":
+      return "L";
+    case "half_day":
+      return "H";
+    case "not_marked":
+      return "·";
+    default:
+      return "";
+  }
+}
+
+function matrixCellClass(status: string): string {
+  switch (status) {
+    case "present":
+      return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold";
+    case "absent":
+      return "bg-rose-500/15 text-rose-700 dark:text-rose-400 font-semibold";
+    case "leave":
+      return "bg-amber-500/15 text-amber-700 dark:text-amber-400 font-semibold";
+    case "half_day":
+      return "bg-sky-500/15 text-sky-700 dark:text-sky-400 font-semibold";
+    case "not_marked":
+      return "text-muted-foreground";
+    default:
+      return "bg-muted/30 text-muted-foreground";
+  }
+}
+
+function cellTooltip(cell: AttendanceSheetCell): string {
+  if (!cell) return "";
+  const parts = [sheetStatusLabel(cell.status)];
+  if (cell.clockInAt) parts.push(`Clock-in: ${formatPktTime(cell.clockInAt)}`);
+  if (cell.branchName) parts.push(`Branch: ${cell.branchName}`);
+  if (cell.reason) parts.push(`Note: ${cell.reason}`);
+  if (cell.markedByName) parts.push(`Marked by: ${cell.markedByName}`);
+  return parts.join(" · ");
+}
+
 export function AttendanceClient({
   role,
   todayMarked,
   todayClockInTime,
   adminRows,
+  month,
+  monthLabel,
+  days,
+  todayPkt,
+  mySheet,
+  sheetEmployees,
+  absenceLog,
+  employeeOptions,
 }: AttendanceClientProps) {
   const router = useRouter();
   const isManager = role === "admin" || role === "management";
+  const currentMonth = todayPkt.slice(0, 7);
 
   // Clock-In modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -121,12 +297,20 @@ export function AttendanceClient({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const flowTokenRef = useRef(0);
 
   // Admin detail & correction dialog state
   const [selectedRow, setSelectedRow] = useState<AdminAttendanceRow | null>(null);
   const [correctionStatus, setCorrectionStatus] = useState<CorrectionStatus>("present");
   const [correctionReason, setCorrectionReason] = useState("");
   const [correctionBusy, setCorrectionBusy] = useState(false);
+
+  // Admin / Management absence marking state
+  const [absenceEmpId, setAbsenceEmpId] = useState(employeeOptions[0]?.value ?? "");
+  const [absenceDate, setAbsenceDate] = useState(todayPkt);
+  const [absenceStatus, setAbsenceStatus] = useState<AbsenceStatus>("absent");
+  const [absenceReason, setAbsenceReason] = useState("");
+  const [absenceBusy, setAbsenceBusy] = useState(false);
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
@@ -135,13 +319,25 @@ export function AttendanceClient({
     }
   }, []);
 
-  useEffect(() => () => stopCamera(), [stopCamera]);
+  useEffect(() => {
+    return () => {
+      flowTokenRef.current += 1;
+      stopCamera();
+    };
+  }, [stopCamera]);
+
+  const goToMonth = (target: string) => {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(target)) return;
+    router.push(`/hrms/attendance?month=${target}`);
+  };
 
   const startClockInFlow = async () => {
+    const token = ++flowTokenRef.current;
     setModalOpen(true);
     setStep("init");
     setErrorKind(null);
     setErrorText("");
+    setCoords(null);
     setCapturedDataUrl(null);
     stopCamera();
 
@@ -159,33 +355,6 @@ export function AttendanceClient({
       return;
     }
 
-    // 1. Request GPS location
-    try {
-      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: true,
-          timeout: 15000,
-          maximumAge: 0,
-        });
-      });
-      setCoords({
-        lat: pos.coords.latitude,
-        lng: pos.coords.longitude,
-        accuracy: pos.coords.accuracy,
-      });
-    } catch (geoErr) {
-      const code = (geoErr as GeolocationPositionError)?.code;
-      setErrorKind("permission");
-      setErrorText(
-        code === 1
-          ? "Location permission was denied. Please allow location access to clock in."
-          : "Could not determine your location. Check that Location Services are turned on.",
-      );
-      setStep("error");
-      return;
-    }
-
-    // 2. Request live camera (no file upload allowed!)
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       setErrorKind("no_camera");
       setErrorText(
@@ -195,20 +364,18 @@ export function AttendanceClient({
       return;
     }
 
+    // 1. Request the live camera FIRST, before any await, so the call stays
+    // inside the click's user activation. iOS Safari otherwise rejects
+    // getUserMedia after the geolocation permission round-trip. (No file
+    // upload allowed — the snapshot must come from the live camera.)
+    let stream: MediaStream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
         audio: false,
       });
-      streamRef.current = stream;
-      setStep("camera");
-      requestAnimationFrame(() => {
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play();
-        }
-      });
     } catch (camErr) {
+      if (token !== flowTokenRef.current) return;
       const name = (camErr as DOMException)?.name || "";
       if (name === "NotFoundError" || name === "DevicesNotFoundError") {
         setErrorKind("no_camera");
@@ -222,15 +389,72 @@ export function AttendanceClient({
         );
       }
       setStep("error");
+      return;
     }
+
+    if (token !== flowTokenRef.current) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+    streamRef.current = stream;
+
+    // 2. Request GPS location while the camera preview is already available.
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 0,
+        });
+      });
+      if (token !== flowTokenRef.current) return;
+      setCoords({
+        lat: pos.coords.latitude,
+        lng: pos.coords.longitude,
+        accuracy: pos.coords.accuracy,
+      });
+    } catch (geoErr) {
+      if (token !== flowTokenRef.current) return;
+      stopCamera();
+      const code = (geoErr as GeolocationPositionError)?.code;
+      setErrorKind("permission");
+      setErrorText(
+        code === 1
+          ? "Location permission was denied. Please allow location access to clock in."
+          : "Could not determine your location. Check that Location Services are turned on.",
+      );
+      setStep("error");
+      return;
+    }
+
+    if (token !== flowTokenRef.current) return;
+    setStep("camera");
+    requestAnimationFrame(() => {
+      if (videoRef.current && streamRef.current) {
+        videoRef.current.srcObject = streamRef.current;
+        void videoRef.current.play();
+      }
+    });
+  };
+
+  const closeClockInModal = () => {
+    flowTokenRef.current += 1;
+    stopCamera();
+    setModalOpen(false);
   };
 
   const handleCapture = () => {
     const video = videoRef.current;
     if (!video) return;
+    const sourceWidth = video.videoWidth || 640;
+    const sourceHeight = video.videoHeight || 480;
+    // Cap the stored capture so high-resolution cameras cannot push the data
+    // URL past the server action body limit. Normal webcams stay at native size.
+    const MAX_CAPTURE_EDGE = 960;
+    const scale = Math.min(1, MAX_CAPTURE_EDGE / Math.max(sourceWidth, sourceHeight));
     const canvas = document.createElement("canvas");
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
+    canvas.width = Math.max(1, Math.round(sourceWidth * scale));
+    canvas.height = Math.max(1, Math.round(sourceHeight * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -243,41 +467,105 @@ export function AttendanceClient({
   const handleConfirmClockIn = async () => {
     if (!coords || !capturedDataUrl || submitting) return;
     setSubmitting(true);
-    const res = await clockInAttendanceAction({
-      latitude: coords.lat,
-      longitude: coords.lng,
-      accuracyMeters: coords.accuracy,
-      snapshotDataUrl: capturedDataUrl,
-    });
-    setSubmitting(false);
-    if (res.error) {
-      toast.error(res.error);
-      return;
+    try {
+      const res = await withTimeout(
+        clockInAttendanceAction({
+          latitude: coords.lat,
+          longitude: coords.lng,
+          accuracyMeters: coords.accuracy,
+          snapshotDataUrl: capturedDataUrl,
+        }),
+        SUBMIT_TIMEOUT_MS,
+      );
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Attendance marked.");
+      setModalOpen(false);
+      setCapturedDataUrl(null);
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not submit attendance. Check your connection and try again.",
+      );
+    } finally {
+      setSubmitting(false);
     }
-    toast.success("Attendance marked.");
-    setModalOpen(false);
-    setCapturedDataUrl(null);
-    router.refresh();
   };
 
   const handleAddCorrection = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedRow || !correctionReason.trim() || correctionBusy) return;
     setCorrectionBusy(true);
-    const res = await addAttendanceCorrectionAction({
-      attendanceRecordId: selectedRow.id,
-      newStatus: correctionStatus,
-      reason: correctionReason.trim(),
-    });
-    setCorrectionBusy(false);
-    if (res.error) {
-      toast.error(res.error);
+    try {
+      const res = await withTimeout(
+        addAttendanceCorrectionAction({
+          attendanceRecordId: selectedRow.id,
+          newStatus: correctionStatus,
+          reason: correctionReason.trim(),
+        }),
+        SUBMIT_TIMEOUT_MS,
+      );
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Correction recorded.");
+      setCorrectionReason("");
+      setSelectedRow(null);
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not save the correction. Refresh and try again.",
+      );
+    } finally {
+      setCorrectionBusy(false);
+    }
+  };
+
+  const handleMarkAbsence = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!absenceEmpId || !absenceDate || absenceBusy) return;
+    if (absenceReason.trim().length < 5) {
+      toast.error("Enter a reason (minimum 5 characters).");
       return;
     }
-    toast.success("Correction recorded.");
-    setCorrectionReason("");
-    setSelectedRow(null);
-    router.refresh();
+    if (absenceDate > todayPkt) {
+      toast.error("Future dates cannot be marked absent.");
+      return;
+    }
+    setAbsenceBusy(true);
+    try {
+      const res = await withTimeout(
+        markAttendanceAbsenceAction({
+          employeeId: absenceEmpId,
+          attendanceDate: absenceDate,
+          status: absenceStatus,
+          reason: absenceReason.trim(),
+        }),
+        SUBMIT_TIMEOUT_MS,
+      );
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Absence mark recorded.");
+      setAbsenceReason("");
+      router.refresh();
+    } catch (err) {
+      toast.error(
+        err instanceof Error && err.message
+          ? err.message
+          : "Could not record the absence. Refresh and try again.",
+      );
+    } finally {
+      setAbsenceBusy(false);
+    }
   };
 
   const copyDiagnostics = () => {
@@ -286,13 +574,18 @@ export function AttendanceClient({
     toast.success("Diagnostics copied.");
   };
 
+  const prevMonth = shiftMonth(month, -1);
+  const nextMonth = shiftMonth(month, 1);
+  const canGoNext = nextMonth <= currentMonth;
+
   return (
     <div className="px-5 py-4 w-full min-w-0 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Attendance</h1>
           <p className="text-sm text-muted-foreground">
-            Office clock-in with live camera &amp; location verification.
+            Office clock-in with live camera &amp; location verification, plus your monthly
+            attendance sheet.
           </p>
         </div>
         {isManager && (
@@ -354,6 +647,344 @@ export function AttendanceClient({
           )}
         </CardContent>
       </Card>
+
+      {/* Monthly sheet navigation */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border bg-card p-3">
+        <div className="flex items-center gap-2">
+          <CalendarDays className="h-4 w-4 text-primary" />
+          <span className="font-semibold text-sm">{monthLabel}</span>
+          <Badge variant="neutral" className="text-[10px] uppercase">
+            {isManager ? "All Employees + My Attendance" : "My Attendance"}
+          </Badge>
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            className="h-8 w-8"
+            onClick={() => goToMonth(prevMonth)}
+            aria-label="Previous month"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <Input
+            type="month"
+            value={month}
+            max={currentMonth}
+            onChange={(e) => {
+              if (e.target.value) goToMonth(e.target.value);
+            }}
+            className="h-8 w-[150px] text-xs"
+            aria-label="Select month"
+          />
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            className="h-8 w-8"
+            disabled={!canGoNext}
+            onClick={() => canGoNext && goToMonth(nextMonth)}
+            aria-label="Next month"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+
+      {/* My Monthly Attendance Sheet (All Employees) */}
+      <Card>
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base flex items-center gap-2">
+            <CalendarDays className="h-4 w-4 text-primary" />
+            My Attendance — {monthLabel}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="p-0 overflow-x-auto">
+          <table className="w-full text-xs min-w-[760px]">
+            <thead className="bg-muted/50 border-b uppercase text-muted-foreground">
+              <tr>
+                <th className="p-3 text-left w-24">Date</th>
+                <th className="p-3 text-left w-14">Day</th>
+                <th className="p-3 text-left w-32">Status</th>
+                <th className="p-3 text-left w-28">Clock-In (PKT)</th>
+                <th className="p-3 text-left">Branch</th>
+                <th className="p-3 text-left">Note / Marked By</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {days.map((d) => {
+                const cell = mySheet[d.date] ?? { status: "not_marked" };
+                const isFuture = cell.status === "future";
+                return (
+                  <tr
+                    key={d.date}
+                    className={isFuture ? "bg-muted/20 text-muted-foreground" : "hover:bg-muted/30"}
+                  >
+                    <td className="p-3 whitespace-nowrap tabular-nums">
+                      {fmtDate(d.date)}
+                    </td>
+                    <td className="p-3 text-muted-foreground">{d.weekday}</td>
+                    <td className="p-3">
+                      {isFuture ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        <Badge variant={statusBadgeVariant(cell.status)}>
+                          {sheetStatusLabel(cell.status)}
+                        </Badge>
+                      )}
+                    </td>
+                    <td className="p-3 tabular-nums">
+                      {cell.clockInAt ? formatPktTime(cell.clockInAt) : "—"}
+                    </td>
+                    <td className="p-3">{cell.branchName || "—"}</td>
+                    <td className="p-3 text-muted-foreground">
+                      {cell.reason
+                        ? `${cell.reason}${cell.markedByName ? ` — ${cell.markedByName}` : ""}`
+                        : cell.markedByName || "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </CardContent>
+      </Card>
+
+      {/* Admin / Management: mark absence for days without a clock-in */}
+      {isManager && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <UserX className="h-4 w-4 text-primary" />
+              Mark Absence / Leave (Admin &amp; Management Only)
+            </CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Record absent, leave or half-day for a date with no clock-in. A clock-in
+              record always takes precedence — use a correction on the record instead.
+            </p>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleMarkAbsence} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+              <div className="space-y-1.5 lg:col-span-3">
+                <Label className="text-xs">Employee *</Label>
+                <SearchableSelect
+                  options={employeeOptions}
+                  value={absenceEmpId}
+                  onValueChange={setAbsenceEmpId}
+                  placeholder="Select employee"
+                  searchPlaceholder="Search employee..."
+                />
+              </div>
+              <div className="space-y-1.5 lg:col-span-2">
+                <Label htmlFor="absence-date" className="text-xs">
+                  Date *
+                </Label>
+                <Input
+                  id="absence-date"
+                  type="date"
+                  max={todayPkt}
+                  value={absenceDate}
+                  onChange={(e) => setAbsenceDate(e.target.value)}
+                  required
+                />
+              </div>
+              <div className="space-y-1.5 lg:col-span-2">
+                <Label className="text-xs">Status *</Label>
+                <Select
+                  value={absenceStatus}
+                  onValueChange={(v) => setAbsenceStatus(v as AbsenceStatus)}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="absent">Absent</SelectItem>
+                    <SelectItem value="leave">Leave</SelectItem>
+                    <SelectItem value="half_day">Half Day</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5 lg:col-span-3">
+                <Label htmlFor="absence-reason" className="text-xs">
+                  Reason * (min 5 chars)
+                </Label>
+                <Input
+                  id="absence-reason"
+                  value={absenceReason}
+                  onChange={(e) => setAbsenceReason(e.target.value)}
+                  placeholder="e.g. Approved leave / no-show"
+                  minLength={5}
+                  required
+                />
+              </div>
+              <div className="lg:col-span-2">
+                <Button
+                  type="submit"
+                  className="w-full"
+                  disabled={
+                    absenceBusy ||
+                    !absenceEmpId ||
+                    !absenceDate ||
+                    absenceReason.trim().length < 5
+                  }
+                >
+                  {absenceBusy ? "Saving..." : "Mark Absence"}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Admin & Management: all-employee monthly matrix */}
+      {isManager && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-primary" />
+              All Employees Attendance Sheet — {monthLabel}
+            </CardTitle>
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold">
+                  P
+                </span>
+                Present
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-rose-500/15 text-rose-700 dark:text-rose-400 font-semibold">
+                  A
+                </span>
+                Absent
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 font-semibold">
+                  L
+                </span>
+                Leave
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-sky-500/15 text-sky-700 dark:text-sky-400 font-semibold">
+                  H
+                </span>
+                Half Day
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded border text-muted-foreground">
+                  ·
+                </span>
+                Not Marked
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-xs border-collapse min-w-max">
+              <thead>
+                <tr className="bg-muted/50 border-b">
+                  <th className="sticky left-0 z-10 bg-card border-r p-3 text-left min-w-[220px]">
+                    Employee
+                  </th>
+                  {days.map((d) => (
+                    <th
+                      key={d.date}
+                      className="p-1.5 text-center font-medium text-muted-foreground min-w-[34px]"
+                      title={d.date}
+                    >
+                      <div>{d.day}</div>
+                      <div className="text-[10px] font-normal">{d.weekday}</div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {sheetEmployees.map((emp) => (
+                  <tr key={emp.id} className="hover:bg-muted/20">
+                    <td className="sticky left-0 z-10 bg-card border-r p-3 min-w-[220px]">
+                      <div className="font-medium">{emp.name}</div>
+                      {emp.designation && (
+                        <div className="text-[10px] text-muted-foreground">
+                          {emp.designation}
+                        </div>
+                      )}
+                    </td>
+                    {days.map((d) => {
+                      const cell = emp.cells[d.date] ?? { status: "not_marked" };
+                      return (
+                        <td
+                          key={d.date}
+                          className={`p-1.5 text-center ${matrixCellClass(cell.status)}`}
+                          title={`${fmtDate(d.date)} — ${emp.name}: ${cellTooltip(cell)}`}
+                        >
+                          {matrixCellLabel(cell.status)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+                {sheetEmployees.length === 0 && (
+                  <tr>
+                    <td colSpan={days.length + 1} className="p-8 text-center text-muted-foreground">
+                      No employees found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Admin & Management: absence / leave log */}
+      {isManager && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <UserX className="h-4 w-4 text-primary" />
+              Absence &amp; Leave Marks — {monthLabel} ({absenceLog.length})
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-xs min-w-[760px]">
+              <thead className="bg-muted/50 border-b uppercase text-muted-foreground">
+                <tr>
+                  <th className="p-3 text-left">Date</th>
+                  <th className="p-3 text-left">Employee</th>
+                  <th className="p-3 text-left">Status</th>
+                  <th className="p-3 text-left">Reason</th>
+                  <th className="p-3 text-left">Marked By</th>
+                  <th className="p-3 text-left">Recorded At</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {absenceLog.map((m) => (
+                  <tr key={m.id} className="hover:bg-muted/30">
+                    <td className="p-3 whitespace-nowrap">{fmtDate(m.attendanceDate)}</td>
+                    <td className="p-3 font-medium">{m.employeeName}</td>
+                    <td className="p-3">
+                      <Badge variant={statusBadgeVariant(m.status)}>
+                        {sheetStatusLabel(m.status)}
+                      </Badge>
+                    </td>
+                    <td className="p-3">{m.reason}</td>
+                    <td className="p-3">{m.markedByName}</td>
+                    <td className="p-3 text-muted-foreground whitespace-nowrap">
+                      {formatPktTime(m.createdAt)}
+                    </td>
+                  </tr>
+                ))}
+                {absenceLog.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="p-8 text-center text-muted-foreground">
+                      No absence or leave marks recorded for {monthLabel}.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Admin & Management Audit Sheet */}
       {isManager && (
@@ -436,8 +1067,7 @@ export function AttendanceClient({
         open={modalOpen}
         onOpenChange={(v) => {
           if (!v && !submitting) {
-            stopCamera();
-            setModalOpen(false);
+            closeClockInModal();
           }
         }}
       >
@@ -449,7 +1079,7 @@ export function AttendanceClient({
           {step === "init" && (
             <div className="py-10 text-center text-sm text-muted-foreground space-y-2">
               <MapPin className="h-6 w-6 mx-auto animate-pulse text-primary" />
-              <p>Checking your office location and opening live camera...</p>
+              <p>Opening live camera and checking your office location...</p>
             </div>
           )}
 
@@ -459,7 +1089,7 @@ export function AttendanceClient({
                 <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
               </div>
               <div className="flex justify-end gap-2">
-                <Button type="button" variant="outline" onClick={() => { stopCamera(); setModalOpen(false); }}>
+                <Button type="button" variant="outline" onClick={closeClockInModal}>
                   Cancel
                 </Button>
                 <Button type="button" onClick={handleCapture}>
@@ -527,7 +1157,7 @@ export function AttendanceClient({
                   Copy Diagnostics
                 </Button>
                 <Button type="button" size="sm" onClick={startClockInFlow}>
-                  Retry
+                  Retry Camera &amp; Location
                 </Button>
               </DialogFooter>
             </div>
@@ -625,9 +1255,7 @@ export function AttendanceClient({
                     <Label className="text-xs">New Status</Label>
                     <Select
                       value={correctionStatus}
-                      onValueChange={(v) =>
-                        setCorrectionStatus(v as CorrectionStatus)
-                      }
+                      onValueChange={(v) => setCorrectionStatus(v as CorrectionStatus)}
                     >
                       <SelectTrigger className="h-8 text-xs">
                         <SelectValue />

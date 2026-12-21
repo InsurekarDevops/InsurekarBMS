@@ -187,6 +187,19 @@ export const PERMISSION_GROUPS: PermGroup[] = [
     ],
   },
   {
+    label: "HRMS",
+    items: [
+      {
+        key: "hrms.attendance",
+        label: "Attendance Access",
+        module: "operations",
+        // Every staff role clocks in by default; an Admin can revoke it in the
+        // permission matrix, which hides the Attendance screen and blocks clock-in.
+        defaultLevel: "full",
+      },
+    ],
+  },
+  {
     label: "Admin (More)",
     items: [
       { key: "admin.teams", label: "Teams", module: "admin" },
