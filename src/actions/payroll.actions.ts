@@ -5,7 +5,15 @@ import { and, asc, eq } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { expenses, payrollRuns, profiles, salaryAdvances, salaryRevisions } from "@/db/schema";
+import {
+  employeeProfiles,
+  expenseCategories,
+  expenses,
+  payrollRuns,
+  profiles,
+  salaryAdvances,
+  salaryRevisions,
+} from "@/db/schema";
 import { assertAccountsOrAbove } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import { applyAdvanceDeduction } from "@/lib/services/payroll-and-travel.service";
@@ -51,6 +59,23 @@ export async function updateEmployeeSalaryProfileAction(
         updatedAt: new Date(),
       })
       .where(eq(profiles.id, parsed.profileId));
+
+    // Keep HRMS employee_profiles.base_salary in sync with profiles.monthly_salary
+    const empProfile = await db.query.employeeProfiles.findFirst({
+      where: eq(employeeProfiles.profileId, parsed.profileId),
+      columns: { id: true },
+    });
+    if (empProfile) {
+      await db
+        .update(employeeProfiles)
+        .set({ baseSalary: newSalary.toFixed(2), updatedAt: new Date() })
+        .where(eq(employeeProfiles.id, empProfile.id));
+    } else {
+      await db.insert(employeeProfiles).values({
+        profileId: parsed.profileId,
+        baseSalary: newSalary.toFixed(2),
+      });
+    }
 
     if (!prevSalary.equals(newSalary)) {
       await db.insert(salaryRevisions).values({
@@ -230,6 +255,7 @@ export async function markPayrollPaidAction(input: {
     if (!run) throw new Error("Not found: Payroll run not found.");
 
     const now = new Date();
+    const today = todayInKarachi(now);
     await db
       .update(payrollRuns)
       .set({
@@ -263,13 +289,35 @@ export async function markPayrollPaidAction(input: {
       }
     }
 
-    // Accounts integration: post paid salary to expenses
-    await db.insert(expenses).values({
-      expenseCode: `SAL-${run.periodYear}${String(run.periodMonth).padStart(2, "0")}-${run.id.slice(0, 6).toUpperCase()}`,
-      amount: run.netSalary,
-      expenseDate: todayInKarachi(now),
-      remarks: `Salary ${run.periodYear}-${String(run.periodMonth).padStart(2, "0")} (${input.paymentMode || "IBFT"}${input.transactionReference ? ` · Ref: ${input.transactionReference}` : ""})`,
+    const expenseCode = `SAL-${run.periodYear}${String(run.periodMonth).padStart(2, "0")}-${run.id.slice(0, 6).toUpperCase()}`;
+    const existingExpense = await db.query.expenses.findFirst({
+      where: eq(expenses.expenseCode, expenseCode),
+      columns: { id: true },
     });
+
+    if (!existingExpense && new Decimal(run.netSalary ?? "0").gt(0)) {
+      const category = await db.query.expenseCategories.findFirst({
+        where: eq(expenseCategories.slug, "hr-salaries"),
+        columns: { id: true },
+      });
+
+      // Accounts integration: post paid salary to expenses with payment_date so
+      // tg_expense_to_payable creates a paid payable, not a pending one.
+      await db.insert(expenses).values({
+        expenseCode,
+        categoryId: category?.id ?? null,
+        amount: run.netSalary,
+        taxAmount: "0.00",
+        vendor: "Payroll",
+        paymentMethod: input.paymentMode || "IBFT",
+        paymentDate: today,
+        expenseDate: today,
+        approvalStatus: "paid",
+        approvedBy: session.profileId,
+        createdBy: session.profileId,
+        remarks: `Salary ${run.periodYear}-${String(run.periodMonth).padStart(2, "0")} (${input.paymentMode || "IBFT"}${input.transactionReference ? ` · Ref: ${input.transactionReference}` : ""})`,
+      });
+    }
 
     revalidatePath("/hrms/payroll");
     revalidatePath("/operations/expenses");

@@ -16,6 +16,7 @@ import {
   employeeExpenses,
   employeeLoansPerks,
   employeeProfiles,
+  expenseCategories,
   expenses,
   hrmsPayrollRuns,
   payables,
@@ -32,6 +33,7 @@ import {
   assertAdmin,
   assertCanManageEmployee,
   assertManagementOrAdmin,
+  assertPermission,
   requireSession,
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
@@ -260,6 +262,9 @@ export async function upsertEmployeeProfileAction(input: {
     if (parsed.cnicExpiryDate !== undefined)
       profilePatch.cnicExpiryDate = parsed.cnicExpiryDate || null;
     if (parsed.joiningDate !== undefined) profilePatch.joiningDate = parsed.joiningDate || null;
+    if (parsed.baseSalary !== undefined) {
+      profilePatch.monthlySalary = new Decimal(parsed.baseSalary || "0").toFixed(2);
+    }
 
     await db.update(profiles).set(profilePatch).where(eq(profiles.id, parsed.profileId));
 
@@ -466,59 +471,74 @@ export async function advanceExpenseStatusAction(input: {
       patch.rejectionReason = parsed.rejectionReason || "No reason provided.";
     }
 
-    await db.update(employeeExpenses).set(patch).where(eq(employeeExpenses.id, parsed.expenseId));
+    // Status transition and ledger posting are one atomic unit: if the expense
+    // or payable insert fails, the claim stays in its previous stage so Accounts
+    // can retry instead of showing "accounts_settled" with no ledger entry.
+    await db.transaction(async (tx) => {
+      const [claimed] = await tx
+        .update(employeeExpenses)
+        .set(patch)
+        .where(
+          and(
+            eq(employeeExpenses.id, parsed.expenseId),
+            eq(employeeExpenses.status, expense.status),
+          ),
+        )
+        .returning({ id: employeeExpenses.id });
+      if (!claimed) {
+        throw new Error(
+          "Conflict: This expense was updated by someone else. Please refresh and try again.",
+        );
+      }
 
-    // Accounts settlement posts the reimbursement to the expense ledger and a
-    // matching payable, once per employee expense (unique employee_expense_id).
-    if (parsed.nextStatus === "accounts_settled") {
+      if (parsed.nextStatus !== "accounts_settled") return;
+
       const finalAmount =
         parsed.adjustedAmount && Number(parsed.adjustedAmount) > 0
           ? new Decimal(parsed.adjustedAmount).toFixed(2)
           : new Decimal(expense.amount).toFixed(2);
       const today = todayInKarachi();
-      const owner = await db.query.profiles.findFirst({
+
+      // Accounts settlement posts the reimbursement to the expense ledger and a
+      // matching payable, once per employee expense (unique employee_expense_id).
+      const existing = await tx.query.expenses.findFirst({
+        where: eq(expenses.employeeExpenseId, parsed.expenseId),
+        columns: { id: true },
+      });
+      if (existing) return;
+
+      const owner = await tx.query.profiles.findFirst({
         where: eq(profiles.id, expense.profileId),
         columns: { fullName: true, email: true },
       });
 
-      await db.transaction(async (tx) => {
-        const existing = await tx.query.expenses.findFirst({
-          where: eq(expenses.employeeExpenseId, parsed.expenseId),
-          columns: { id: true },
-        });
-        if (existing) return;
-
-        const [ledger] = await tx
-          .insert(expenses)
-          .values({
-            expenseCode: `EMP-${parsed.expenseId.slice(0, 8).toUpperCase()}`,
-            categoryId: expense.expenseCategoryId ?? null,
-            employeeExpenseId: parsed.expenseId,
-            amount: finalAmount,
-            vendor: owner?.fullName ?? owner?.email ?? "Employee",
-            expenseDate: today,
-            paymentDate: today,
-            approvalStatus: "paid",
-            approvedBy: session.profileId,
-            createdBy: session.profileId,
-            remarks: `Employee ${expense.expenseType}: ${expense.description ?? "expense claim"}`,
-          })
-          .returning({ id: expenses.id });
-
-        await tx.insert(payables).values({
-          category: "expense",
-          payeeProfileId: expense.profileId,
-          payeeName: owner?.fullName ?? owner?.email ?? null,
-          expenseId: ledger?.id ?? null,
-          description: `Employee ${expense.expenseType} settlement`,
-          originalAmount: finalAmount,
-          paidAmount: finalAmount,
-          outstandingAmount: "0",
+      const [ledger] = await tx
+        .insert(expenses)
+        .values({
+          expenseCode: `EMP-${parsed.expenseId.slice(0, 8).toUpperCase()}`,
+          categoryId: expense.expenseCategoryId ?? null,
+          employeeExpenseId: parsed.expenseId,
+          amount: finalAmount,
+          vendor: owner?.fullName ?? owner?.email ?? "Employee",
+          expenseDate: today,
           paymentDate: today,
-          status: "paid",
-        });
-      });
-    }
+          approvalStatus: "paid",
+          approvedBy: session.profileId,
+          createdBy: session.profileId,
+          remarks: `Employee ${expense.expenseType}: ${expense.description ?? "expense claim"}`,
+        })
+        .returning({ id: expenses.id });
+
+      // tg_expense_to_payable creates/updates the paid payable for this expense
+      // (unique expense_id). Only enrich its payee profile here; inserting a
+      // second payable would violate payables_expense_uq.
+      if (ledger?.id) {
+        await tx
+          .update(payables)
+          .set({ payeeProfileId: expense.profileId })
+          .where(eq(payables.expenseId, ledger.id));
+      }
+    });
 
     revalidatePath("/hrms");
     revalidatePath("/hrms/expenses");
@@ -589,7 +609,7 @@ export async function generatePayrollRunAction(input: {
   notes?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertPermission("hrms.payroll", "edit");
     const parsed = z
       .object({
         month: z.number().int().min(1).max(12),
@@ -804,7 +824,7 @@ export async function updatePayslipAction(input: {
   notes?: string;
 }) {
   return safeActionHandler(async () => {
-    await assertManagementOrAdmin();
+    await assertPermission("hrms.payroll", "edit");
     const parsed = z
       .object({
         payslipId: z.string().uuid(),
@@ -859,7 +879,7 @@ export async function updatePayslipAction(input: {
 
 export async function approvePayrollRunAction(input: { runId: string }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertPermission("hrms.payroll", "edit");
     const parsed = z.object({ runId: z.string().uuid() }).parse(input);
 
     const run = await db.query.hrmsPayrollRuns.findFirst({
@@ -890,12 +910,12 @@ export async function approvePayrollRunAction(input: { runId: string }) {
 
 export async function markPayrollRunPaidAction(input: { runId: string }) {
   return safeActionHandler(async () => {
-    await assertManagementOrAdmin();
+    const session = await assertPermission("hrms.payroll", "edit");
     const parsed = z.object({ runId: z.string().uuid() }).parse(input);
 
     const run = await db.query.hrmsPayrollRuns.findFirst({
       where: eq(hrmsPayrollRuns.id, parsed.runId),
-      columns: { status: true },
+      columns: { status: true, month: true, year: true },
     });
     if (!run) {
       throw new Error("Not Found: Payroll run does not exist.");
@@ -904,14 +924,40 @@ export async function markPayrollRunPaidAction(input: { runId: string }) {
       throw new Error("Forbidden: Only approved payroll runs can be marked paid.");
     }
 
+    const now = new Date();
+    const today = todayInKarachi(now);
+    const periodLabel = `${run.year}-${pad2(run.month)}`;
+    const expenseCode = `SAL-HRMS-${run.year}${pad2(run.month)}-${parsed.runId
+      .slice(0, 8)
+      .toUpperCase()}`;
+
     await db.transaction(async (tx) => {
+      // Conditional transition prevents two concurrent clicks from both paying
+      // the run and posting the salary expense twice.
+      const [claimed] = await tx
+        .update(hrmsPayrollRuns)
+        .set({ status: "paid", paidAt: now, updatedAt: now })
+        .where(
+          and(eq(hrmsPayrollRuns.id, parsed.runId), eq(hrmsPayrollRuns.status, "approved")),
+        )
+        .returning({ id: hrmsPayrollRuns.id });
+      if (!claimed) {
+        throw new Error("Forbidden: Only approved payroll runs can be marked paid.");
+      }
+
       const slipRows = await tx
         .select({
           profileId: payslips.profileId,
           loanDeduction: payslips.loanDeduction,
+          netPay: payslips.netPay,
         })
         .from(payslips)
         .where(eq(payslips.runId, parsed.runId));
+
+      const totalNetPay = slipRows.reduce(
+        (sum, slip) => sum.plus(new Decimal(slip.netPay || 0)),
+        new Decimal(0),
+      );
 
       for (const slip of slipRows) {
         let budget = new Decimal(slip.loanDeduction || 0);
@@ -946,28 +992,57 @@ export async function markPayrollRunPaidAction(input: { runId: string }) {
             .set({
               remainingBalance: nextBalance.toFixed(2),
               isActive: nextBalance.gt(0),
-              updatedAt: new Date(),
+              updatedAt: now,
             })
             .where(eq(employeeLoansPerks.id, loan.id));
           budget = budget.minus(take);
         }
       }
 
-      await tx
-        .update(hrmsPayrollRuns)
-        .set({ status: "paid", paidAt: new Date(), updatedAt: new Date() })
-        .where(eq(hrmsPayrollRuns.id, parsed.runId));
+      // Post the paid payroll to Accounts as one paid salary expense. The
+      // database trigger tg_expense_to_payable creates the matching paid payable
+      // from payment_date; the unique expense_code keeps retries idempotent.
+      if (totalNetPay.gt(0)) {
+        const existing = await tx.query.expenses.findFirst({
+          where: eq(expenses.expenseCode, expenseCode),
+          columns: { id: true },
+        });
+        if (!existing) {
+          const category = await tx.query.expenseCategories.findFirst({
+            where: eq(expenseCategories.slug, "hr-salaries"),
+            columns: { id: true },
+          });
+          await tx.insert(expenses).values({
+            expenseCode,
+            categoryId: category?.id ?? null,
+            amount: totalNetPay.toFixed(2),
+            taxAmount: "0.00",
+            vendor: "Payroll",
+            paymentMethod: "Bank Transfer",
+            paymentDate: today,
+            expenseDate: today,
+            approvalStatus: "paid",
+            approvedBy: session.profileId,
+            createdBy: session.profileId,
+            remarks: `HRMS payroll ${periodLabel} (${slipRows.length} payslip${
+              slipRows.length === 1 ? "" : "s"
+            })`,
+          });
+        }
+      }
     });
 
     revalidatePath("/hrms");
     revalidatePath("/hrms/payroll");
+    revalidatePath("/accounts/expenses");
+    revalidatePath("/accounts/payables");
     return { updated: true };
   });
 }
 
 export async function deletePayrollRunAction(input: { runId: string }) {
   return safeActionHandler(async () => {
-    await assertManagementOrAdmin();
+    await assertPermission("hrms.payroll", "edit");
     const parsed = z.object({ runId: z.string().uuid() }).parse(input);
 
     const run = await db.query.hrmsPayrollRuns.findFirst({
@@ -1028,7 +1103,7 @@ export async function addLoanOrPerkAction(input: {
   notes?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertManagementOrAdmin();
+    const session = await assertPermission("hrms.payroll", "edit");
     const parsed = z
       .object({
         profileId: z.string().uuid(),

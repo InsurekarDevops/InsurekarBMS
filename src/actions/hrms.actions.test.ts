@@ -4,19 +4,53 @@ const {
   mockRequireSession,
   mockAssertTeamLeadOrAbove,
   mockAssertManagementOrAdmin,
-  mockInsertValues,
-  mockUpdateSetWhere,
+  mockAssertPermission,
   mockFindExpense,
   mockFindProfile,
-} = vi.hoisted(() => ({
-  mockRequireSession: vi.fn(),
-  mockAssertTeamLeadOrAbove: vi.fn(),
-  mockAssertManagementOrAdmin: vi.fn(),
-  mockInsertValues: vi.fn(),
-  mockUpdateSetWhere: vi.fn(),
-  mockFindExpense: vi.fn(),
-  mockFindProfile: vi.fn(),
-}));
+  mockFindLedgerExpense,
+  mockInsertValues,
+  mockInsertReturning,
+  mockUpdateSet,
+  mockUpdateWhere,
+  mockUpdateReturning,
+  mockDb,
+} = vi.hoisted(() => {
+  const mockUpdateSet = vi.fn();
+  const mockUpdateWhere = vi.fn();
+  const mockUpdateReturning = vi.fn();
+  const mockInsertValues = vi.fn();
+  const mockInsertReturning = vi.fn();
+  const mockFindExpense = vi.fn();
+  const mockFindProfile = vi.fn();
+  const mockFindLedgerExpense = vi.fn();
+
+  const mockDb = {
+    query: {
+      employeeExpenses: { findFirst: mockFindExpense },
+      expenses: { findFirst: mockFindLedgerExpense },
+      profiles: { findFirst: mockFindProfile },
+    },
+    insert: vi.fn(() => ({ values: mockInsertValues })),
+    update: vi.fn(() => ({ set: mockUpdateSet })),
+    transaction: vi.fn(),
+  };
+
+  return {
+    mockRequireSession: vi.fn(),
+    mockAssertTeamLeadOrAbove: vi.fn(),
+    mockAssertManagementOrAdmin: vi.fn(),
+    mockAssertPermission: vi.fn(),
+    mockFindExpense,
+    mockFindProfile,
+    mockFindLedgerExpense,
+    mockInsertValues,
+    mockInsertReturning,
+    mockUpdateSet,
+    mockUpdateWhere,
+    mockUpdateReturning,
+    mockDb,
+  };
+});
 
 vi.mock("server-only", () => ({}));
 
@@ -24,10 +58,15 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
+vi.mock("@/lib/notifications", () => ({
+  todayInKarachi: vi.fn(() => "2026-12-21"),
+}));
+
 vi.mock("@/lib/rbac", () => ({
   requireSession: mockRequireSession,
   assertTeamLeadOrAbove: mockAssertTeamLeadOrAbove,
   assertManagementOrAdmin: mockAssertManagementOrAdmin,
+  assertPermission: mockAssertPermission,
   assertCanManageEmployee: vi.fn().mockResolvedValue({
     profileId: "11111111-1111-4111-8111-111111111111",
     role: "team_lead",
@@ -36,22 +75,10 @@ vi.mock("@/lib/rbac", () => ({
 }));
 
 vi.mock("@/db", () => ({
-  db: {
-    query: {
-      employeeExpenses: { findFirst: mockFindExpense },
-      profiles: { findFirst: mockFindProfile },
-    },
-    insert: vi.fn(() => ({ values: mockInsertValues })),
-    update: vi.fn(() => ({
-      set: vi.fn(() => ({ where: mockUpdateSetWhere })),
-    })),
-  },
+  db: mockDb,
 }));
 
-import {
-  advanceExpenseStatusAction,
-  submitExpenseAction,
-} from "./hrms.actions";
+import { advanceExpenseStatusAction, submitExpenseAction } from "./hrms.actions";
 
 const VALID_UUID = "11111111-1111-4111-8111-111111111111";
 const OTHER_UUID = "22222222-2222-4222-8222-222222222222";
@@ -59,16 +86,25 @@ const OTHER_UUID = "22222222-2222-4222-8222-222222222222";
 describe("HRMS RBAC scoping", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockInsertValues.mockResolvedValue(undefined);
-    mockUpdateSetWhere.mockResolvedValue(undefined);
+    mockInsertValues.mockReturnValue({ returning: mockInsertReturning });
+    mockInsertReturning.mockResolvedValue([{ id: VALID_UUID }]);
+    mockUpdateSet.mockReturnValue({ where: mockUpdateWhere });
+    mockUpdateWhere.mockReturnValue({ returning: mockUpdateReturning });
+    mockUpdateReturning.mockResolvedValue([{ id: VALID_UUID }]);
+    mockDb.transaction.mockImplementation(async (callback: (tx: typeof mockDb) => unknown) =>
+      callback(mockDb),
+    );
     mockFindExpense.mockResolvedValue({
       id: VALID_UUID,
       profileId: OTHER_UUID,
       status: "submitted",
     });
+    mockFindLedgerExpense.mockResolvedValue(undefined);
     mockFindProfile.mockResolvedValue({
       id: OTHER_UUID,
       teamId: OTHER_UUID,
+      fullName: "Ali Raza",
+      email: "ali@example.com",
     });
   });
 
@@ -92,7 +128,7 @@ describe("HRMS RBAC scoping", () => {
     });
 
     expect(res.error).toMatch(/Forbidden/i);
-    expect(mockUpdateSetWhere).not.toHaveBeenCalled();
+    expect(mockUpdateSet).not.toHaveBeenCalled();
   });
 
   it("allows a Team Lead to perform Line Manager approval", async () => {
@@ -111,7 +147,82 @@ describe("HRMS RBAC scoping", () => {
 
     expect(res.error).toBeUndefined();
     expect(res.data?.updated).toBe(true);
-    expect(mockUpdateSetWhere).toHaveBeenCalledTimes(1);
+    expect(mockUpdateSet).toHaveBeenCalledTimes(1);
+  });
+
+  it("settles an approved expense and posts exactly one ledger expense in the same transaction", async () => {
+    mockRequireSession.mockResolvedValue({
+      profileId: VALID_UUID,
+      role: "admin",
+      teamId: null,
+    });
+    mockAssertTeamLeadOrAbove.mockResolvedValue({
+      profileId: VALID_UUID,
+      role: "admin",
+      teamId: null,
+    });
+    mockFindExpense.mockResolvedValue({
+      id: VALID_UUID,
+      profileId: OTHER_UUID,
+      status: "admin_ops_approved",
+      amount: "1250.50",
+      expenseType: "reimbursement",
+      description: "Taxi fare",
+      expenseCategoryId: null,
+    });
+
+    const res = await advanceExpenseStatusAction({
+      expenseId: VALID_UUID,
+      nextStatus: "accounts_settled",
+    });
+
+    expect(res.error).toBeUndefined();
+    expect(mockDb.transaction).toHaveBeenCalledTimes(1);
+    expect(mockInsertValues).toHaveBeenCalledWith(
+      expect.objectContaining({
+        employeeExpenseId: VALID_UUID,
+        amount: "1250.50",
+        paymentDate: "2026-12-21",
+        approvalStatus: "paid",
+        createdBy: VALID_UUID,
+      }),
+    );
+    // The payable is created by tg_expense_to_payable; the action only enriches it.
+    expect(mockUpdateSet).toHaveBeenCalledWith(
+      expect.objectContaining({ payeeProfileId: OTHER_UUID }),
+    );
+  });
+
+  it("keeps the status transition rolled back when ledger posting fails", async () => {
+    mockRequireSession.mockResolvedValue({
+      profileId: VALID_UUID,
+      role: "admin",
+      teamId: null,
+    });
+    mockAssertTeamLeadOrAbove.mockResolvedValue({
+      profileId: VALID_UUID,
+      role: "admin",
+      teamId: null,
+    });
+    mockFindExpense.mockResolvedValue({
+      id: VALID_UUID,
+      profileId: OTHER_UUID,
+      status: "admin_ops_approved",
+      amount: "1250.50",
+      expenseType: "reimbursement",
+      description: "Taxi fare",
+      expenseCategoryId: null,
+    });
+    mockInsertReturning.mockRejectedValue(new Error("unique violation"));
+
+    const res = await advanceExpenseStatusAction({
+      expenseId: VALID_UUID,
+      nextStatus: "accounts_settled",
+    });
+
+    expect(res.error).toBeTruthy();
+    expect(mockInsertReturning).toHaveBeenCalled();
+    expect(mockDb.transaction).toHaveBeenCalledTimes(1);
   });
 
   it("forces DO expense submissions to tag their own profileId even if targetProfileId is passed", async () => {

@@ -18,6 +18,7 @@ import {
   userTargets,
 } from "@/db/schema";
 import { assertOperationsOrAbove } from "@/lib/rbac";
+import { mergePayrollPeriodRows } from "@/lib/payroll";
 import { toDateInput } from "@/lib/format";
 import { todayInKarachi } from "@/lib/notifications";
 import { OpsReportsClient } from "@/components/operations/OpsReportsClient";
@@ -25,7 +26,8 @@ import { OpsReportsClient } from "@/components/operations/OpsReportsClient";
 export const dynamic = "force-dynamic";
 
 export default async function OperationsReportsPage() {
-  await assertOperationsOrAbove();
+  const session = await assertOperationsOrAbove();
+  const canViewPayrollCost = session.role === "admin" || session.role === "management";
 
   const todayIso = todayInKarachi();
   const defaultYear = Number(todayIso.slice(0, 4));
@@ -132,7 +134,7 @@ export default async function OperationsReportsPage() {
         })
         .from(payslips)
         .innerJoin(hrmsPayrollRuns, eq(payslips.runId, hrmsPayrollRuns.id)),
-    ]).then(([legacy, hrms]) => [...legacy, ...hrms]),
+    ]).then(([legacy, hrms]) => mergePayrollPeriodRows(legacy, hrms)),
     db
       .select({
         employeeId: reimbursements.employeeId,
@@ -170,6 +172,7 @@ export default async function OperationsReportsPage() {
     <OpsReportsClient
       defaultYear={defaultYear}
       defaultMonth={defaultMonth}
+      canViewPayrollCost={canViewPayrollCost}
       deals={dealRows.map((d) => {
         const st = d.stageId ? stageMap.get(d.stageId) : null;
         const rec = recMap.get(d.id);
@@ -226,12 +229,16 @@ export default async function OperationsReportsPage() {
         periodMonth: String(t.periodMonth),
         targetAmount: String(t.targetAmount),
       }))}
-      payrolls={payrollRows.map((p) => ({
-        profileId: p.profileId,
-        month: p.periodMonth,
-        year: p.periodYear,
-        netSalary: String(p.netSalary),
-      }))}
+      payrolls={
+        canViewPayrollCost
+          ? payrollRows.map((p) => ({
+              profileId: p.profileId,
+              month: p.periodMonth,
+              year: p.periodYear,
+              netSalary: String(p.netSalary),
+            }))
+          : []
+      }
       reimbursements={reimbursementRows.map((r) => ({
         profileId: r.employeeId,
         date: toDateInput(r.expenseDate) || todayIso,

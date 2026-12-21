@@ -197,6 +197,14 @@ export const PERMISSION_GROUPS: PermGroup[] = [
         // permission matrix, which hides the Attendance screen and blocks clock-in.
         defaultLevel: "full",
       },
+      {
+        key: "hrms.payroll",
+        label: "Payroll Management",
+        module: "admin",
+        // Payroll stays Admin/Management/Accounts by default; other roles need
+        // an explicit grant in the permission matrix.
+        defaultLevel: "none",
+      },
     ],
   },
   {

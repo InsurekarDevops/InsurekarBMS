@@ -100,6 +100,7 @@ interface OpsReportsClientProps {
   payrolls: OpsReportPayroll[];
   reimbursements: OpsReportReimbursement[];
   excessPayments?: OpsReportExcessPayment[];
+  canViewPayrollCost?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -148,6 +149,7 @@ export function OpsReportsClient({
   payrolls,
   reimbursements,
   excessPayments = [],
+  canViewPayrollCost = true,
 }: OpsReportsClientProps) {
   const [activeTab, setActiveTab] = useState<"business" | "performance" | "cost" | "excess">(
     "business",
@@ -754,7 +756,9 @@ export function OpsReportsClient({
           <TabsTrigger value="performance">
             Employee Performance &amp; Targets ({performanceRows.length})
           </TabsTrigger>
-          <TabsTrigger value="cost">Cost &amp; Paid Cost Summary</TabsTrigger>
+          {canViewPayrollCost && (
+            <TabsTrigger value="cost">Cost &amp; Paid Cost Summary</TabsTrigger>
+          )}
           <TabsTrigger value="excess">
             Travel Excess Payments ({excessPayments.length})
           </TabsTrigger>
@@ -925,7 +929,8 @@ export function OpsReportsClient({
           </Card>
         </TabsContent>
 
-        {/* Tab 3: Cost & Paid Cost Summary */}
+        {/* Tab 3: Cost & Paid Cost Summary - payroll figures are Admin/Management only */}
+        {canViewPayrollCost && (
         <TabsContent value="cost" className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <Card>
@@ -1046,6 +1051,7 @@ export function OpsReportsClient({
             </CardContent>
           </Card>
         </TabsContent>
+        )}
 
         {/* Tab 4: Travel Excess Payments Report */}
         <TabsContent value="excess">

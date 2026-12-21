@@ -23,7 +23,8 @@ import {
   queryLogs,
   userTargets,
 } from "@/db/schema";
-import { getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import { getPermissionLevel, getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import { levelAllows } from "@/lib/permissions";
 import { getDealPlanRatios } from "@/db/queries/deals.queries";
 import { HrmsClient, type HrmsSection } from "@/components/hrms/HrmsClient";
 
@@ -267,9 +268,10 @@ export default async function HrmsSectionPage({
           .where(and(eq(assets.assignedTo, session.profileId), ne(assets.status, "disposed")))
       : [];
 
-  // Compensation is Admin/Management-only; do not ship salaries to the client
-  // payload for team leads or DOs.
-  const canSeeSalary = session.role === "admin" || session.role === "management";
+  // Compensation is gated by hrms.payroll (Admin/Management/Accounts by
+  // default; other roles need an explicit grant). Do not ship salaries or
+  // payroll-run metadata to the client for those without access.
+  const canSeeSalary = levelAllows(await getPermissionLevel("hrms.payroll"), "view");
 
   const nameMap = new Map(allProfiles.map((p) => [p.id, p.fullName]));
   const empMetaMap = new Map(allEmpProfiles.map((e) => [e.profileId, e]));
@@ -291,6 +293,13 @@ export default async function HrmsSectionPage({
       : allProfiles.filter((p) => p.id === scope.profileId);
 
   const allowedIds = new Set(scopedProfiles.map((p) => p.id));
+  const visiblePayslips = allPayslips.filter((slip) =>
+    canSeeSalary ? allowedIds.has(slip.profileId) : slip.profileId === session.profileId,
+  );
+  const visiblePayrollRunIds = new Set(visiblePayslips.map((slip) => slip.runId));
+  const visiblePayrollRuns = canSeeSalary
+    ? allPayrollRuns
+    : allPayrollRuns.filter((run) => visiblePayrollRunIds.has(run.id));
 
   const employees = scopedProfiles.map((p) => {
     const meta = empMetaMap.get(p.id);
@@ -440,7 +449,7 @@ export default async function HrmsSectionPage({
             accountsNotes: e.accountsNotes,
             createdAt: e.createdAt.toISOString(),
           }))}
-        payrollRuns={allPayrollRuns.map((run) => ({
+        payrollRuns={visiblePayrollRuns.map((run) => ({
           id: run.id,
           month: run.month,
           year: run.year,
@@ -450,12 +459,7 @@ export default async function HrmsSectionPage({
           paidAt: run.paidAt ? run.paidAt.toISOString() : null,
           createdAt: run.createdAt.toISOString(),
         }))}
-        payslips={allPayslips
-          // Without salary visibility (Team Lead / DO) only the requester's own
-          // payslips may leave the server, never a peer's compensation.
-          .filter((slip) =>
-            canSeeSalary ? allowedIds.has(slip.profileId) : slip.profileId === session.profileId,
-          )
+        payslips={visiblePayslips
           .map((slip) => ({
             id: slip.id,
             runId: slip.runId,

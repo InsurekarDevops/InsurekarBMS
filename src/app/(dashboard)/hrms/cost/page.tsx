@@ -1,4 +1,4 @@
-import { asc, isNull } from "drizzle-orm";
+import { asc, eq, isNull } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { db } from "@/db";
 import {
@@ -6,6 +6,7 @@ import {
   dealStages,
   deals,
   exGratiaPayments,
+  hrmsPayrollRuns,
   payrollRuns,
   payslips,
   profiles,
@@ -13,6 +14,7 @@ import {
   teams,
 } from "@/db/schema";
 import { assertAccountsOrAbove } from "@/lib/rbac";
+import { mergePayrollPeriodRows } from "@/lib/payroll";
 import { fmtPKR } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { TableExportButton } from "@/components/shared/TableExportButton";
@@ -46,12 +48,23 @@ export default async function HrmsEmployeeCostPage() {
       db.select({ id: dealStages.id, isLost: dealStages.isLost }).from(dealStages),
       Promise.all([
         db
-          .select({ profileId: payrollRuns.profileId, netSalary: payrollRuns.netSalary })
+          .select({
+            profileId: payrollRuns.profileId,
+            periodYear: payrollRuns.periodYear,
+            periodMonth: payrollRuns.periodMonth,
+            netSalary: payrollRuns.netSalary,
+          })
           .from(payrollRuns),
         db
-          .select({ profileId: payslips.profileId, netSalary: payslips.netPay })
-          .from(payslips),
-      ]).then(([legacy, hrms]) => [...legacy, ...hrms]),
+          .select({
+            profileId: payslips.profileId,
+            periodYear: hrmsPayrollRuns.year,
+            periodMonth: hrmsPayrollRuns.month,
+            netSalary: payslips.netPay,
+          })
+          .from(payslips)
+          .innerJoin(hrmsPayrollRuns, eq(payslips.runId, hrmsPayrollRuns.id)),
+      ]).then(([legacy, hrms]) => mergePayrollPeriodRows(legacy, hrms)),
       db
         .select({ assignedTo: assets.assignedTo, purchaseCost: assets.purchaseCost })
         .from(assets),

@@ -1,12 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { db } from "@/db";
-import { reimbursements } from "@/db/schema";
+import { expenseCategories, expenses, profiles, reimbursements } from "@/db/schema";
 import { assertAdmin, assertManagementOrAdmin, requireSession } from "@/lib/rbac";
+import { todayInKarachi } from "@/lib/notifications";
 import { safeActionHandler } from "@/lib/safe-action";
 
 const AmountSchema = z
@@ -125,30 +126,84 @@ export async function markReimbursementPaidAction(
   return safeActionHandler(async () => {
     const session = await assertManagementOrAdmin();
     const parsed = PayReimbursementSchema.parse(input);
+    const paidAt = new Date();
 
-    const claim = await db.query.reimbursements.findFirst({
-      where: eq(reimbursements.id, parsed.id),
-      columns: { id: true, status: true },
+    await db.transaction(async (tx) => {
+      const claim = await tx.query.reimbursements.findFirst({
+        where: eq(reimbursements.id, parsed.id),
+        columns: { id: true, status: true },
+      });
+      if (!claim) throw new Error("Not found: Reimbursement does not exist.");
+      if (claim.status !== "approved") {
+        throw new Error("Validation: Only approved claims can be paid.");
+      }
+
+      // Conditional transition prevents a concurrent second payer from posting
+      // the same claim twice; the unique reimbursement link on expenses is the
+      // database-level backstop.
+      const [paid] = await tx
+        .update(reimbursements)
+        .set({
+          status: "paid",
+          paidAt,
+          paidBy: session.profileId,
+          paymentMethod: parsed.paymentMethod || null,
+          paymentReference: parsed.paymentReference || null,
+          updatedAt: paidAt,
+        })
+        .where(and(eq(reimbursements.id, parsed.id), eq(reimbursements.status, "approved")))
+        .returning();
+      if (!paid) {
+        throw new Error("Validation: Only approved claims can be paid.");
+      }
+
+      // Post the paid claim to the expense ledger once. The database trigger
+      // tg_expense_to_payable creates/updates the matching paid payable from
+      // the payment_date, so there is no second manual payable insert here.
+      const existing = await tx.query.expenses.findFirst({
+        where: eq(expenses.reimbursementId, paid.id),
+        columns: { id: true },
+      });
+      if (existing) return;
+
+      const employee = await tx.query.profiles.findFirst({
+        where: eq(profiles.id, paid.employeeId),
+        columns: { fullName: true, email: true },
+      });
+      let categoryId = paid.categoryId;
+      if (!categoryId) {
+        const fallback = await tx.query.expenseCategories.findFirst({
+          where: eq(expenseCategories.slug, "reimbursement"),
+          columns: { id: true },
+        });
+        categoryId = fallback?.id ?? null;
+      }
+
+      await tx.insert(expenses).values({
+        expenseCode: `EXP-${paid.requestCode}`,
+        reimbursementId: paid.id,
+        categoryId,
+        amount: new Decimal(paid.amount).toFixed(2),
+        taxAmount: "0.00",
+        vendor: employee?.fullName ?? employee?.email ?? "Employee",
+        paymentMethod: paid.paymentMethod ?? null,
+        paymentDate: todayInKarachi(paidAt),
+        expenseDate: paid.expenseDate,
+        attachmentUrl: paid.attachmentUrl ?? null,
+        approvalStatus: "paid",
+        approvedBy: paid.reviewedBy ?? session.profileId,
+        createdBy: paid.createdBy ?? session.profileId,
+        remarks: `Reimbursement ${paid.requestCode}: ${paid.description}${
+          paid.remarks ? `\nRemarks: ${paid.remarks}` : ""
+        }`,
+      });
     });
-    if (!claim) throw new Error("Not found: Reimbursement does not exist.");
-    if (claim.status !== "approved") {
-      throw new Error("Validation: Only approved claims can be paid.");
-    }
-
-    await db
-      .update(reimbursements)
-      .set({
-        status: "paid",
-        paidAt: new Date(),
-        paidBy: session.profileId,
-        paymentMethod: parsed.paymentMethod || null,
-        paymentReference: parsed.paymentReference || null,
-        updatedAt: new Date(),
-      })
-      .where(eq(reimbursements.id, parsed.id));
 
     revalidatePath("/operations/reimbursements");
     revalidatePath("/operations");
+    revalidatePath("/accounts/expenses");
+    revalidatePath("/accounts/payables");
+    revalidatePath("/accounts");
     return { status: "paid" as const };
   });
 }

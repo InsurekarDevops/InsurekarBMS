@@ -71,6 +71,7 @@ const PERMISSION_GROUPS = [
       { key: "hrms.asset_requests", label: "Allow Asset Requests" },
       { key: "hrms.expenses", label: "Submit Employee Expenses" },
       { key: "hrms.attendance", label: "Attendance Access" },
+      { key: "hrms.payroll", label: "Payroll Management" },
       { key: "hrms.performance", label: "Performance Matrix (KPIs / OKRs)" },
     ],
   },

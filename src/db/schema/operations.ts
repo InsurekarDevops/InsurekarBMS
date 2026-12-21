@@ -95,6 +95,7 @@ export const expenses = pgTable("expenses", {
   categoryId: uuid("category_id").references(() => expenseCategories.id),
   subcategoryId: uuid("subcategory_id"),
   employeeExpenseId: uuid("employee_expense_id"),
+  reimbursementId: uuid("reimbursement_id"),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull().default("0"),
   taxAmount: numeric("tax_amount", { precision: 14, scale: 2 }).notNull().default("0"),
   vendor: text("vendor"),
