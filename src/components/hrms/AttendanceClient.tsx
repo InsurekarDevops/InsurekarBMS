@@ -995,9 +995,9 @@ export function AttendanceClient({
               Attendance Records ({adminRows.length})
             </CardTitle>
           </CardHeader>
-          <CardContent className="p-0 overflow-x-auto">
+          <CardContent className="p-0 max-h-[65vh] overflow-auto">
             <table className="w-full text-xs min-w-[980px]">
-              <thead className="bg-muted/50 border-b uppercase text-muted-foreground">
+              <thead className="sticky top-0 z-20 bg-muted border-b uppercase text-muted-foreground">
                 <tr>
                   <th className="p-3 text-left">Date</th>
                   <th className="p-3 text-left">Employee</th>
@@ -1126,7 +1126,7 @@ export function AttendanceClient({
 
               {errorKind === "permission" && (
                 <Tabs defaultValue="chrome" className="text-xs">
-                  <TabsList className="grid grid-cols-5 w-full">
+                  <TabsList className="flex flex-wrap h-auto gap-1 w-full justify-start">
                     <TabsTrigger value="chrome">Chrome</TabsTrigger>
                     <TabsTrigger value="safari">Safari</TabsTrigger>
                     <TabsTrigger value="firefox">Firefox</TabsTrigger>

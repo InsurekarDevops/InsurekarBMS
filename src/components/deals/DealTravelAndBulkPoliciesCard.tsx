@@ -917,30 +917,29 @@ export function DealTravelAndBulkPoliciesCard({
 
             {/* Travel posting rows */}
             {(travelRows.length > 0 || addingRow) && (
-              <div className="border rounded-md overflow-x-auto">
+              <div className="border rounded-md max-h-[60vh] overflow-auto">
                 <table className="w-full text-xs min-w-[1280px]">
-                  <thead className="bg-muted/50">
+                  <thead className="sticky top-0 z-20 bg-muted">
                     <tr>
                       {[
-                        "Sr. No",
-                        "Travel Agent",
-                        "Date Issued",
-                        "Policy #",
-                        "Premium",
-                        "Comm %",
-                        "Comm Amt",
-                        "Payable to Own Company",
-                        "Payable to Insurance Co.",
-                        "Agent Name",
-                        "Remarks",
-                        "Actions",
-                      ].map((label, i) => (
+                        { label: "#", cls: "w-12 text-left" },
+                        { label: "Travel Agent", cls: "min-w-[180px] text-left" },
+                        { label: "Issue Date", cls: "w-[120px] text-left" },
+                        { label: "Policy #", cls: "w-[120px] text-left" },
+                        { label: "Premium", cls: "w-[95px] text-right" },
+                        { label: "Comm %", cls: "w-[72px] text-right" },
+                        { label: "Comm Amt", cls: "w-[95px] text-right" },
+                        { label: "Payable (Own)", cls: "w-[100px] text-right" },
+                        { label: "Payable (Ins.)", cls: "w-[105px] text-right" },
+                        { label: "Agent Name", cls: "min-w-[180px] text-left" },
+                        { label: "Remarks", cls: "min-w-[200px] text-left" },
+                        { label: "Act", cls: "w-14 text-right" },
+                      ].map(({ label, cls }) => (
                         <th
                           key={label}
                           className={cn(
                             "p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap",
-                            i >= 4 && i <= 8 ? "text-right" : "text-left",
-                            i === 11 && "text-right",
+                            cls,
                           )}
                         >
                           {label}
@@ -1380,9 +1379,9 @@ export function DealTravelAndBulkPoliciesCard({
           </CardHeader>
           <CardContent className="space-y-3">
             {(travelTransfers.length > 0 || addingTransfer) && (
-              <div className="border rounded-md overflow-x-auto">
+              <div className="border rounded-md max-h-[50vh] overflow-auto">
                 <table className="w-full text-xs min-w-[980px]">
-                  <thead className="bg-muted/50">
+                  <thead className="sticky top-0 z-20 bg-muted">
                     <tr>
                       {[
                         "Sr. No",

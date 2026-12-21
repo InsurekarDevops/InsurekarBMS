@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -180,6 +182,14 @@ export function OpsReportsClient({
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
   const [selectedTeamId, setSelectedTeamId] = useState<string>("all");
   const [policyModeFilter, setPolicyModeFilter] = useState<"all" | "conventional" | "takaful">("all");
+  const [businessPage, setBusinessPage] = useState<number>(1);
+  const [businessPageSize, setBusinessPageSize] = useState<number>(50);
+  const businessScrollRef = useRef<HTMLDivElement>(null);
+  const performanceScrollRef = useRef<HTMLDivElement>(null);
+
+  const scrollTable = (ref: React.RefObject<HTMLDivElement | null>, delta: number) => {
+    ref.current?.scrollBy({ left: delta, behavior: "smooth" });
+  };
 
   const yearOptions = useMemo<SearchableOption[]>(() => {
     const yrs = new Set<number>([defaultYear - 1, defaultYear, defaultYear + 1]);
@@ -501,6 +511,102 @@ export function OpsReportsClient({
     };
   }, [employees, payrolls, deals, reimbursements, performanceRows, selectedUserId, selectedTeamId, yearNum]);
 
+  const allowedEmpIds = useMemo(
+    () =>
+      new Set(
+        employees
+          .filter((e) => {
+            if (selectedUserId !== "all" && e.id !== selectedUserId) return false;
+            if (selectedTeamId !== "all" && e.teamId !== selectedTeamId) return false;
+            return true;
+          })
+          .map((e) => e.id),
+      ),
+    [employees, selectedUserId, selectedTeamId],
+  );
+
+  const allowedEmpNames = useMemo(
+    () =>
+      new Set(
+        employees
+          .filter((e) => allowedEmpIds.has(e.id))
+          .map((e) => e.fullName.trim().toLowerCase()),
+      ),
+    [employees, allowedEmpIds],
+  );
+
+  const filteredExpenses = useMemo(
+    () => expenses.filter((e) => inSelectedPeriod(e.date)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [expenses, periodMode, yearNum, monthNum, fromDate, toDate],
+  );
+
+  const filteredReimbursements = useMemo(
+    () =>
+      reimbursements.filter(
+        (r) => allowedEmpIds.has(r.profileId) && inSelectedPeriod(r.date),
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [reimbursements, allowedEmpIds, periodMode, yearNum, monthNum, fromDate, toDate],
+  );
+
+  const filteredExcessPayments = useMemo(
+    () =>
+      excessPayments.filter((x) => {
+        if (!inSelectedPeriod(x.date)) return false;
+        if (selectedUserId === "all" && selectedTeamId === "all") return true;
+        return allowedEmpNames.has((x.doName || "").trim().toLowerCase());
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [excessPayments, selectedUserId, selectedTeamId, allowedEmpNames, periodMode, yearNum, monthNum, fromDate, toDate],
+  );
+
+  const pnlSummary = useMemo(() => {
+    const totalRevenue = filteredDeals.reduce(
+      (acc, dl) => acc.plus(dl.isWon ? sheetIncome(dl) : 0),
+      new Decimal(0),
+    );
+    const totalExpenses = filteredExpenses.reduce(
+      (acc, e) => acc.plus(d(e.amount)).plus(d(e.taxAmount)),
+      new Decimal(0),
+    );
+    const netProfit = totalRevenue.minus(totalExpenses);
+    const byEmp = new Map<
+      string,
+      { employee: string; wonDeals: number; revenue: Decimal; gross: Decimal }
+    >();
+    for (const dl of filteredDeals) {
+      if (!dl.isWon) continue;
+      const key = dl.assignedDoId ?? "unassigned";
+      const prev = byEmp.get(key) ?? {
+        employee: dl.doName || "Unassigned",
+        wonDeals: 0,
+        revenue: new Decimal(0),
+        gross: new Decimal(0),
+      };
+      prev.wonDeals += 1;
+      prev.revenue = prev.revenue.plus(sheetIncome(dl));
+      prev.gross = prev.gross.plus(d(dl.grossPremium));
+      byEmp.set(key, prev);
+    }
+    const empRows = Array.from(byEmp.values())
+      .sort((a, b) => b.revenue.comparedTo(a.revenue))
+      .map((r) => ({
+        employee: r.employee,
+        wonDeals: r.wonDeals,
+        revenue: r.revenue.toNumber(),
+        gross: r.gross.toNumber(),
+      }));
+    return { totalRevenue, totalExpenses, netProfit, empRows };
+  }, [filteredDeals, filteredExpenses]);
+
+  const totalBusinessPages = Math.max(1, Math.ceil(businessRows.length / businessPageSize));
+  const safeBusinessPage = Math.min(businessPage, totalBusinessPages);
+  const pagedBusinessRows = useMemo(() => {
+    const start = (safeBusinessPage - 1) * businessPageSize;
+    return businessRows.slice(start, start + businessPageSize);
+  }, [businessRows, safeBusinessPage, businessPageSize]);
+
   const exportConfig = useMemo(() => {
     if (activeTab === "business") {
       return {
@@ -575,6 +681,54 @@ export function OpsReportsClient({
         rows: performanceRows,
       };
     }
+    if (activeTab === "pnl") {
+      return {
+        title: "P&L & Revenue by Employee",
+        filename: `ops-pnl-revenue-${year}-${month}`,
+        columns: [
+          { header: "Employee", key: "employee", width: 22 },
+          { header: "Won Deals", key: "wonDeals", width: 12 },
+          { header: "Revenue (PKR)", key: "revenue", width: 16 },
+          { header: "Gross Premium (PKR)", key: "gross", width: 18 },
+        ],
+        rows: pnlSummary.empRows,
+      };
+    }
+    if (activeTab === "expenses") {
+      return {
+        title: "Expenses & Reimbursements Report",
+        filename: `ops-expenses-reimbursements-${year}-${month}`,
+        columns: [
+          { header: "Type", key: "type", width: 16 },
+          { header: "Code", key: "code", width: 16 },
+          { header: "Date", key: "date", width: 14 },
+          { header: "Category / Employee", key: "label", width: 22 },
+          { header: "Vendor / Status", key: "detail", width: 20 },
+          { header: "Amount (PKR)", key: "amount", width: 15 },
+          { header: "Tax (PKR)", key: "tax", width: 13 },
+        ],
+        rows: [
+          ...filteredExpenses.map((e) => ({
+            type: "Expense",
+            code: e.expenseCode,
+            date: e.date,
+            label: e.category,
+            detail: e.vendor,
+            amount: Number(e.amount),
+            tax: Number(e.taxAmount),
+          })),
+          ...filteredReimbursements.map((r) => ({
+            type: "Reimbursement",
+            code: r.requestCode || "—",
+            date: r.date,
+            label: r.employeeName || "—",
+            detail: r.status || "—",
+            amount: Number(r.amount),
+            tax: 0,
+          })),
+        ],
+      };
+    }
     if (activeTab === "excess") {
       return {
         title: "Travel Excess Payments Report",
@@ -587,7 +741,7 @@ export function OpsReportsClient({
           { header: "Handling", key: "disposition", width: 26 },
           { header: "Notes", key: "notes", width: 28 },
         ],
-        rows: excessPayments,
+        rows: filteredExcessPayments,
       };
     }
     return {
@@ -602,7 +756,18 @@ export function OpsReportsClient({
       ],
       rows: costData.monthlyRows,
     };
-  }, [activeTab, businessRows, performanceRows, costData.monthlyRows, year, month]);
+  }, [
+    activeTab,
+    businessRows,
+    performanceRows,
+    costData.monthlyRows,
+    pnlSummary.empRows,
+    filteredExpenses,
+    filteredReimbursements,
+    filteredExcessPayments,
+    year,
+    month,
+  ]);
 
   return (
     <div className="px-5 py-4 w-full min-w-0 space-y-5">
@@ -767,7 +932,7 @@ export function OpsReportsClient({
         }
         className="space-y-4"
       >
-        <TabsList>
+        <TabsList className="flex flex-wrap h-auto gap-1 w-full justify-start">
           <TabsTrigger value="business">Monthly Business Summary ({businessRows.length})</TabsTrigger>
           <TabsTrigger value="performance">
             Employee Performance &amp; Targets ({performanceRows.length})
@@ -777,21 +942,94 @@ export function OpsReportsClient({
           )}
           <TabsTrigger value="pnl">P&amp;L &amp; Revenue by Employee</TabsTrigger>
           <TabsTrigger value="expenses">
-            Expenses &amp; Reimbursements ({expenses.length + reimbursements.length})
+            Expenses &amp; Reimbursements ({filteredExpenses.length + filteredReimbursements.length})
           </TabsTrigger>
           <TabsTrigger value="excess">
-            Travel Excess Payments ({excessPayments.length})
+            Travel Excess Payments ({filteredExcessPayments.length})
           </TabsTrigger>
         </TabsList>
 
         {/* Tab 1: Monthly Business Summary */}
         <TabsContent value="business">
           <Card>
-            <CardContent className="p-0 overflow-x-auto">
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 border-b bg-muted/20 text-xs">
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => scrollTable(businessScrollRef, -480)}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5 mr-1" />
+                  Scroll Left
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => scrollTable(businessScrollRef, 480)}
+                >
+                  Scroll Right
+                  <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                </Button>
+                <span className="text-muted-foreground hidden sm:inline">
+                  Tip: Hold Shift + Scroll to pan columns
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground">
+                  Showing {businessRows.length === 0 ? 0 : (safeBusinessPage - 1) * businessPageSize + 1}–
+                  {Math.min(safeBusinessPage * businessPageSize, businessRows.length)} of {businessRows.length}
+                </span>
+                <Select
+                  value={String(businessPageSize)}
+                  onValueChange={(v) => {
+                    setBusinessPageSize(Number(v));
+                    setBusinessPage(1);
+                  }}
+                >
+                  <SelectTrigger className="h-7 w-[95px] text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="25">25 / page</SelectItem>
+                    <SelectItem value="50">50 / page</SelectItem>
+                    <SelectItem value="100">100 / page</SelectItem>
+                    <SelectItem value="10000">All rows</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  disabled={safeBusinessPage <= 1}
+                  onClick={() => setBusinessPage((p) => Math.max(1, p - 1))}
+                >
+                  Prev
+                </Button>
+                <span className="tabular-nums">
+                  {safeBusinessPage}/{totalBusinessPages}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  disabled={safeBusinessPage >= totalBusinessPages}
+                  onClick={() => setBusinessPage((p) => Math.min(totalBusinessPages, p + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            </div>
+            <CardContent ref={businessScrollRef} className="p-0 max-h-[65vh] overflow-auto">
               <table className="w-full text-xs min-w-[2100px]">
-                <thead className="bg-muted/50 border-b text-muted-foreground">
+                <thead className="sticky top-0 z-20 bg-muted border-b text-muted-foreground">
                   <tr>
-                    <th className="p-2.5 text-left">Sr.</th>
+                    <th className="p-2.5 text-left sticky left-0 z-30 bg-muted">Sr.</th>
                     <th className="p-2.5 text-left">Creation Date</th>
                     <th className="p-2.5 text-left">Description / Remarks</th>
                     <th className="p-2.5 text-left">Deal ID</th>
@@ -823,9 +1061,9 @@ export function OpsReportsClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {businessRows.map((r) => (
+                  {pagedBusinessRows.map((r) => (
                     <tr key={r.dealId} className="hover:bg-muted/30">
-                      <td className="p-2.5 tabular-nums">{r.srNo}</td>
+                      <td className="p-2.5 tabular-nums sticky left-0 z-10 bg-card">{r.srNo}</td>
                       <td className="p-2.5 whitespace-nowrap">{r.creationDate}</td>
                       <td className="p-2.5 max-w-[180px] truncate">{r.description}</td>
                       <td className="p-2.5 font-mono font-medium">{r.dealId}</td>
@@ -872,11 +1110,36 @@ export function OpsReportsClient({
         {/* Tab 2: Employee Performance & Targets */}
         <TabsContent value="performance">
           <Card>
-            <CardContent className="p-0 overflow-x-auto">
+            <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b bg-muted/20 text-xs">
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => scrollTable(performanceScrollRef, -480)}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5 mr-1" />
+                  Scroll Left
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="h-7 px-2 text-xs"
+                  onClick={() => scrollTable(performanceScrollRef, 480)}
+                >
+                  Scroll Right
+                  <ChevronRight className="h-3.5 w-3.5 ml-1" />
+                </Button>
+              </div>
+              <span className="text-muted-foreground">{performanceRows.length} employees</span>
+            </div>
+            <CardContent ref={performanceScrollRef} className="p-0 max-h-[65vh] overflow-auto">
               <table className="w-full text-xs min-w-[2000px]">
-                <thead className="bg-muted/50 border-b text-muted-foreground">
+                <thead className="sticky top-0 z-20 bg-muted border-b text-muted-foreground">
                   <tr>
-                    <th className="p-2.5 text-left">Emp. Code</th>
+                    <th className="p-2.5 text-left sticky left-0 z-30 bg-muted">Emp. Code</th>
                     <th className="p-2.5 text-left">Employee Name</th>
                     <th className="p-2.5 text-left">Team / Branch</th>
                     <th className="p-2.5 text-right">Target</th>
@@ -907,7 +1170,7 @@ export function OpsReportsClient({
                 <tbody className="divide-y divide-border">
                   {performanceRows.map((r) => (
                     <tr key={r.employeeName} className="hover:bg-muted/30">
-                      <td className="p-2.5 font-mono">{r.empCode}</td>
+                      <td className="p-2.5 font-mono sticky left-0 z-10 bg-card">{r.empCode}</td>
                       <td className="p-2.5 font-medium whitespace-nowrap">{r.employeeName}</td>
                       <td className="p-2.5 whitespace-nowrap">{r.team}</td>
                       <td className="p-2.5 text-right tabular-nums">{fmtPKR(r.monthlyTarget)}</td>
@@ -1081,9 +1344,9 @@ export function OpsReportsClient({
                 Travel Excess Payments ({excessPayments.length})
               </CardTitle>
             </CardHeader>
-            <CardContent className="p-0 overflow-x-auto">
+            <CardContent className="p-0 max-h-[65vh] overflow-auto">
               <table className="w-full text-sm">
-                <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
+                <thead className="sticky top-0 z-20 bg-muted border-b text-xs uppercase text-muted-foreground">
                   <tr>
                     <th className="p-3 text-left">Date</th>
                     <th className="p-3 text-left">Deal #</th>
@@ -1094,7 +1357,7 @@ export function OpsReportsClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {excessPayments.map((x) => (
+                  {filteredExcessPayments.map((x) => (
                     <tr key={x.id} className="hover:bg-muted/30">
                       <td className="p-3 whitespace-nowrap">{fmtDate(x.date)}</td>
                       <td className="p-3 font-mono font-medium">{x.dealNumber}</td>
@@ -1106,10 +1369,10 @@ export function OpsReportsClient({
                       <td className="p-3 text-muted-foreground">{x.notes}</td>
                     </tr>
                   ))}
-                  {excessPayments.length === 0 && (
+                  {filteredExcessPayments.length === 0 && (
                     <tr>
                       <td colSpan={6} className="p-8 text-center text-muted-foreground">
-                        No travel excess payments recorded yet.
+                        No travel excess payments match the selected filters.
                       </td>
                     </tr>
                   )}
@@ -1122,36 +1385,7 @@ export function OpsReportsClient({
         {/* Tab 5: P&L Summary & Revenue by Employee */}
         <TabsContent value="pnl" className="space-y-4">
           {(() => {
-            const totalRevenue = filteredDeals.reduce(
-              (acc, dl) => acc.plus(dl.isWon ? sheetIncome(dl) : 0),
-              new Decimal(0),
-            );
-            const totalExpenses = expenses.reduce(
-              (acc, e) => acc.plus(d(e.amount)).plus(d(e.taxAmount)),
-              new Decimal(0),
-            );
-            const netProfit = totalRevenue.minus(totalExpenses);
-            const byEmp = new Map<
-              string,
-              { employee: string; wonDeals: number; revenue: Decimal; gross: Decimal }
-            >();
-            for (const dl of filteredDeals) {
-              if (!dl.isWon) continue;
-              const key = dl.assignedDoId ?? "unassigned";
-              const prev = byEmp.get(key) ?? {
-                employee: dl.doName || "Unassigned",
-                wonDeals: 0,
-                revenue: new Decimal(0),
-                gross: new Decimal(0),
-              };
-              prev.wonDeals += 1;
-              prev.revenue = prev.revenue.plus(sheetIncome(dl));
-              prev.gross = prev.gross.plus(d(dl.grossPremium));
-              byEmp.set(key, prev);
-            }
-            const empRows = Array.from(byEmp.values()).sort((a, b) =>
-              b.revenue.comparedTo(a.revenue),
-            );
+            const { totalRevenue, totalExpenses, netProfit, empRows } = pnlSummary;
             return (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1190,9 +1424,9 @@ export function OpsReportsClient({
                   <CardHeader>
                     <CardTitle className="text-base">Revenue by Employee</CardTitle>
                   </CardHeader>
-                  <CardContent className="p-0 overflow-x-auto">
+                  <CardContent className="p-0 max-h-[65vh] overflow-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
+                      <thead className="sticky top-0 z-20 bg-muted border-b text-xs uppercase text-muted-foreground">
                         <tr>
                           <th className="p-3 text-left">Employee</th>
                           <th className="p-3 text-right">Won Deals</th>
@@ -1206,10 +1440,10 @@ export function OpsReportsClient({
                             <td className="p-3 font-medium">{r.employee}</td>
                             <td className="p-3 text-right tabular-nums">{r.wonDeals}</td>
                             <td className="p-3 text-right tabular-nums font-semibold">
-                              {fmtPKR(r.revenue.toNumber())}
+                              {fmtPKR(r.revenue)}
                             </td>
                             <td className="p-3 text-right tabular-nums">
-                              {fmtPKR(r.gross.toNumber())}
+                              {fmtPKR(r.gross)}
                             </td>
                           </tr>
                         ))}
@@ -1233,7 +1467,7 @@ export function OpsReportsClient({
         <TabsContent value="expenses" className="space-y-4">
           {(() => {
             const catTotals = new Map<string, Decimal>();
-            for (const e of expenses) {
+            for (const e of filteredExpenses) {
               const total = d(e.amount).plus(d(e.taxAmount));
               catTotals.set(e.category, (catTotals.get(e.category) ?? new Decimal(0)).plus(total));
             }
@@ -1274,11 +1508,11 @@ export function OpsReportsClient({
 
                 <Card>
                   <CardHeader>
-                    <CardTitle className="text-base">Expense Ledger ({expenses.length})</CardTitle>
+                    <CardTitle className="text-base">Expense Ledger ({filteredExpenses.length})</CardTitle>
                   </CardHeader>
-                  <CardContent className="p-0 overflow-x-auto">
+                  <CardContent className="p-0 max-h-[65vh] overflow-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
+                      <thead className="sticky top-0 z-20 bg-muted border-b text-xs uppercase text-muted-foreground">
                         <tr>
                           <th className="p-3 text-left">Code</th>
                           <th className="p-3 text-left">Date</th>
@@ -1289,7 +1523,7 @@ export function OpsReportsClient({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {expenses.map((e, i) => (
+                        {filteredExpenses.map((e, i) => (
                           <tr key={`${e.expenseCode}-${i}`} className="hover:bg-muted/30">
                             <td className="p-3 font-mono">{e.expenseCode}</td>
                             <td className="p-3 whitespace-nowrap">{fmtDate(e.date)}</td>
@@ -1311,12 +1545,12 @@ export function OpsReportsClient({
                 <Card>
                   <CardHeader>
                     <CardTitle className="text-base">
-                      Reimbursements ({reimbursements.length})
+                      Reimbursements ({filteredReimbursements.length})
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="p-0 overflow-x-auto">
+                  <CardContent className="p-0 max-h-[65vh] overflow-auto">
                     <table className="w-full text-sm">
-                      <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
+                      <thead className="sticky top-0 z-20 bg-muted border-b text-xs uppercase text-muted-foreground">
                         <tr>
                           <th className="p-3 text-left">Code</th>
                           <th className="p-3 text-left">Employee</th>
@@ -1326,7 +1560,7 @@ export function OpsReportsClient({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {reimbursements.map((r, i) => (
+                        {filteredReimbursements.map((r, i) => (
                           <tr key={`${r.requestCode ?? r.profileId}-${i}`} className="hover:bg-muted/30">
                             <td className="p-3 font-mono">{r.requestCode || "—"}</td>
                             <td className="p-3">{r.employeeName || "—"}</td>

@@ -333,42 +333,42 @@ export function TravelBulkPolicies({
           </div>
         </CardHeader>
         <CardContent className="p-0">
-          <div className="overflow-x-auto">
+          <div className="max-h-[60vh] overflow-auto">
             <table className="w-full text-sm min-w-[1220px]">
-              <thead className="bg-muted/50 border-b">
+              <thead className="sticky top-0 z-20 bg-muted border-b">
                 <tr>
-                  <th className="w-12 px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
-                    Sr. No
+                  <th className="w-10 px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    #
                   </th>
-                  <th className="min-w-[140px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                  <th className="min-w-[180px] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                     Travel Agent
                   </th>
-                  <th className="w-[140px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
-                    Date of Issued
+                  <th className="w-[125px] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Issue Date
                   </th>
-                  <th className="min-w-[135px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                  <th className="w-[120px] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                     Policy No.
                   </th>
-                  <th className="w-[120px] px-2.5 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                  <th className="w-[95px] px-2 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                     Premium
                   </th>
-                  <th className="w-[110px] px-2.5 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
-                    Commission %
+                  <th className="w-[75px] px-2 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Comm %
                   </th>
-                  <th className="w-[130px] px-2.5 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
-                    Payable to Own Co.
+                  <th className="w-[100px] px-2 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Payable (Own)
                   </th>
-                  <th className="w-[135px] px-2.5 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
-                    Payable to Ins. Co.
+                  <th className="w-[110px] px-2 py-2 text-right text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Payable (Ins.)
                   </th>
-                  <th className="min-w-[130px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                  <th className="min-w-[180px] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                     Agent Name
                   </th>
-                  <th className="min-w-[140px] px-2.5 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                  <th className="min-w-[200px] px-2 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                     Remarks
                   </th>
-                  <th className="w-[56px] px-2 py-2 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
-                    Actions
+                  <th className="w-10 px-1.5 py-2 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                    Act
                   </th>
                 </tr>
               </thead>
@@ -603,9 +603,9 @@ export function TravelBulkPolicies({
           )}
 
           {transfers.length > 0 && (
-            <div className="border rounded-md overflow-x-auto">
+            <div className="border rounded-md max-h-[50vh] overflow-auto">
               <table className="w-full text-xs min-w-[980px]">
-                <thead className="bg-muted/50 border-b">
+                <thead className="sticky top-0 z-20 bg-muted border-b">
                   <tr>
                     <th className="w-12 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                       #

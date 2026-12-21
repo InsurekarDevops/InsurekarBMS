@@ -47,6 +47,8 @@ import {
   History,
   Upload,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from "lucide-react";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
@@ -495,6 +497,29 @@ export function NextAppShell({
     setMobileNavOpen(false);
   }, [pathname]);
 
+  const [desktopCollapsed, setDesktopCollapsed] = useState(false);
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("bms_sidebar_collapsed") === "1") {
+        setDesktopCollapsed(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleDesktopSidebar = () => {
+    setDesktopCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("bms_sidebar_collapsed", next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
   const sidebar = (
     <Suspense fallback={<div className="h-full" />}>
       <SidebarBody
@@ -514,7 +539,25 @@ export function NextAppShell({
       initialUnread={initialUnread}
     >
       <div className="flex min-h-screen w-full bg-background">
-        <aside className="hidden md:flex w-64 shrink-0 flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border">
+        <aside
+          className={cn(
+            "hidden md:flex shrink-0 flex-col bg-sidebar text-sidebar-foreground border-r border-sidebar-border relative transition-[width] duration-200 ease-out",
+            desktopCollapsed ? "w-0 overflow-hidden border-r-0" : "w-64",
+          )}
+        >
+          {!desktopCollapsed && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={toggleDesktopSidebar}
+              title="Collapse sidebar"
+              aria-label="Collapse sidebar"
+              className="absolute top-3 right-2 z-20 h-7 w-7 text-sidebar-foreground/70 hover:text-sidebar-foreground hover:bg-sidebar-accent/60"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </Button>
+          )}
           {sidebar}
         </aside>
 
@@ -564,7 +607,25 @@ export function NextAppShell({
               </Button>
             </div>
           </header>
-          <main className="flex-1 min-w-0">{children}</main>
+          <main className="flex-1 min-w-0 relative">
+            {desktopCollapsed && (
+              <div className="hidden md:flex items-center px-4 pt-3 -mb-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={toggleDesktopSidebar}
+                  title="Expand sidebar"
+                  aria-label="Expand sidebar"
+                  className="h-7 px-2 text-xs gap-1.5"
+                >
+                  <PanelLeftOpen className="h-3.5 w-3.5" />
+                  Menu
+                </Button>
+              </div>
+            )}
+            {children}
+          </main>
         </div>
         <SessionTimeout />
       </div>

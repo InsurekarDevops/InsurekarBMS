@@ -155,9 +155,9 @@ export default async function HrmsEmployeeCostPage() {
         <CardHeader className="pb-2">
           <CardTitle className="text-base">Employee Cost &amp; Profit / Loss ({rows.length})</CardTitle>
         </CardHeader>
-        <CardContent className="p-0 overflow-x-auto">
+        <CardContent className="p-0 max-h-[65vh] overflow-auto">
           <table className="w-full text-xs min-w-[1100px]">
-            <thead className="bg-muted/50 border-b uppercase text-muted-foreground">
+            <thead className="sticky top-0 z-20 bg-muted border-b uppercase text-muted-foreground">
               <tr>
                 <th className="p-3 text-left">Employee</th>
                 <th className="p-3 text-left">Team</th>

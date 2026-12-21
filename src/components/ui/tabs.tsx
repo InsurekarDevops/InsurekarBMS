@@ -16,8 +16,8 @@ const TabsList = React.forwardRef<
     data-variant={variant}
     className={cn(
       variant === "underline"
-        ? "inline-flex max-w-full items-center gap-6 overflow-x-auto border-b border-border/60 text-muted-foreground"
-        : "inline-flex max-w-full h-9 items-center justify-center overflow-x-auto rounded-lg bg-muted p-1 text-muted-foreground",
+        ? "inline-flex flex-wrap h-auto max-w-full items-center gap-x-6 gap-y-1 border-b border-border/60 text-muted-foreground"
+        : "inline-flex flex-wrap h-auto max-w-full items-center justify-start gap-1 rounded-lg bg-muted p-1 text-muted-foreground",
       className,
     )}
     {...props}
