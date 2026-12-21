@@ -3,14 +3,21 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Plus, Trash2 } from "lucide-react";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
-import { createTeamAction, deleteTeamAction, updateTeamLeadAction } from "@/actions/admin.actions";
+import {
+  addTeamMemberAction,
+  createTeamAction,
+  deleteTeamAction,
+  removeTeamMemberAction,
+  updateTeamAction,
+  updateTeamLeadAction,
+} from "@/actions/admin.actions";
 
 export interface TeamCardItem {
   id: string;
@@ -33,6 +40,28 @@ export function TeamsClient({
   const [name, setName] = useState("");
   const [location, setLocation] = useState("");
   const [leadId, setLeadId] = useState("");
+  const [editingTeam, setEditingTeam] = useState<TeamCardItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editLocation, setEditLocation] = useState("");
+
+  const handleEditSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingTeam || !editName.trim() || busy) return;
+    setBusy(true);
+    const res = await updateTeamAction({
+      teamId: editingTeam.id,
+      name: editName.trim(),
+      location: editLocation.trim() || null,
+    });
+    setBusy(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Team updated.");
+    setEditingTeam(null);
+    router.refresh();
+  };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,6 +117,19 @@ export function TeamsClient({
                   </span>
                   <Button
                     size="icon"
+                    aria-label="Edit team"
+                    variant="ghost"
+                    className="h-7 w-7"
+                    onClick={() => {
+                      setEditingTeam(t);
+                      setEditName(t.name);
+                      setEditLocation(t.location ?? "");
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    size="icon"
                     aria-label="Delete team"
                     variant="ghost"
                     className="h-7 w-7 text-rose-600"
@@ -125,20 +167,65 @@ export function TeamsClient({
                   placeholder="Assign a team lead"
                 />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-2">
                 <Label className="text-xs text-muted-foreground">Members</Label>
                 {t.members.length === 0 ? (
                   <p className="text-xs italic text-muted-foreground">No members yet</p>
                 ) : (
                   <div className="space-y-1 text-xs">
                     {t.members.map((m) => (
-                      <div key={m.id} className="flex items-center justify-between py-0.5">
-                        <span className="font-medium text-foreground">{m.fullName}</span>
-                        <span className="text-muted-foreground">{m.designation || "Member"}</span>
+                      <div key={m.id} className="flex items-center justify-between gap-2 py-0.5">
+                        <div className="min-w-0">
+                          <span className="font-medium text-foreground">{m.fullName}</span>
+                          <span className="text-muted-foreground ml-2">
+                            {m.designation || "Member"}
+                          </span>
+                        </div>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          aria-label={`Remove ${m.fullName} from team`}
+                          className="h-6 w-6 text-rose-600 shrink-0"
+                          onClick={async () => {
+                            const res = await removeTeamMemberAction({
+                              teamId: t.id,
+                              profileId: m.id,
+                            });
+                            if (res.error) toast.error(res.error);
+                            else {
+                              toast.success(`${m.fullName} removed from team.`);
+                              router.refresh();
+                            }
+                          }}
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </Button>
                       </div>
                     ))}
                   </div>
                 )}
+                <div className="pt-1">
+                  <SearchableSelect
+                    options={staffOptions.filter(
+                      (opt) => !t.members.some((m) => m.id === opt.value),
+                    )}
+                    value=""
+                    placeholder="+ Add member to team..."
+                    searchPlaceholder="Search employee..."
+                    onValueChange={async (val) => {
+                      if (!val) return;
+                      const res = await addTeamMemberAction({
+                        teamId: t.id,
+                        profileId: val,
+                      });
+                      if (res.error) toast.error(res.error);
+                      else {
+                        toast.success("Member added to team.");
+                        router.refresh();
+                      }
+                    }}
+                  />
+                </div>
               </div>
             </CardContent>
           </Card>
@@ -174,6 +261,41 @@ export function TeamsClient({
               </Button>
               <Button type="submit" disabled={busy}>
                 {busy ? "Creating..." : "Create"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(editingTeam)} onOpenChange={(o) => !o && setEditingTeam(null)}>
+        <DialogContent className="sm:max-w-[460px]">
+          <DialogHeader>
+            <DialogTitle>Edit Team</DialogTitle>
+          </DialogHeader>
+          <form onSubmit={handleEditSave} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-tm-name">Team Name *</Label>
+              <Input
+                id="edit-tm-name"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="edit-tm-loc">Location</Label>
+              <Input
+                id="edit-tm-loc"
+                value={editLocation}
+                onChange={(e) => setEditLocation(e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Button type="button" variant="outline" onClick={() => setEditingTeam(null)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Saving..." : "Save Changes"}
               </Button>
             </div>
           </form>

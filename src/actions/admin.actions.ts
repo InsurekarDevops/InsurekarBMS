@@ -140,6 +140,105 @@ export async function updateTeamLeadAction(input: { teamId: string; leadId: stri
   });
 }
 
+export async function updateTeamAction(input: {
+  teamId: string;
+  name: string;
+  location?: string | null;
+}) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = z
+      .object({
+        teamId: z.string().uuid("Validation: Invalid team ID"),
+        name: z.string().trim().min(1, "Validation: Team name is required").max(120),
+        location: z.string().trim().max(160).optional().nullable(),
+      })
+      .parse(input);
+
+    const updated = await db
+      .update(teams)
+      .set({
+        name: parsed.name,
+        location: parsed.location ?? "",
+        updatedAt: new Date(),
+      })
+      .where(eq(teams.id, parsed.teamId))
+      .returning({ id: teams.id });
+
+    if (updated.length === 0) throw new Error("Not Found: Team does not exist.");
+
+    revalidatePath("/teams");
+    revalidatePath("/users");
+    revalidatePath("/dashboard");
+    return { updated: true };
+  });
+}
+
+export async function addTeamMemberAction(input: { teamId: string; profileId: string }) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = z
+      .object({
+        teamId: z.string().uuid("Validation: Invalid team ID"),
+        profileId: z.string().uuid("Validation: Invalid user ID"),
+      })
+      .parse(input);
+
+    const [team] = await db.select({ id: teams.id }).from(teams).where(eq(teams.id, parsed.teamId));
+    if (!team) throw new Error("Not Found: Team does not exist.");
+
+    const member = await db.query.profiles.findFirst({
+      where: eq(profiles.id, parsed.profileId),
+      columns: { id: true, isLocked: true, employmentStatus: true },
+    });
+    if (!member) throw new Error("Not Found: User does not exist.");
+    if (member.isLocked || member.employmentStatus === "terminated") {
+      throw new Error("Validation: A locked or terminated user cannot be added to a team.");
+    }
+
+    await db
+      .update(profiles)
+      .set({ teamId: parsed.teamId, updatedAt: new Date() })
+      .where(eq(profiles.id, parsed.profileId));
+
+    revalidatePath("/teams");
+    revalidatePath("/users");
+    revalidatePath("/dashboard");
+    return { added: true };
+  });
+}
+
+export async function removeTeamMemberAction(input: { teamId: string; profileId: string }) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = z
+      .object({
+        teamId: z.string().uuid("Validation: Invalid team ID"),
+        profileId: z.string().uuid("Validation: Invalid user ID"),
+      })
+      .parse(input);
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(profiles)
+        .set({ teamId: null, updatedAt: new Date() })
+        .where(and(eq(profiles.id, parsed.profileId), eq(profiles.teamId, parsed.teamId)));
+
+      // If the removed member was also this team's lead, clear the lead pointer
+      // so the team never references someone who is no longer a member.
+      await tx
+        .update(teams)
+        .set({ leadId: null, updatedAt: new Date() })
+        .where(and(eq(teams.id, parsed.teamId), eq(teams.leadId, parsed.profileId)));
+    });
+
+    revalidatePath("/teams");
+    revalidatePath("/users");
+    revalidatePath("/dashboard");
+    return { removed: true };
+  });
+}
+
 export async function updateUserProfileAction(input: {
   profileId: string;
   fullName: string;
