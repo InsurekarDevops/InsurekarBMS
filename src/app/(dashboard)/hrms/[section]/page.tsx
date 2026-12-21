@@ -167,10 +167,12 @@ export default async function HrmsSectionPage({
 
   const expenseCategoryOptions =
     sectionKey === "expenses"
-      ? await db
-          .select({ id: expenseCategories.id, name: expenseCategories.name })
-          .from(expenseCategories)
-          .orderBy(expenseCategories.name)
+      ? (
+          await db
+            .select({ id: expenseCategories.id, name: expenseCategories.name })
+            .from(expenseCategories)
+            .orderBy(expenseCategories.name)
+        ).filter((c) => !/\bbonus(es)?\b/i.test(c.name))
       : [];
 
   const attainmentDeals =
@@ -311,6 +313,11 @@ export default async function HrmsSectionPage({
       designation: p.designation,
       employeeCode: meta?.employeeCode ?? null,
       department: meta?.department ?? p.department ?? null,
+      station: meta?.station ?? null,
+      bankName: meta?.bankName ?? null,
+      bankAccountTitle: meta?.bankAccountTitle ?? null,
+      bankAccountNumber: meta?.bankAccountNumber ?? null,
+      bankIban: meta?.bankIban ?? null,
       cnicNumber: meta?.cnicNumber ?? p.cnicNumber ?? null,
       cnicExpiryDate: meta?.cnicExpiryDate ?? (p.cnicExpiryDate ? String(p.cnicExpiryDate) : null),
       baseSalary: canSeeSalary ? (meta?.baseSalary ?? "0") : "0",
@@ -429,6 +436,8 @@ export default async function HrmsSectionPage({
             amount: e.amount,
             description: e.description,
             status: e.status,
+            billUrl: e.billUrl,
+            billName: e.billName,
             receiptUrl: e.receiptUrl,
             receiptName: e.receiptName,
             rejectionReason: e.rejectionReason,
@@ -467,11 +476,24 @@ export default async function HrmsSectionPage({
             employeeName: nameMap.get(slip.profileId) ?? "Unknown",
             baseSalary: slip.baseSalary,
             allowances: slip.allowances,
+            otHours: slip.otHours,
+            otAllowance: slip.otAllowance,
+            medicalAllowance: slip.medicalAllowance,
+            fuelAllowance: slip.fuelAllowance,
+            foodAccommodationAllowance: slip.foodAccommodationAllowance,
+            arrearsAllowance: slip.arrearsAllowance,
+            grossPay: slip.grossPay,
             workingDays: slip.workingDays,
             absentDays: slip.absentDays,
             perDayRate: slip.perDayRate,
             absentDeduction: slip.absentDeduction,
             loanDeduction: slip.loanDeduction,
+            eobiDeduction: slip.eobiDeduction,
+            taxDeduction: slip.taxDeduction,
+            extraIncomeTax: slip.extraIncomeTax,
+            pfDeduction: slip.pfDeduction,
+            assetBuybackDeduction: slip.assetBuybackDeduction,
+            advanceSalaryDeduction: slip.advanceSalaryDeduction,
             otherDeductions: slip.otherDeductions,
             netPay: slip.netPay,
             notes: slip.notes,

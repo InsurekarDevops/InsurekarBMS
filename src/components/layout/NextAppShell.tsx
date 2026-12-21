@@ -152,6 +152,12 @@ const groups: NavGroup[] = [
         perm: "hrms.attendance",
       },
       {
+        to: "/hrms/leaves",
+        label: "Leaves & Settlements",
+        icon: CalendarClock,
+        roles: ["admin", "management", "team_lead", "do", "operation", "accounts"],
+      },
+      {
         to: "/hrms/payroll",
         label: "Payroll & Perks",
         icon: HandCoins,

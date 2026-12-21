@@ -37,6 +37,7 @@ export const employeeProfiles = pgTable("employee_profiles", {
     .references(() => profiles.id, { onDelete: "cascade" }),
   employeeCode: text("employee_code"),
   department: text("department"),
+  station: text("station"),
   joiningDate: date("joining_date"),
   cnicNumber: text("cnic_number"),
   cnicExpiryDate: date("cnic_expiry_date"),
@@ -44,7 +45,9 @@ export const employeeProfiles = pgTable("employee_profiles", {
   emergencyContactPhone: text("emergency_contact_phone"),
   baseSalary: numeric("base_salary", { precision: 14, scale: 2 }).notNull().default("0"),
   bankName: text("bank_name"),
+  bankAccountTitle: text("bank_account_title"),
   bankAccountNumber: text("bank_account_number"),
+  bankIban: text("bank_iban"),
   probationEndDate: date("probation_end_date"),
   confirmationDate: date("confirmation_date"),
   exitDate: date("exit_date"),
@@ -66,6 +69,8 @@ export const employeeExpenses = pgTable("employee_expenses", {
   dealId: uuid("deal_id").references(() => deals.id, { onDelete: "set null" }),
   amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
   description: text("description"),
+  billUrl: text("bill_url"),
+  billName: text("bill_name"),
   receiptUrl: text("receipt_url"),
   receiptName: text("receipt_name"),
   status: text("status").notNull().default("submitted"),
@@ -132,6 +137,20 @@ export const payslips = pgTable(
       .references(() => profiles.id, { onDelete: "cascade" }),
     baseSalary: numeric("base_salary", { precision: 14, scale: 2 }).notNull().default("0"),
     allowances: numeric("allowances", { precision: 14, scale: 2 }).notNull().default("0"),
+    otHours: numeric("ot_hours", { precision: 8, scale: 2 }).notNull().default("0"),
+    otAllowance: numeric("ot_allowance", { precision: 14, scale: 2 }).notNull().default("0"),
+    medicalAllowance: numeric("medical_allowance", { precision: 14, scale: 2 }).notNull().default("0"),
+    fuelAllowance: numeric("fuel_allowance", { precision: 14, scale: 2 }).notNull().default("0"),
+    foodAccommodationAllowance: numeric("food_accommodation_allowance", {
+      precision: 14,
+      scale: 2,
+    })
+      .notNull()
+      .default("0"),
+    arrearsAllowance: numeric("arrears_allowance", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    grossPay: numeric("gross_pay", { precision: 14, scale: 2 }).notNull().default("0"),
     workingDays: integer("working_days").notNull().default(0),
     absentDays: numeric("absent_days", { precision: 5, scale: 1 }).notNull().default("0"),
     perDayRate: numeric("per_day_rate", { precision: 14, scale: 2 }).notNull().default("0"),
@@ -139,6 +158,16 @@ export const payslips = pgTable(
       .notNull()
       .default("0"),
     loanDeduction: numeric("loan_deduction", { precision: 14, scale: 2 }).notNull().default("0"),
+    eobiDeduction: numeric("eobi_deduction", { precision: 14, scale: 2 }).notNull().default("0"),
+    taxDeduction: numeric("tax_deduction", { precision: 14, scale: 2 }).notNull().default("0"),
+    extraIncomeTax: numeric("extra_income_tax", { precision: 14, scale: 2 }).notNull().default("0"),
+    pfDeduction: numeric("pf_deduction", { precision: 14, scale: 2 }).notNull().default("0"),
+    assetBuybackDeduction: numeric("asset_buyback_deduction", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
+    advanceSalaryDeduction: numeric("advance_salary_deduction", { precision: 14, scale: 2 })
+      .notNull()
+      .default("0"),
     otherDeductions: numeric("other_deductions", { precision: 14, scale: 2 })
       .notNull()
       .default("0"),
@@ -290,4 +319,60 @@ export const assetAssignments = pgTable("asset_assignments", {
   returnCondition: text("return_condition"),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const leavePolicies = pgTable("leave_policies", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  leaveType: text("leave_type").notNull().unique(),
+  annualQuota: integer("annual_quota").notNull().default(14),
+  carryForwardMax: integer("carry_forward_max").notNull().default(0),
+  requiresApproval: boolean("requires_approval").notNull().default(true),
+  description: text("description"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const leaveRequests = pgTable("leave_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  leaveType: text("leave_type").notNull(),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date").notNull(),
+  days: numeric("days", { precision: 5, scale: 1 }).notNull().default("1"),
+  reason: text("reason"),
+  status: text("status").notNull().default("pending"),
+  reviewedBy: uuid("reviewed_by").references(() => profiles.id, { onDelete: "set null" }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewNotes: text("review_notes"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const finalSettlements = pgTable("final_settlements", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  resignationDate: date("resignation_date"),
+  lastWorkingDay: date("last_working_day").notNull(),
+  settlementMonth: integer("settlement_month").notNull(),
+  settlementYear: integer("settlement_year").notNull(),
+  pendingSalary: numeric("pending_salary", { precision: 14, scale: 2 }).notNull().default("0"),
+  leaveEncashment: numeric("leave_encashment", { precision: 14, scale: 2 }).notNull().default("0"),
+  pfPayable: numeric("pf_payable", { precision: 14, scale: 2 }).notNull().default("0"),
+  otherDues: numeric("other_dues", { precision: 14, scale: 2 }).notNull().default("0"),
+  loanRecovery: numeric("loan_recovery", { precision: 14, scale: 2 }).notNull().default("0"),
+  advanceRecovery: numeric("advance_recovery", { precision: 14, scale: 2 }).notNull().default("0"),
+  assetRecovery: numeric("asset_recovery", { precision: 14, scale: 2 }).notNull().default("0"),
+  otherDeductions: numeric("other_deductions", { precision: 14, scale: 2 }).notNull().default("0"),
+  netSettlement: numeric("net_settlement", { precision: 14, scale: 2 }).notNull().default("0"),
+  status: text("status").notNull().default("draft"),
+  notes: text("notes"),
+  createdBy: uuid("created_by").references(() => profiles.id, { onDelete: "set null" }),
+  approvedBy: uuid("approved_by").references(() => profiles.id, { onDelete: "set null" }),
+  approvedAt: timestamp("approved_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

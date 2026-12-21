@@ -347,6 +347,8 @@ export async function submitExpenseAction(input: {
   expenseCategoryId?: string;
   amount: string;
   description?: string;
+  billUrl?: string;
+  billName?: string;
 }) {
   return safeActionHandler(async () => {
     const session = await requireSession();
@@ -358,12 +360,35 @@ export async function submitExpenseAction(input: {
         expenseCategoryId: z.string().uuid().optional(),
         amount: MoneySchema,
         description: z.string().trim().max(600).optional(),
+        billUrl: z.string().trim().max(1000).optional(),
+        billName: z.string().trim().max(240).optional(),
       })
       .parse(input);
 
     const canTagOthers = session.role === "admin" || session.role === "management";
     const ownerId =
       canTagOthers && parsed.targetProfileId ? parsed.targetProfileId : session.profileId;
+
+    // Rule: Clear last advance before requesting a new one (applies to advance requests only).
+    if (parsed.expenseType === "advance") {
+      const openAdvances = await db
+        .select({ id: employeeExpenses.id, status: employeeExpenses.status })
+        .from(employeeExpenses)
+        .where(
+          and(
+            eq(employeeExpenses.profileId, ownerId),
+            eq(employeeExpenses.expenseType, "advance"),
+          ),
+        );
+      const hasUnclearAdvance = openAdvances.some(
+        (a) => a.status !== "accounts_settled" && a.status !== "rejected",
+      );
+      if (hasUnclearAdvance) {
+        throw new Error(
+          "Validation: You have an uncleared advance request. Please settle/clear your previous advance before requesting a new one.",
+        );
+      }
+    }
 
     await db.insert(employeeExpenses).values({
       profileId: ownerId,
@@ -372,12 +397,110 @@ export async function submitExpenseAction(input: {
       expenseCategoryId: parsed.expenseCategoryId ?? null,
       amount: parsed.amount,
       description: parsed.description || null,
+      billUrl: parsed.billUrl || null,
+      billName: parsed.billName || null,
       status: "submitted",
     });
 
     revalidatePath("/hrms");
     revalidatePath("/hrms/expenses");
     return { created: true };
+  });
+}
+
+export async function updateExpenseAction(input: {
+  expenseId: string;
+  expenseType?: "advance" | "reimbursement";
+  projectTag?: string;
+  expenseCategoryId?: string | null;
+  amount?: string;
+  description?: string;
+  billUrl?: string | null;
+  billName?: string | null;
+}) {
+  return safeActionHandler(async () => {
+    const session = await requireSession();
+    const parsed = z
+      .object({
+        expenseId: z.string().uuid(),
+        expenseType: z.enum(["advance", "reimbursement"]).optional(),
+        projectTag: z.string().trim().min(1).max(160).optional(),
+        expenseCategoryId: z.string().uuid().nullable().optional(),
+        amount: MoneySchema.optional(),
+        description: z.string().trim().max(600).optional(),
+        billUrl: z.string().trim().max(1000).nullable().optional(),
+        billName: z.string().trim().max(240).nullable().optional(),
+      })
+      .parse(input);
+
+    const existing = await db.query.employeeExpenses.findFirst({
+      where: eq(employeeExpenses.id, parsed.expenseId),
+    });
+    if (!existing) {
+      throw new Error("Not Found: Expense does not exist.");
+    }
+    const isAdminOrMgmt =
+      session.role === "admin" || session.role === "management" || session.role === "accounts";
+    if (!isAdminOrMgmt && existing.profileId !== session.profileId) {
+      throw new Error("Forbidden: You can only edit your own expenses.");
+    }
+    if (!isAdminOrMgmt && existing.status !== "submitted") {
+      throw new Error("Forbidden: Only submitted expenses can be edited before approval.");
+    }
+    if (existing.status === "accounts_settled") {
+      throw new Error("Forbidden: Settled expenses cannot be edited.");
+    }
+
+    await db
+      .update(employeeExpenses)
+      .set({
+        ...(parsed.expenseType !== undefined ? { expenseType: parsed.expenseType } : {}),
+        ...(parsed.projectTag !== undefined ? { projectTag: parsed.projectTag } : {}),
+        ...(parsed.expenseCategoryId !== undefined
+          ? { expenseCategoryId: parsed.expenseCategoryId }
+          : {}),
+        ...(parsed.amount !== undefined ? { amount: parsed.amount } : {}),
+        ...(parsed.description !== undefined ? { description: parsed.description || null } : {}),
+        ...(parsed.billUrl !== undefined ? { billUrl: parsed.billUrl } : {}),
+        ...(parsed.billName !== undefined ? { billName: parsed.billName } : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(employeeExpenses.id, parsed.expenseId));
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/expenses");
+    return { updated: true };
+  });
+}
+
+export async function deleteExpenseAction(input: { expenseId: string }) {
+  return safeActionHandler(async () => {
+    const session = await requireSession();
+    const parsed = z.object({ expenseId: z.string().uuid() }).parse(input);
+
+    const existing = await db.query.employeeExpenses.findFirst({
+      where: eq(employeeExpenses.id, parsed.expenseId),
+    });
+    if (!existing) {
+      throw new Error("Not Found: Expense does not exist.");
+    }
+    const isAdminOrMgmt =
+      session.role === "admin" || session.role === "management" || session.role === "accounts";
+    if (!isAdminOrMgmt && existing.profileId !== session.profileId) {
+      throw new Error("Forbidden: You can only delete your own expenses.");
+    }
+    if (existing.status === "accounts_settled") {
+      throw new Error("Forbidden: Settled expenses cannot be deleted.");
+    }
+    if (!isAdminOrMgmt && existing.status !== "submitted" && existing.status !== "rejected") {
+      throw new Error("Forbidden: Approved expenses can only be deleted by Admin or Accounts.");
+    }
+
+    await db.delete(employeeExpenses).where(eq(employeeExpenses.id, parsed.expenseId));
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/expenses");
+    return { deleted: true };
   });
 }
 
@@ -819,17 +942,42 @@ export async function generatePayrollRunAction(input: {
 
 export async function updatePayslipAction(input: {
   payslipId: string;
-  allowances: string;
-  otherDeductions: string;
+  allowances?: string;
+  otHours?: string;
+  otAllowance?: string;
+  medicalAllowance?: string;
+  fuelAllowance?: string;
+  foodAccommodationAllowance?: string;
+  arrearsAllowance?: string;
+  eobiDeduction?: string;
+  taxDeduction?: string;
+  extraIncomeTax?: string;
+  pfDeduction?: string;
+  assetBuybackDeduction?: string;
+  advanceSalaryDeduction?: string;
+  otherDeductions?: string;
   notes?: string;
 }) {
   return safeActionHandler(async () => {
     await assertPermission("hrms.payroll", "edit");
+    const OptMoney = MoneySchema.optional().default("0");
     const parsed = z
       .object({
         payslipId: z.string().uuid(),
-        allowances: MoneySchema,
-        otherDeductions: MoneySchema,
+        allowances: OptMoney,
+        otHours: OptMoney,
+        otAllowance: OptMoney,
+        medicalAllowance: OptMoney,
+        fuelAllowance: OptMoney,
+        foodAccommodationAllowance: OptMoney,
+        arrearsAllowance: OptMoney,
+        eobiDeduction: OptMoney,
+        taxDeduction: OptMoney,
+        extraIncomeTax: OptMoney,
+        pfDeduction: OptMoney,
+        assetBuybackDeduction: OptMoney,
+        advanceSalaryDeduction: OptMoney,
+        otherDeductions: OptMoney,
         notes: z.string().trim().max(500).optional(),
       })
       .parse(input);
@@ -855,18 +1003,45 @@ export async function updatePayslipAction(input: {
       throw new Error("Forbidden: Only draft payroll runs can be edited.");
     }
 
-    const netPay = new Decimal(slip.baseSalary)
-      .plus(parsed.allowances)
-      .minus(slip.absentDeduction)
-      .minus(slip.loanDeduction)
-      .minus(parsed.otherDeductions);
+    const itemizedAllowances = new Decimal(parsed.otAllowance)
+      .plus(parsed.medicalAllowance)
+      .plus(parsed.fuelAllowance)
+      .plus(parsed.foodAccommodationAllowance)
+      .plus(parsed.arrearsAllowance);
+    const totalAllowances = itemizedAllowances.gt(0)
+      ? itemizedAllowances
+      : new Decimal(parsed.allowances);
+    const grossPay = new Decimal(slip.baseSalary).plus(totalAllowances);
+    const totalDeductions = new Decimal(slip.absentDeduction)
+      .plus(slip.loanDeduction)
+      .plus(parsed.eobiDeduction)
+      .plus(parsed.taxDeduction)
+      .plus(parsed.extraIncomeTax)
+      .plus(parsed.pfDeduction)
+      .plus(parsed.assetBuybackDeduction)
+      .plus(parsed.advanceSalaryDeduction)
+      .plus(parsed.otherDeductions);
+    const netPay = Decimal.max(grossPay.minus(totalDeductions), 0);
 
     await db
       .update(payslips)
       .set({
-        allowances: new Decimal(parsed.allowances).toFixed(2),
+        allowances: totalAllowances.toFixed(2),
+        otHours: new Decimal(parsed.otHours).toFixed(2),
+        otAllowance: new Decimal(parsed.otAllowance).toFixed(2),
+        medicalAllowance: new Decimal(parsed.medicalAllowance).toFixed(2),
+        fuelAllowance: new Decimal(parsed.fuelAllowance).toFixed(2),
+        foodAccommodationAllowance: new Decimal(parsed.foodAccommodationAllowance).toFixed(2),
+        arrearsAllowance: new Decimal(parsed.arrearsAllowance).toFixed(2),
+        grossPay: grossPay.toFixed(2),
+        eobiDeduction: new Decimal(parsed.eobiDeduction).toFixed(2),
+        taxDeduction: new Decimal(parsed.taxDeduction).toFixed(2),
+        extraIncomeTax: new Decimal(parsed.extraIncomeTax).toFixed(2),
+        pfDeduction: new Decimal(parsed.pfDeduction).toFixed(2),
+        assetBuybackDeduction: new Decimal(parsed.assetBuybackDeduction).toFixed(2),
+        advanceSalaryDeduction: new Decimal(parsed.advanceSalaryDeduction).toFixed(2),
         otherDeductions: new Decimal(parsed.otherDeductions).toFixed(2),
-        netPay: Decimal.max(netPay, 0).toFixed(2),
+        netPay: netPay.toFixed(2),
         notes: parsed.notes || null,
         updatedAt: new Date(),
       })

@@ -27,6 +27,7 @@ import {
   attachExpenseReceiptAction,
   createQueryLogAction,
   deleteAssetRequestAction,
+  deleteExpenseAction,
   deletePayrollRunAction,
   finalizePerformanceReviewAction,
   generatePayrollRunAction,
@@ -61,6 +62,8 @@ import {
 } from "lucide-react";
 
 import { todayInKarachi } from "@/lib/notifications";
+import { downloadPayslipPdf } from "@/lib/payslip-pdf";
+import { downloadAssetHandoverPdf } from "@/lib/asset-handover-pdf";
 export type HrmsSection =
   | "employees"
   | "expenses"
@@ -77,6 +80,11 @@ export interface HrmsEmployeeRow {
   designation: string | null;
   employeeCode: string | null;
   department: string | null;
+  station?: string | null;
+  bankName?: string | null;
+  bankAccountTitle?: string | null;
+  bankAccountNumber?: string | null;
+  bankIban?: string | null;
   cnicNumber: string | null;
   cnicExpiryDate: string | null;
   baseSalary: string;
@@ -138,6 +146,8 @@ export interface HrmsClientProps {
     amount: string;
     description: string | null;
     status: string;
+    billUrl?: string | null;
+    billName?: string | null;
     receiptUrl: string | null;
     receiptName: string | null;
     rejectionReason: string | null;
@@ -167,11 +177,24 @@ export interface HrmsClientProps {
     employeeName: string;
     baseSalary: string;
     allowances: string;
+    otHours?: string;
+    otAllowance?: string;
+    medicalAllowance?: string;
+    fuelAllowance?: string;
+    foodAccommodationAllowance?: string;
+    arrearsAllowance?: string;
+    grossPay?: string;
     workingDays: number;
     absentDays: string;
     perDayRate: string;
     absentDeduction: string;
     loanDeduction: string;
+    eobiDeduction?: string;
+    taxDeduction?: string;
+    extraIncomeTax?: string;
+    pfDeduction?: string;
+    assetBuybackDeduction?: string;
+    advanceSalaryDeduction?: string;
     otherDeductions: string;
     netPay: string;
     notes: string | null;
@@ -1087,7 +1110,26 @@ export function HrmsClient({
                               </div>
                             </td>
                             {isTlOrAbove && (
-                              <td className="py-3.5 px-4 text-right space-x-1.5">
+                              <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                                {ex.status !== "accounts_settled" &&
+                                  (isManagerOrAdmin ||
+                                    (ex.profileId === currentUserId &&
+                                      (ex.status === "submitted" || ex.status === "rejected"))) && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 text-xs text-destructive hover:text-destructive"
+                                      onClick={() =>
+                                        runAction(
+                                          () => deleteExpenseAction({ expenseId: ex.id }),
+                                          "Expense deleted.",
+                                          false,
+                                        )
+                                      }
+                                    >
+                                      Delete
+                                    </Button>
+                                  )}
                                 {ex.status === "submitted" && ex.profileId !== currentUserId && (
                                   <Button
                                     size="sm"
@@ -1590,7 +1632,68 @@ export function HrmsClient({
                                 <td className="py-3.5 px-4 text-right font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
                                   {fmtPKR(Number(slip.netPay))}
                                 </td>
-                                <td className="py-3.5 px-4 text-right">
+                                <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-7 text-xs"
+                                    onClick={() => {
+                                      const emp = employees.find((e) => e.id === slip.profileId);
+                                      const monthName = new Date(
+                                        selectedRun.year,
+                                        selectedRun.month - 1,
+                                        1,
+                                      ).toLocaleString("en-US", { month: "long" });
+                                      const base = Number(slip.baseSalary) || 0;
+                                      const ot = Number(slip.otAllowance ?? 0) || 0;
+                                      const fuel = Number(slip.fuelAllowance ?? 0) || 0;
+                                      const food = Number(slip.foodAccommodationAllowance ?? 0) || 0;
+                                      const arrears = Number(slip.arrearsAllowance ?? 0) || 0;
+                                      const totalAllow = Number(slip.allowances) || 0;
+                                      const otherAllow = Math.max(
+                                        0,
+                                        totalAllow - (ot + fuel + food + arrears),
+                                      );
+                                      const gross = Number(slip.grossPay ?? 0) || base + totalAllow;
+                                      downloadPayslipPdf({
+                                        employeeName: slip.employeeName,
+                                        employeeCode: emp?.employeeCode,
+                                        department: emp?.department,
+                                        bankName: emp?.bankName,
+                                        bankAccountTitle: emp?.bankAccountTitle,
+                                        bankAccountNumber: emp?.bankAccountNumber,
+                                        bankIban: emp?.bankIban,
+                                        monthLabel: monthName,
+                                        year: selectedRun.year,
+                                        status: selectedRun.status,
+                                        baseSalary: base,
+                                        otAllowance: ot,
+                                        fuelAllowance: fuel,
+                                        foodAccommodationAllowance: food,
+                                        arrearsAllowance: arrears,
+                                        otherAllowances: otherAllow,
+                                        grossPay: gross,
+                                        eobiDeduction: Number(slip.eobiDeduction ?? 0) || 0,
+                                        loanDeduction: Number(slip.loanDeduction) || 0,
+                                        taxDeduction:
+                                          (Number(slip.taxDeduction ?? 0) || 0) +
+                                          (Number(slip.extraIncomeTax ?? 0) || 0),
+                                        absentDeduction: Number(slip.absentDeduction) || 0,
+                                        pfDeduction: Number(slip.pfDeduction ?? 0) || 0,
+                                        assetBuybackDeduction:
+                                          Number(slip.assetBuybackDeduction ?? 0) || 0,
+                                        advanceSalaryDeduction:
+                                          Number(slip.advanceSalaryDeduction ?? 0) || 0,
+                                        otherDeductions: Number(slip.otherDeductions) || 0,
+                                        netPay: Number(slip.netPay) || 0,
+                                        workingDays: slip.workingDays,
+                                        absentDays: Number(slip.absentDays) || 0,
+                                        notes: slip.notes,
+                                      });
+                                    }}
+                                  >
+                                    PDF
+                                  </Button>
                                   {selectedRun.status === "draft" ? (
                                     <Button
                                       size="sm"
@@ -1726,34 +1829,85 @@ export function HrmsClient({
                         <th className="text-left py-3 px-4 font-medium">Code / Serial</th>
                         <th className="text-left py-3 px-4 font-medium">Allotted</th>
                         <th className="text-left py-3 px-4 font-medium">Status</th>
+                        <th className="text-right py-3 px-4 font-medium">Forms</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/70">
                       {myAssets.length === 0 ? (
                         <tr>
-                          <td colSpan={5} className="text-center py-8 text-muted-foreground">
+                          <td colSpan={6} className="text-center py-8 text-muted-foreground">
                             No assets currently allotted to you.
                           </td>
                         </tr>
                       ) : (
-                        myAssets.map((asset) => (
-                          <tr key={asset.id} className="hover:bg-muted/30">
-                            <td className="py-3.5 px-4 font-semibold">{asset.name}</td>
-                            <td className="py-3.5 px-4 capitalize text-muted-foreground">
-                              {asset.category ?? "—"}
-                            </td>
-                            <td className="py-3.5 px-4 text-muted-foreground">
-                              {[asset.assetCode, asset.serialNumber].filter(Boolean).join(" · ") ||
-                                "—"}
-                            </td>
-                            <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">
-                              {fmtDate(asset.assignedAt)}
-                            </td>
-                            <td className="py-3.5 px-4">
-                              <StatusChip value={asset.status} />
-                            </td>
-                          </tr>
-                        ))
+                        myAssets.map((asset) => {
+                          const me = employees.find((e) => e.id === currentUserId);
+                          return (
+                            <tr key={asset.id} className="hover:bg-muted/30">
+                              <td className="py-3.5 px-4 font-semibold">{asset.name}</td>
+                              <td className="py-3.5 px-4 capitalize text-muted-foreground">
+                                {asset.category ?? "—"}
+                              </td>
+                              <td className="py-3.5 px-4 text-muted-foreground">
+                                {[asset.assetCode, asset.serialNumber].filter(Boolean).join(" · ") ||
+                                  "—"}
+                              </td>
+                              <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">
+                                {fmtDate(asset.assignedAt)}
+                              </td>
+                              <td className="py-3.5 px-4">
+                                <StatusChip value={asset.status} />
+                              </td>
+                              <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 text-xs"
+                                  onClick={() =>
+                                    downloadAssetHandoverPdf({
+                                      mode: "handover",
+                                      employeeName: me?.fullName ?? "Employee",
+                                      employeeCode: me?.employeeCode,
+                                      department: me?.department,
+                                      designation: me?.designation,
+                                      cnicNumber: me?.cnicNumber,
+                                      phone: me?.phone,
+                                      assetName: asset.name,
+                                      assetCategory: asset.category,
+                                      assetCode: asset.assetCode,
+                                      serialNumber: asset.serialNumber,
+                                      dateIso: asset.assignedAt.slice(0, 10),
+                                    })
+                                  }
+                                >
+                                  Handover PDF
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="ghost"
+                                  className="h-7 text-xs"
+                                  onClick={() =>
+                                    downloadAssetHandoverPdf({
+                                      mode: "return",
+                                      employeeName: me?.fullName ?? "Employee",
+                                      employeeCode: me?.employeeCode,
+                                      department: me?.department,
+                                      designation: me?.designation,
+                                      cnicNumber: me?.cnicNumber,
+                                      phone: me?.phone,
+                                      assetName: asset.name,
+                                      assetCategory: asset.category,
+                                      assetCode: asset.assetCode,
+                                      serialNumber: asset.serialNumber,
+                                    })
+                                  }
+                                >
+                                  Return PDF
+                                </Button>
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
