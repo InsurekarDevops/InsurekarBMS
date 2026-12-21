@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@clerk/nextjs";
 import { useSignIn } from "@clerk/nextjs/legacy";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -43,7 +44,22 @@ function PasswordInput({ className, ...props }: React.ComponentProps<typeof Inpu
  * Pixel-identical custom login UI (preserving src/routes/auth.tsx)
  * powered by Clerk's Headless / Custom Flow API on the Free Tier.
  */
+function getSafeRedirectTarget(): string {
+  if (typeof window === "undefined") return "/dashboard";
+  const raw = new URLSearchParams(window.location.search).get("redirect_url");
+  if (!raw) return "/dashboard";
+  try {
+    const parsed = new URL(raw, window.location.origin);
+    if (parsed.origin !== window.location.origin) return "/dashboard";
+    if (parsed.pathname.startsWith("/sign-in")) return "/dashboard";
+    return `${parsed.pathname}${parsed.search}${parsed.hash}` || "/dashboard";
+  } catch {
+    return "/dashboard";
+  }
+}
+
 export default function SignInPage() {
+  const { isLoaded: authLoaded, isSignedIn } = useAuth();
   const { isLoaded, signIn, setActive } = useSignIn();
   const router = useRouter();
   const [mode, setMode] = useState<"signin" | "verify" | "forgot" | "reset">("signin");
@@ -66,6 +82,16 @@ export default function SignInPage() {
     }
   }, []);
 
+  useEffect(() => {
+    if (!authLoaded || !isSignedIn) return;
+    const expiredByRedirect =
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).get("expired") === "1";
+    if (expiredByRedirect || sessionExpired) return;
+    markActivityNow();
+    router.replace(getSafeRedirectTarget());
+  }, [authLoaded, isSignedIn, sessionExpired, router]);
+
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isLoaded) return;
@@ -80,7 +106,7 @@ export default function SignInPage() {
         await setActive({ session: result.createdSessionId });
         markActivityNow();
         markLoginPopupPending();
-        router.push("/dashboard");
+        router.push(getSafeRedirectTarget());
       } else if (
         result.status === "needs_second_factor" ||
         (result.status as string) === "needs_client_trust"
@@ -126,7 +152,7 @@ export default function SignInPage() {
         await setActive({ session: result.createdSessionId });
         markActivityNow();
         markLoginPopupPending();
-        router.push("/dashboard");
+        router.push(getSafeRedirectTarget());
       } else {
         toast.error("Additional verification required. Please contact administrator.");
       }
