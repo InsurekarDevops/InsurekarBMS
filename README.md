@@ -1,32 +1,46 @@
-# Insurekar BMS (Brokerage Management System)
+# Insurekar BMS & ERP (Brokerage Management System)
 
-Enterprise role-based CRM/ERP for insurance brokerage operations in Pakistan — built with **Next.js 15 (App Router)**, **Drizzle ORM**, **PostgreSQL (Supabase)**, **Clerk Headless Auth**, and **Cloudflare R2**.
+Enterprise role-based CRM/ERP for insurance brokerage operations in Pakistan — built with **Next.js (App Router, Turbopack)**, **Drizzle ORM**, **PostgreSQL (Supabase)**, **Clerk Headless Auth**, and **Cloudflare R2**.
+
+**Production:** `bms.insurekar.pk` (deployed on Vercel)
 
 ---
 
 ## Project Overview
 
-Insurekar BMS manages the complete insurance brokerage sales-to-finance lifecycle:
+Insurekar BMS & ERP manages the complete insurance brokerage sales-to-finance and HR lifecycle:
 
-- **Sales & Pipeline** — Client profiles (individual/corporate), deals, pipeline stages, renewal tracking, and deal documents.
-- **Referral Leads Engine** — Bulk CSV/XLSX lead ingestion with deduplication, Referral Partner filtering (Admin/Management), two-tier hierarchical delegation (Admin/Management → Team Lead → subordinate DO), and 1-click conversion to Client.
-- **Financial & Pricing Precision** — Gross/net premium, commission & marketing-budget calculations, immutable `base_percentage` snapshots, and `Decimal.js` Won vs. Tagged parity (`0.00` variance).
-- **Operations & Accounts** — Travel postings (with `>45%` commission approval flags), underwriting, permission-gated refunds, receivables, payables, installments, invoices, and finance reports.
+- **Sales & Pipeline** — Client profiles (individual/corporate, single-client view `/clients/[id]`, delta edits), deals with `Conventional / Takaful` (`policy_mode`) classification, `Single` vs. `Bulk` policy types, Kanban & Funnel pipeline views (`/pipeline`), 45-day renewal reminders, and in-app document previews.
+- **Travel Bulk & Installments Engine** — Travel products auto-select Bulk Policy with per-row policy entry, auto-picked commission from the master matrix (`>45%` sets `commission_approval` flag), separate per-row transfer records (`company` vs. `insurance_company`), and excess payment tracking (`Carry Forward` / `Add in Loading`). Non-travel deals support `Annually`, `Quarterly`, `Bi-Annually`, `Monthly`, and `Custom` payment schedules with auto-divided **Underwritten Business**, auto-shifted due dates, per-installment payment destination, and R2 receipt uploads.
+- **Financial & Pricing Precision** — Exact `Decimal.js` math for gross/net premium, commission (17% tax), marketing budget (9% tax), loading, B2B commission, income %, tagged premium % (base 13%), and immutable snapshots.
+- **Operations Department & Reports (`/operations/*`)** — Underwriting requests & checklists, dispatch tracking, refunds, renewals, **Ex Gratia** payments, **Payroll** (synced `profiles.monthly_salary` ↔ `employee_profiles.base_salary`, draft → approve → mark paid, **branded PDF payslips**), and **6-tab Operations Reports** (`/operations/reports`):
+  1. Monthly Business Summary
+  2. Employee Performance & Targets (MTD, YTD, Annual, Deficit)
+  3. Cost & Paid Cost Summary
+  4. P&L & Revenue by Employee (Won Revenue, OpEx, Net Profit)
+  5. Expenses & Reimbursements (By Category, Expense Ledger, RMB status)
+  6. Travel Excess Payments
+  *(With Monthly / Full Year / Date-to-Date, Year, Month, User, Team, and Conventional/Takaful bifurcation filters + Excel export.)*
+- **HRMS & Tamper-Evident Geofenced Attendance (`/hrms/*`)** — Employee profiles, CNIC expiry alerts, dependents, documents, expense advances & reimbursements (with payment proof & partial reason), **Employee Cost & P&L** (`/hrms/cost`), KPIs/OKRs, query tracking, and **Append-Only Geofenced Attendance** (`/hrms/attendance`):
+  - Multi-branch GPS radius checking (e.g., Lahore Branch `175m`), accuracy-aware flagging.
+  - Live front-camera capture only (no file upload allowed) with preview/retake.
+  - Private R2 snapshots with SHA-256 hash, UTC server timestamp (PKT date), IP/device log, hash-chained append-only DB trigger, view audit logging, mandatory-reason Admin/Management corrections, and scheduled 45-day snapshot purge (`/api/cron/attendance-snapshot-purge`).
+- **Accounts, Master Data, Admin & Service Desk** — Receivables (FIFO/specific installment replay), payables (`tg_expense_to_payable` trigger), expense ledger, tax, B2B commissions, invoice approvals (`/accounts/approvals`), Master Data (`/master`, `/master/travel-commission`, commission matrix), User Management (`/users` with **Branch** & **Team** assignment + strong password policy), **Branches** (`/branches`), **Teams** (`/teams` with **Edit Team**, **Add Member**, and **Remove Member**), Targets (`/targets` year-specific annual targets split to 12 monthly rows), Permissions (`/permissions`), Activity Log (`/activity`), and Service Desk (`/tickets/*`).
 
 ---
 
-## 4-Tier Role-Based Access Control (RBAC)
+## 6-Role Access Control (RBAC)
+
+All Server Components, Server Actions, and Route Handlers verify permissions directly against PostgreSQL (`src/lib/rbac.ts`).
 
 | Role | Access & Permissions |
 | :--- | :--- |
-| **Admin** (`admin`) | Full access: create/edit/delete users, teams, insurance companies, insurance types, deal stages, lead sources; access all dashboards/reports; manage permissions & trash recovery. |
-| **Management** (`management`) | View all dashboards, reports, deals, team performance, income analytics, export reports, bulk-upload & assign referral leads to Team Leads. **Cannot delete master data.** |
-| **Team Lead** (`team_lead`) | View only their assigned team, manage subordinate DOs, view team deals/dashboard, track team performance, and assign team referral leads to DOs. |
-| **DO / Sales Agent** (`do`) | Create clients, create deals, update stages, upload documents, view only their own clients, deals, and assigned referral leads. |
-
-> **Core Invariants (`AGENTS.md`):**
-> - **DO vs. Team Lead Attribution:** `assigned_do_id` (direct producer) and `team_lead_id` (supervisory branch) are strictly separated via `src/lib/services/production-attribution.service.ts`.
-> - **Won vs. Tagged Parity:** All financial aggregations run through `Decimal.js` in `src/lib/services/financial-metrics.service.ts`.
+| **Admin** (`admin`) | Full access: users, branches, teams, assets, permissions, targets, master data (including delete), all dashboards, reports, HRMS, Accounts, and attendance corrections. |
+| **Management** (`management`) | View/manage all dashboards, reports, deals, team performance, HRMS, Accounts, and attendance corrections. **Cannot delete master data.** |
+| **Operation** (`operation`) | All DO capabilities + full Operations Dept + Service Desk + view access across users' operational data. |
+| **Accounts** (`accounts`) | Dashboard + HRMS + Accounts sections only (with all users' financial data). |
+| **Team Lead** (`team_lead`) | Own + led team deals, clients, installments, reminders, and collective team target achievement. |
+| **DO / Sales Agent** (`do`) | Own deals, clients, installments, reminders, and assigned referral leads only. |
 
 ---
 
@@ -34,97 +48,23 @@ Insurekar BMS manages the complete insurance brokerage sales-to-finance lifecycl
 
 | Layer | Technology |
 | :--- | :--- |
-| **Framework** | Next.js 15 (App Router, React Server Components, Server Actions) |
-| **UI & Styling** | React 19, Tailwind CSS 4, shadcn/ui (Radix), `cmdk` (`SearchableSelect`), Lucide Icons |
+| **Framework** | Next.js (App Router, Turbopack, React Server Components, Server Actions) |
+| **UI & Styling** | React 19, Tailwind CSS 4, shadcn/ui (Radix), `cmdk` (`SearchableSelect`), Recharts, Lucide Icons |
 | **Authentication** | Clerk (`@clerk/nextjs`) Headless Custom Flow + Svix Webhook Sync (`src/app/api/webhooks/clerk`) |
 | **Database & ORM** | PostgreSQL (Supabase Transaction Pooler `6543`) + Drizzle ORM (`src/db/`) |
-| **Financial Math** | `decimal.js` + Zod strict input validation |
-| **Object Storage & Backups** | Cloudflare R2 (media/documents/videos via presigned URLs + automated weekly `pg_dump` backups) |
-| **Testing & Typecheck** | Vitest (`npm test`) & TypeScript (`npx tsc --noEmit`) |
+| **Financial Math & Exports** | `decimal.js`, Zod, SheetJS (`xlsx`), jsPDF (branded payslips & reports) |
+| **Object Storage & Backups** | Cloudflare R2 (private documents, receipts, attendance snapshots + weekly `pg_dump` backups) |
+| **Testing & Typecheck** | Vitest (`npx vitest run` — 337 active tests passing) & TypeScript (`npx tsc --noEmit`) |
 
 ---
 
-## System & Directory Structure
+## Key Features & Standards
 
-```text
-├── .github/
-│   └── workflows/
-│       └── weekly-db-backup.yml          # Sunday 02:00 UTC (07:00 PKT) pg_dump -> Cloudflare R2
-├── docs/
-│   ├── NEXTJS_MIGRATION_AND_CLEANUP_PLAN.md  # Full 12-section enterprise architecture blueprint
-│   ├── CODEBASE_OVERVIEW.md
-│   ├── DATABASE_OVERVIEW.md
-│   ├── DATABASE_RELATIONSHIPS.md
-│   ├── DATABASE_SCHEMA.md
-│   ├── ENV_REVIEW.md
-│   └── HOSTING_VERCEL.md
-├── drizzle/
-│   ├── schema.ts
-│   └── migrations/                       # Idempotent SQL migrations (0000..0012+)
-│       ├── 0011_referral_leads_and_attribution_indexes.sql
-│       └── 0012_best_practices_soft_delete_views_trgm.sql
-└── src/
-    ├── actions/                          # Tier 2: Mutating Server Actions (Zod + safeActionHandler)
-    │   ├── clients.actions.ts
-    │   ├── deals.actions.ts
-    │   ├── leads.actions.ts
-    │   └── master-data.actions.ts
-    ├── app/                              # Tier 1: Next.js 15 App Router Pages & API Routes
-    │   ├── (auth)/sign-in/               # Headless Clerk sign-in
-    │   ├── (dashboard)/                  # Protected RSC routes (dashboard, deals, clients, leads,
-    │   │                                 # analytics, accounts, operations, pipeline, renewals,
-    │   │                                 # master, permissions, teams, users, tickets, tasks, etc.)
-    │   └── api/webhooks/clerk/           # Svix webhook profile sync
-    ├── components/
-    │   ├── ui/                           # Base primitives (tabs, table, badge, button, input, etc.)
-    │   ├── shared/                       # SearchableSelect, StatusBadge, TableControls (SortableHead,
-    │   │                                 # SearchInput, BulkActionBar)
-    │   ├── layout/                       # NextAppShell
-    │   ├── deals/, clients/, leads/,     # Domain client components
-    │   │   dashboard/, admin/
-    ├── db/                               # Tier 4: Drizzle ORM & Data Access Layer (DAL)
-    │   ├── index.ts                      # Pooled pgClient (prepare: false) + withScopedTransaction()
-    │   ├── schema/                       # auth, clients, deals, enums, leads, master, relations
-    │   └── queries/                      # Explicit-column DAL (deals, clients, analytics)
-    └── lib/
-        ├── rbac.ts                       # DB-verified 4-tier RBAC & ServerVisibilityScope
-        ├── safe-action.ts                # safeActionHandler() & fetchWithTimeout()
-        ├── format.ts                     # fmtPKR, fmtNum, fmtPct, fmtDate (PKT abbreviated)
-        └── services/                     # Tier 3: Pure domain logic (financial-metrics,
-                                          # production-attribution, referral-lead) + Vitest suites
-```
-
----
-
-## Engineering & Best Practices Architecture
-
-### 1. API Resilience (Eliminating "API Killers")
-- **Sanitized Errors:** All Server Actions wrap execution in `safeActionHandler()` (`src/lib/safe-action.ts`), mapping Postgres error codes (`23505`, `42501`, `23503`) to clean user messages and logging full diagnostics server-side with a correlation ID.
-- **Strict Timeouts:** External HTTP calls use `fetchWithTimeout()` (`AbortSignal.timeout`), and scoped DB transactions enforce `SET LOCAL statement_timeout = '10s'` and `SET LOCAL lock_timeout = '3s'` (`src/db/index.ts`).
-- **Fail-Fast Validation:** Every mutation validates inputs with Zod schemas before touching PostgreSQL.
-- **4-Tier Layered Architecture:** Presentation (`src/app/`, `src/components/`) → Actions (`src/actions/`) → Domain Services (`src/lib/services/`) → Data Access Layer (`src/db/queries/`).
-
-### 2. PostgreSQL & Data Access Layer (DAL) Standards
-- **Transaction Pooler Safety:** `prepare: false` configured in `src/db/index.ts` for Supavisor/PgBouncer port `6543`.
-- **No `SELECT *` / No JS Rollups:** `src/db/queries/` uses explicit column projections, SQL `leftJoin`s, `COUNT(*)` via `count()`, and DB-side `SUM` + `GROUP BY` aggregations (`analytics.queries.ts`).
-- **Keyset Cursor Pagination:** High-volume lists (`deals.queries.ts`, `clients.queries.ts`) paginate via composite `(created_at DESC, id DESC)` cursors rather than `OFFSET`.
-- **Indexes & Extensions (`0012`):** `pg_trgm` (`clients.search_text` GIN trigram index + `deals.policy_number` GIN index), `pgcrypto`, compound B-tree indexes, and partial indexes (`WHERE deleted_at IS NULL`, pending installments).
-- **Filtered Views & DB Auth:** `public.active_deals` view secured with `security_invoker = true`, UTC timestamp trigger helper `set_updated_at_utc()`, and isolated DB authorization helper `can_edit_deal()`.
-- **Defense-in-Depth:** Every query injects explicit `WHERE` visibility predicates (`buildDealScopeWhere`, `buildClientScopeWhere`) alongside PostgreSQL RLS — never relying on RLS alone.
-- **Safe Migrations:** **Never run `drizzle-kit push`** against a live/seeded database with custom triggers, RLS policies, and RPCs. Author idempotent SQL migrations in `drizzle/migrations/`.
-
-### 3. Soft Delete & Instant Analytics Exclusion
-- Core tables (`deals`, `clients`, `deal_installments`, `deal_documents`, `referral_leads`) support `deleted_at`, `deleted_by`, and `delete_batch_id` (`0012`).
-- All DAL queries, `active_deals` views, and analytics aggregations filter `WHERE deleted_at IS NULL` so soft-deleted records are **instantly excluded** from KPIs and totals until restored.
-
-### 4. Cloudflare R2 Media Storage & Weekly Automated DB Backups
-- **Media (Docs, Images, Videos):** Uses direct-to-R2 presigned `PUT`/`GET` URLs (`insurekar-media` bucket) with a 30-day delayed purge window aligned with soft-delete recovery.
-- **Automated Weekly DB Backups:** [`.github/workflows/weekly-db-backup.yml`](.github/workflows/weekly-db-backup.yml) runs every Sunday at `02:00 UTC` (`07:00 PKT`) via direct port `5432` (`DATABASE_DIRECT_URL`), creating a compressed `pg_dump` + `.sha256` checksum and uploading it to the private `insurekar-db-backups` R2 bucket.
-
-### 5. UI/UX Standards
-- **Navigation & Tables:** Underline tabs with badge counters (`src/components/ui/tabs.tsx`), soft header fill (`bg-muted/50`), light `border-border/50` dividers, generous `px-4 py-3` row padding (`src/components/ui/table.tsx`), primary-blue sortable column arrows (`SortableHead`), right-aligned `tabular-nums` currency, semantic pill status chips (`StatusBadge`), bold primary identifiers, icon-only row actions with tooltips, wide `SearchInput`, full-row selection tint (`data-[state=selected]:bg-primary/10`), and floating pill `BulkActionBar` (`src/components/shared/TableControls.tsx`).
-- **Locale-Safe Dates:** `fmtDate` (`src/lib/format.ts`) formats all dates as `05 Oct 2026` in `Asia/Karachi` (PKT).
-- **Searchable Dropdowns:** All dynamic database selectors use `SearchableSelect` (`src/components/shared/SearchableSelect.tsx`).
+- **In-App Document Preview (`DocumentPreviewDialog`):** All attachments, deal docs, receipts, refund documents, reimbursement bills, and employee documents render inside the platform rather than opening external routes.
+- **Complete Excel / CSV Exports (14 Export Points):** Deals (**48** columns), Clients (**19** columns), Dashboard (**12** columns), Pipeline (**11** columns), Renewals (**8** columns), Support Tickets (**8** columns), Operations Reports (**6** tabs), HRMS Cost & P&L, Attendance, Payroll, Ex Gratia, Expenses, Refunds, and Renewal Reminders.
+- **Zero Native `<select>` Elements:** Standardized on `SearchableSelect` (dynamic / >5 items) and Radix `<Select>` (static ≤5 items).
+- **Full-Width Consistent Layout:** Dashboard pages use consistent `px-5 py-4 w-full` spacing, responsive Tufte-styled charts with fullscreen mode, and `tabular-nums` right-aligned financial columns.
+- **Safe Schema Changes:** Always author idempotent SQL migrations — **never** run `drizzle-kit push` against a live database containing custom PostgreSQL triggers, RLS policies, and generated columns.
 
 ---
 
@@ -132,9 +72,9 @@ Insurekar BMS manages the complete insurance brokerage sales-to-finance lifecycl
 
 ### Prerequisites
 - **Node.js 20+** and **npm**
-- A **PostgreSQL / Supabase** database
-- A **Clerk** application (Free Tier supports up to 10,000 MAUs with Headless API)
-- A **Cloudflare R2** account & buckets (`insurekar-media`, `insurekar-db-backups`)
+- **PostgreSQL / Supabase** database
+- **Clerk** application
+- **Cloudflare R2** bucket(s)
 
 ### 1. Install Dependencies
 ```powershell
@@ -142,25 +82,22 @@ npm install --no-audit --no-fund
 ```
 
 ### 2. Configure Environment Variables
-Copy `.env.example` to `.env.local` (gitignored) and fill in your credentials:
-- `DATABASE_URL` (Transaction Pooler port `6543`) & `DIRECT_URL` (Direct port `5432`)
+Copy `.env.example` to `.env.local` (gitignored) and configure:
+- `DATABASE_URL` (pooled port `6543`) & `DIRECT_URL` (direct port `5432`)
 - `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SECRET`
-- `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
-- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL`
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`
+- `CRON_SECRET`
 
-### 3. Apply Database Migrations
-Apply SQL migrations in `drizzle/migrations/` (including `0011_referral_leads_and_attribution_indexes.sql` and `0012_best_practices_soft_delete_views_trgm.sql`) to your PostgreSQL database before starting the Next.js server.
-
-### 4. Run Commands
+### 3. Run Commands
 ```powershell
-# Start Next.js 15 development server (port 8080)
+# Start development server
 npm run dev
 
-# Build for production
+# Production build
 npm run build
 
 # Run unit tests
-npm test
+npx vitest run
 
 # Typecheck
 npx tsc --noEmit
