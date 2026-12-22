@@ -161,6 +161,8 @@ export async function assertFolderAccess(
         columns: { profileId: true },
       });
       if (!expense) throw new Error("Not found: Expense not found.");
+      // Accounts verifies claims and attaches settlement receipts for any employee.
+      if (scope.role === "accounts") return;
       await assertEmployeeAccess(scope, expense.profileId);
       return;
     }

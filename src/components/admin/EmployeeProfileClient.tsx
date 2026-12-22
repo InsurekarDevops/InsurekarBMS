@@ -38,6 +38,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { exportToBrandedPdf } from "@/lib/export-utils";
+import { downloadAssetHandoverPdf } from "@/lib/asset-handover-pdf";
 import { fmtDate } from "@/lib/format";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB
@@ -79,14 +80,43 @@ export interface EmployeeDependentItem {
   cnicNumber: string | null;
   dateOfBirth: string | null;
   phone: string | null;
+  emergencyPhone: string | null;
+  isEmergencyContact: boolean;
   isNominee: boolean;
   nomineeSharePercentage: string;
+}
+
+export interface EmployeeAssetItem {
+  id: string;
+  name: string;
+  category: string | null;
+  assetCode: string | null;
+  serialNumber: string | null;
+  status: string;
+  assignedAt: string | null;
+}
+
+export interface EmployeeMetaItem {
+  station: string | null;
+  bankName: string | null;
+  bankAccountTitle: string | null;
+  bankAccountNumber: string | null;
+  bankIban: string | null;
+  baseSalary: string;
+  medicalAllowance: string;
+  fuelAllowance: string;
+  foodAccommodationAllowance: string;
+  eobiDeduction: string;
+  taxDeduction: string;
+  pfDeduction: string;
 }
 
 export function EmployeeProfileClient({
   profile,
   documents,
   dependents,
+  assets = [],
+  employeeMeta = null,
   canManage = false,
   backHref = "/users",
   backLabel = "Back to Users",
@@ -94,6 +124,8 @@ export function EmployeeProfileClient({
   profile: EmployeeProfileData;
   documents: EmployeeDocItem[];
   dependents: EmployeeDependentItem[];
+  assets?: EmployeeAssetItem[];
+  employeeMeta?: EmployeeMetaItem | null;
   canManage?: boolean;
   backHref?: string;
   backLabel?: string;
@@ -113,6 +145,21 @@ export function EmployeeProfileClient({
     dateOfBirth: profile.dateOfBirth ?? "",
     address: profile.address ?? "",
     emergencyContact: profile.emergencyContact ?? "",
+  });
+
+  const [metaForm, setMetaForm] = useState({
+    station: employeeMeta?.station ?? "",
+    bankName: employeeMeta?.bankName ?? "",
+    bankAccountTitle: employeeMeta?.bankAccountTitle ?? "",
+    bankAccountNumber: employeeMeta?.bankAccountNumber ?? "",
+    bankIban: employeeMeta?.bankIban ?? "",
+    baseSalary: employeeMeta?.baseSalary ?? "0",
+    medicalAllowance: employeeMeta?.medicalAllowance ?? "0",
+    fuelAllowance: employeeMeta?.fuelAllowance ?? "0",
+    foodAccommodationAllowance: employeeMeta?.foodAccommodationAllowance ?? "0",
+    eobiDeduction: employeeMeta?.eobiDeduction ?? "0",
+    taxDeduction: employeeMeta?.taxDeduction ?? "0",
+    pfDeduction: employeeMeta?.pfDeduction ?? "0",
   });
 
   const [yearlyTarget, setYearlyTarget] = useState(profile.yearlyTarget ?? "");
@@ -139,6 +186,8 @@ export function EmployeeProfileClient({
   const [depCnic, setDepCnic] = useState("");
   const [depDob, setDepDob] = useState("");
   const [depPhone, setDepPhone] = useState("");
+  const [depEmergencyPhone, setDepEmergencyPhone] = useState("");
+  const [depEmergency, setDepEmergency] = useState(false);
   const [depNominee, setDepNominee] = useState(false);
   const [depShare, setDepShare] = useState("100");
 
@@ -194,6 +243,18 @@ export function EmployeeProfileClient({
         dateOfBirth: form.dateOfBirth || null,
         address: form.address || null,
         emergencyContact: form.emergencyContact || null,
+        station: metaForm.station || null,
+        bankName: metaForm.bankName || null,
+        bankAccountTitle: metaForm.bankAccountTitle || null,
+        bankAccountNumber: metaForm.bankAccountNumber || null,
+        bankIban: metaForm.bankIban || null,
+        baseSalary: metaForm.baseSalary || "0",
+        medicalAllowance: metaForm.medicalAllowance || "0",
+        fuelAllowance: metaForm.fuelAllowance || "0",
+        foodAccommodationAllowance: metaForm.foodAccommodationAllowance || "0",
+        eobiDeduction: metaForm.eobiDeduction || "0",
+        taxDeduction: metaForm.taxDeduction || "0",
+        pfDeduction: metaForm.pfDeduction || "0",
       });
       if (res.error) {
         toast.error(res.error);
@@ -310,6 +371,8 @@ export function EmployeeProfileClient({
         cnicNumber: depCnic.trim() || null,
         dateOfBirth: depDob || null,
         phone: depPhone.trim() || null,
+        emergencyPhone: depEmergencyPhone.trim() || null,
+        isEmergencyContact: depEmergency,
         isNominee: depNominee,
         nomineeSharePercentage: depNominee ? depShare : "0",
       });
@@ -323,6 +386,8 @@ export function EmployeeProfileClient({
       setDepCnic("");
       setDepDob("");
       setDepPhone("");
+      setDepEmergencyPhone("");
+      setDepEmergency(false);
       setDepNominee(false);
       setDepShare("100");
       router.refresh();
@@ -544,6 +609,98 @@ export function EmployeeProfileClient({
         </CardContent>
       </Card>
 
+      {/* HRMS, Bank & Salary Structure */}
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base">HRMS, Bank &amp; Salary Structure</CardTitle>
+          <p className="text-xs text-muted-foreground">
+            Default monthly allowance and deduction heads applied automatically when payroll is
+            generated. Monthly variable items (OT, arrears, bonus, extra income) are adjusted per
+            payslip.
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="space-y-1">
+              <Label className="text-xs">Station / Branch</Label>
+              <Input
+                disabled={!canManage}
+                value={metaForm.station}
+                onChange={(e) => setMetaForm({ ...metaForm, station: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Bank Name</Label>
+              <Input
+                disabled={!canManage}
+                value={metaForm.bankName}
+                onChange={(e) => setMetaForm({ ...metaForm, bankName: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Bank Account Title</Label>
+              <Input
+                disabled={!canManage}
+                value={metaForm.bankAccountTitle}
+                onChange={(e) => setMetaForm({ ...metaForm, bankAccountTitle: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">Bank Account Number</Label>
+              <Input
+                disabled={!canManage}
+                value={metaForm.bankAccountNumber}
+                onChange={(e) => setMetaForm({ ...metaForm, bankAccountNumber: e.target.value })}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs">IBAN</Label>
+              <Input
+                disabled={!canManage}
+                value={metaForm.bankIban}
+                onChange={(e) => setMetaForm({ ...metaForm, bankIban: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div className="rounded-md border p-3 space-y-3">
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+              Monthly Salary Structure (defaults)
+            </p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {(
+                [
+                  ["baseSalary", "Base / Monthly Salary"],
+                  ["medicalAllowance", "Medical Allowance"],
+                  ["fuelAllowance", "Fuel Allowance"],
+                  ["foodAccommodationAllowance", "Food / Accommodation"],
+                  ["eobiDeduction", "EOBI Deduction"],
+                  ["taxDeduction", "Income Tax"],
+                  ["pfDeduction", "Employee PF Share"],
+                ] as const
+              ).map(([key, label]) => (
+                <div key={key} className="space-y-1">
+                  <Label className="text-xs">{label}</Label>
+                  <Input
+                    type="text"
+                    inputMode="decimal"
+                    disabled={!canManage}
+                    value={metaForm[key]}
+                    onChange={(e) =>
+                      setMetaForm({
+                        ...metaForm,
+                        [key]: e.target.value.replace(/[^0-9.]/g, ""),
+                      })
+                    }
+                    className="h-9 tabular-nums text-xs"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
       {/* Employee Documents (5 Dedicated Slots, Quota-controlled R2) */}
       <Card>
         <CardHeader className="pb-3">
@@ -683,6 +840,92 @@ export function EmployeeProfileClient({
         </CardContent>
       </Card>
 
+      {/* Company Assets: handover / return forms attached to profile */}
+      {assets.length > 0 && (
+        <Card>
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Company Assets &amp; Handover / Return</CardTitle>
+          </CardHeader>
+          <CardContent className="p-0 overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-muted/50">
+                <tr>
+                  <th className="text-left p-2.5 font-semibold uppercase tracking-wide text-muted-foreground">Asset</th>
+                  <th className="text-left p-2.5 font-semibold uppercase tracking-wide text-muted-foreground">Code / Serial</th>
+                  <th className="text-left p-2.5 font-semibold uppercase tracking-wide text-muted-foreground">Assigned</th>
+                  <th className="text-left p-2.5 font-semibold uppercase tracking-wide text-muted-foreground">Status</th>
+                  <th className="p-2.5 text-right font-semibold uppercase tracking-wide text-muted-foreground">Forms</th>
+                </tr>
+              </thead>
+              <tbody>
+                {assets.map((a) => (
+                  <tr key={a.id} className="border-t">
+                    <td className="p-2.5 font-medium">
+                      {a.name}
+                      {a.category ? (
+                        <span className="text-muted-foreground"> · {a.category}</span>
+                      ) : null}
+                    </td>
+                    <td className="p-2.5">
+                      {a.assetCode || "—"} {a.serialNumber ? `/ ${a.serialNumber}` : ""}
+                    </td>
+                    <td className="p-2.5">
+                      {a.assignedAt ? fmtDate(a.assignedAt) : "—"}
+                    </td>
+                    <td className="p-2.5 capitalize">{a.status}</td>
+                    <td className="p-2.5 text-right space-x-1.5 whitespace-nowrap">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-7 text-xs"
+                        onClick={() =>
+                          downloadAssetHandoverPdf({
+                            mode: "handover",
+                            employeeName: profile.fullName,
+                            phone: profile.phone,
+                            department: profile.department,
+                            designation: profile.designation,
+                            cnicNumber: profile.cnicNumber,
+                            assetName: a.name,
+                            assetCategory: a.category,
+                            assetCode: a.assetCode,
+                            serialNumber: a.serialNumber,
+                            dateIso: (a.assignedAt ?? new Date().toISOString()).slice(0, 10),
+                          })
+                        }
+                      >
+                        Handover PDF
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 text-xs"
+                        onClick={() =>
+                          downloadAssetHandoverPdf({
+                            mode: "return",
+                            employeeName: profile.fullName,
+                            phone: profile.phone,
+                            department: profile.department,
+                            designation: profile.designation,
+                            cnicNumber: profile.cnicNumber,
+                            assetName: a.name,
+                            assetCategory: a.category,
+                            assetCode: a.assetCode,
+                            serialNumber: a.serialNumber,
+                          })
+                        }
+                      >
+                        Return PDF
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Dependents & Nominees */}
       <Card>
         <CardHeader className="pb-3">
@@ -715,6 +958,28 @@ export function EmployeeProfileClient({
                 value={depDob}
                 onChange={(e) => setDepDob(e.target.value)}
               />
+              <Input
+                disabled={!canManage}
+                placeholder="Phone"
+                value={depPhone}
+                onChange={(e) => setDepPhone(e.target.value)}
+              />
+              <Input
+                disabled={!canManage}
+                placeholder="Emergency Phone"
+                value={depEmergencyPhone}
+                onChange={(e) => setDepEmergencyPhone(e.target.value)}
+              />
+              <div className="flex items-center gap-2 h-9 px-2 border rounded-md">
+                <Checkbox
+                  id="depEmergency"
+                  checked={depEmergency}
+                  onCheckedChange={(v) => setDepEmergency(Boolean(v))}
+                />
+                <Label htmlFor="depEmergency" className="text-xs cursor-pointer">
+                  Emergency
+                </Label>
+              </div>
               <div className="flex items-center gap-2 h-9 px-2 border rounded-md">
                 <Checkbox
                   id="depNominee"
@@ -753,6 +1018,7 @@ export function EmployeeProfileClient({
                     <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Relationship</th>
                     <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">CNIC</th>
                     <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">DOB</th>
+                    <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Phone / Emergency</th>
                     <th className="text-left p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Nominee</th>
                     <th className="p-2.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
                   </tr>
@@ -764,6 +1030,14 @@ export function EmployeeProfileClient({
                       <td className="p-2.5">{d.relationship}</td>
                       <td className="p-2.5">{d.cnicNumber ?? "—"}</td>
                       <td className="p-2.5">{d.dateOfBirth ? fmtDate(d.dateOfBirth) : "—"}</td>
+                      <td className="p-2.5">
+                        {d.phone || "—"}
+                        {d.isEmergencyContact && (
+                          <div className="text-[11px] text-muted-foreground">
+                            Emergency: {d.emergencyPhone || d.phone || "—"}
+                          </div>
+                        )}
+                      </td>
                       <td className="p-2.5">
                         {d.isNominee ? (
                           <Badge variant="default">Nominee ({d.nomineeSharePercentage}%)</Badge>

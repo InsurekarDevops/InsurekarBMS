@@ -10,6 +10,7 @@ import {
   deals,
   employeeDependents,
   employeeDocuments,
+  employeeExpenseEvents,
   employeeExpenses,
   employeeLoansPerks,
   employeeProfiles,
@@ -93,6 +94,14 @@ export default async function HrmsSectionPage({
           .orderBy(desc(employeeExpenses.createdAt))
           .limit(200)
       : [];
+  const allExpenseEvents: (typeof employeeExpenseEvents.$inferSelect)[] =
+    sectionKey === "expenses"
+      ? await db
+          .select()
+          .from(employeeExpenseEvents)
+          .orderBy(desc(employeeExpenseEvents.createdAt))
+          .limit(2000)
+      : [];
   const allLoansPerks: (typeof employeeLoansPerks.$inferSelect)[] =
     sectionKey === "payroll"
       ? await db
@@ -160,9 +169,11 @@ export default async function HrmsSectionPage({
   const quarterStart = new Date(now.getFullYear(), quarterStartMonth, 1);
   const quarterEnd = new Date(now.getFullYear(), quarterStartMonth + 3, 1);
   const quarterLabel = `Q${quarterIndex + 1} ${now.getFullYear()}`;
-  const quarterMonthKeys = Array.from(
-    { length: 3 },
-    (_, i) => `${now.getFullYear()}-${String(quarterStartMonth + i + 1).padStart(2, "0")}-01`,
+  const yearStart = new Date(now.getFullYear(), 0, 1);
+  const yearEnd = new Date(now.getFullYear() + 1, 0, 1);
+  const yearMonthKeys = Array.from(
+    { length: 12 },
+    (_, i) => `${now.getFullYear()}-${String(i + 1).padStart(2, "0")}-01`,
   );
 
   const expenseCategoryOptions =
@@ -187,13 +198,14 @@ export default async function HrmsSectionPage({
             totalIncome: deals.totalIncome,
             isWon: dealStages.isWon,
             isLost: dealStages.isLost,
+            createdAt: deals.createdAt,
           })
           .from(deals)
           .leftJoin(dealStages, eq(deals.stageId, dealStages.id))
           .where(
             and(
-              gte(deals.createdAt, quarterStart),
-              lt(deals.createdAt, quarterEnd),
+              gte(deals.createdAt, yearStart),
+              lt(deals.createdAt, yearEnd),
               isNull(deals.deletedAt),
             ),
           )
@@ -212,9 +224,10 @@ export default async function HrmsSectionPage({
           .select({
             userId: userTargets.userId,
             targetAmount: userTargets.targetAmount,
+            periodMonth: userTargets.periodMonth,
           })
           .from(userTargets)
-          .where(inArray(userTargets.periodMonth, quarterMonthKeys))
+          .where(inArray(userTargets.periodMonth, yearMonthKeys))
       : [];
 
   const attainmentCommissions =
@@ -223,13 +236,14 @@ export default async function HrmsSectionPage({
           .select({
             payeeProfileId: payables.payeeProfileId,
             amount: payables.originalAmount,
+            createdAt: payables.createdAt,
           })
           .from(payables)
           .where(
             and(
               eq(payables.category, "commission"),
-              gte(payables.createdAt, quarterStart),
-              lt(payables.createdAt, quarterEnd),
+              gte(payables.createdAt, yearStart),
+              lt(payables.createdAt, yearEnd),
             ),
           )
       : [];
@@ -240,12 +254,13 @@ export default async function HrmsSectionPage({
           .select({
             profileId: employeeExpenses.profileId,
             amount: employeeExpenses.amount,
+            createdAt: employeeExpenses.createdAt,
           })
           .from(employeeExpenses)
           .where(
             and(
-              gte(employeeExpenses.createdAt, quarterStart),
-              lt(employeeExpenses.createdAt, quarterEnd),
+              gte(employeeExpenses.createdAt, yearStart),
+              lt(employeeExpenses.createdAt, yearEnd),
             ),
           )
       : [];
@@ -296,7 +311,9 @@ export default async function HrmsSectionPage({
 
   const allowedIds = new Set(scopedProfiles.map((p) => p.id));
   const visiblePayslips = allPayslips.filter((slip) =>
-    canSeeSalary ? allowedIds.has(slip.profileId) : slip.profileId === session.profileId,
+    canSeeSalary || session.role === "team_lead"
+      ? allowedIds.has(slip.profileId)
+      : slip.profileId === session.profileId,
   );
   const visiblePayrollRunIds = new Set(visiblePayslips.map((slip) => slip.runId));
   const visiblePayrollRuns = canSeeSalary
@@ -321,78 +338,133 @@ export default async function HrmsSectionPage({
       cnicNumber: meta?.cnicNumber ?? p.cnicNumber ?? null,
       cnicExpiryDate: meta?.cnicExpiryDate ?? (p.cnicExpiryDate ? String(p.cnicExpiryDate) : null),
       baseSalary: canSeeSalary ? (meta?.baseSalary ?? "0") : "0",
+      medicalAllowance: canSeeSalary ? (meta?.medicalAllowance ?? "0") : "0",
+      fuelAllowance: canSeeSalary ? (meta?.fuelAllowance ?? "0") : "0",
+      foodAccommodationAllowance: canSeeSalary
+        ? (meta?.foodAccommodationAllowance ?? "0")
+        : "0",
+      eobiDeduction: canSeeSalary ? (meta?.eobiDeduction ?? "0") : "0",
+      taxDeduction: canSeeSalary ? (meta?.taxDeduction ?? "0") : "0",
+      pfDeduction: canSeeSalary ? (meta?.pfDeduction ?? "0") : "0",
       docCount: docCountMap.get(p.id) ?? 0,
     };
   });
 
+  const buildAttainment = (opts: {
+    start: Date;
+    end: Date;
+    monthKeys: string[];
+    salaryMonths: number;
+  }) => {
+    if (sectionKey !== "performance") return [];
+    const periodDeals = attainmentDeals.filter(
+      (d) => d.createdAt >= opts.start && d.createdAt < opts.end,
+    );
+    const periodTargets = attainmentTargets.filter((t) =>
+      opts.monthKeys.includes(String(t.periodMonth)),
+    );
+    const periodCommissions = attainmentCommissions.filter(
+      (c) => c.createdAt >= opts.start && c.createdAt < opts.end,
+    );
+    const periodExpenses = attainmentExpenses.filter(
+      (e) => e.createdAt >= opts.start && e.createdAt < opts.end,
+    );
+    return employees.map((employee) => {
+      const mine = periodDeals.filter((d) => d.assignedDoId === employee.id);
+      const won = mine.filter((d) => d.isWon === true);
+      const lost = mine.filter((d) => d.isLost === true);
+      const pipeline = mine.filter((d) => !d.isWon && !d.isLost);
+
+      const wonGross = won.reduce(
+        (acc, d) => acc.plus(new Decimal(d.grossPremium ?? 0)),
+        new Decimal(0),
+      );
+      const wonNet = won.reduce(
+        (acc, d) => acc.plus(new Decimal(d.netPremium ?? 0)),
+        new Decimal(0),
+      );
+      const wonTagged = won.reduce(
+        (acc, d) =>
+          acc.plus(new Decimal(d.taggedPremium ?? 0).times(attainmentRatio(d.id))),
+        new Decimal(0),
+      );
+      const revenue = won.reduce(
+        (acc, d) =>
+          acc.plus(new Decimal(d.totalIncome ?? 0).times(attainmentRatio(d.id))),
+        new Decimal(0),
+      );
+      const pipelineValue = pipeline.reduce(
+        (acc, d) => acc.plus(new Decimal(d.grossPremium ?? 0)),
+        new Decimal(0),
+      );
+      const target = periodTargets
+        .filter((t) => t.userId === employee.id)
+        .reduce((acc, t) => acc.plus(new Decimal(t.targetAmount ?? 0)), new Decimal(0));
+      const commission = periodCommissions
+        .filter((c) => c.payeeProfileId === employee.id)
+        .reduce((acc, c) => acc.plus(new Decimal(c.amount ?? 0)), new Decimal(0));
+      const expense = periodExpenses
+        .filter((e) => e.profileId === employee.id)
+        .reduce((acc, e) => acc.plus(new Decimal(e.amount ?? 0)), new Decimal(0));
+      const quarterSalary = canSeeSalary
+        ? new Decimal(employee.baseSalary ?? 0).times(opts.salaryMonths)
+        : new Decimal(0);
+      const achievementPct = target.gt(0) ? wonGross.div(target).times(100) : new Decimal(0);
+
+      return {
+        profileId: employee.id,
+        employeeName: employee.fullName,
+        department: employee.department,
+        deals: mine.length,
+        won: won.length,
+        lost: lost.length,
+        pipelineValue: pipelineValue.toFixed(2),
+        wonGross: wonGross.toFixed(2),
+        wonNet: wonNet.toFixed(2),
+        wonTagged: wonTagged.toFixed(2),
+        revenue: canSeeSalary ? revenue.toFixed(2) : null,
+        target: target.toFixed(2),
+        achievementPct: achievementPct.toFixed(2),
+        commission: commission.toFixed(2),
+        expenses: expense.toFixed(2),
+        quarterSalary: canSeeSalary ? quarterSalary.toFixed(2) : null,
+        compensation: canSeeSalary ? commission.plus(quarterSalary).toFixed(2) : null,
+      };
+    });
+  };
+
+  const performanceAttainmentByPeriod: Record<string, ReturnType<typeof buildAttainment>> = {};
+  if (sectionKey === "performance") {
+    const y = now.getFullYear();
+    for (let m = 0; m < 12; m++) {
+      const start = new Date(y, m, 1);
+      const end = new Date(y, m + 1, 1);
+      const key = `${y}-${String(m + 1).padStart(2, "0")}-01`;
+      performanceAttainmentByPeriod[`month-${y}-${String(m + 1).padStart(2, "0")}`] =
+        buildAttainment({ start, end, monthKeys: [key], salaryMonths: 1 });
+    }
+    for (let q = 0; q < 4; q++) {
+      const start = new Date(y, q * 3, 1);
+      const end = new Date(y, q * 3 + 3, 1);
+      const monthKeys = [0, 1, 2].map(
+        (i) => `${y}-${String(q * 3 + i + 1).padStart(2, "0")}-01`,
+      );
+      performanceAttainmentByPeriod[`quarter-${y}-Q${q + 1}`] = buildAttainment({
+        start,
+        end,
+        monthKeys,
+        salaryMonths: 3,
+      });
+    }
+    performanceAttainmentByPeriod[`year-${y}`] = buildAttainment({
+      start: yearStart,
+      end: yearEnd,
+      monthKeys: yearMonthKeys,
+      salaryMonths: 12,
+    });
+  }
   const performanceAttainment =
-    sectionKey === "performance"
-      ? employees.map((employee) => {
-          const mine = attainmentDeals.filter((d) => d.assignedDoId === employee.id);
-          const won = mine.filter((d) => d.isWon === true);
-          const lost = mine.filter((d) => d.isLost === true);
-          const pipeline = mine.filter((d) => !d.isWon && !d.isLost);
-
-          const wonGross = won.reduce(
-            (acc, d) => acc.plus(new Decimal(d.grossPremium ?? 0)),
-            new Decimal(0),
-          );
-          const wonNet = won.reduce(
-            (acc, d) => acc.plus(new Decimal(d.netPremium ?? 0)),
-            new Decimal(0),
-          );
-          const wonTagged = won.reduce(
-            (acc, d) =>
-              acc.plus(
-                new Decimal(d.taggedPremium ?? 0).times(attainmentRatio(d.id)),
-              ),
-            new Decimal(0),
-          );
-          const revenue = won.reduce(
-            (acc, d) =>
-              acc.plus(new Decimal(d.totalIncome ?? 0).times(attainmentRatio(d.id))),
-            new Decimal(0),
-          );
-          const pipelineValue = pipeline.reduce(
-            (acc, d) => acc.plus(new Decimal(d.grossPremium ?? 0)),
-            new Decimal(0),
-          );
-          const target = attainmentTargets
-            .filter((t) => t.userId === employee.id)
-            .reduce((acc, t) => acc.plus(new Decimal(t.targetAmount ?? 0)), new Decimal(0));
-          const commission = attainmentCommissions
-            .filter((c) => c.payeeProfileId === employee.id)
-            .reduce((acc, c) => acc.plus(new Decimal(c.amount ?? 0)), new Decimal(0));
-          const expense = attainmentExpenses
-            .filter((e) => e.profileId === employee.id)
-            .reduce((acc, e) => acc.plus(new Decimal(e.amount ?? 0)), new Decimal(0));
-          const quarterSalary = canSeeSalary
-            ? new Decimal(employee.baseSalary ?? 0).times(3)
-            : new Decimal(0);
-          const achievementPct = target.gt(0) ? wonGross.div(target).times(100) : new Decimal(0);
-
-          return {
-            profileId: employee.id,
-            employeeName: employee.fullName,
-            department: employee.department,
-            deals: mine.length,
-            won: won.length,
-            lost: lost.length,
-            pipelineValue: pipelineValue.toFixed(2),
-            wonGross: wonGross.toFixed(2),
-            wonNet: wonNet.toFixed(2),
-            wonTagged: wonTagged.toFixed(2),
-            revenue: canSeeSalary ? revenue.toFixed(2) : null,
-            target: target.toFixed(2),
-            achievementPct: achievementPct.toFixed(2),
-            commission: commission.toFixed(2),
-            expenses: expense.toFixed(2),
-            quarterSalary: canSeeSalary ? quarterSalary.toFixed(2) : null,
-            compensation: canSeeSalary ? commission.plus(quarterSalary).toFixed(2) : null,
-          };
-        })
-      : [];
-
+    performanceAttainmentByPeriod[`quarter-${now.getFullYear()}-Q${quarterIndex + 1}`] ?? [];
   return (
     <div className="px-5 py-4 w-full min-w-0">
       <HrmsClient
@@ -402,6 +474,8 @@ export default async function HrmsSectionPage({
         employees={employees}
         expenseCategories={expenseCategoryOptions}
         performanceAttainment={performanceAttainment}
+        performanceAttainmentByPeriod={performanceAttainmentByPeriod}
+        performanceYear={now.getFullYear()}
         performanceQuarter={quarterLabel}
         myAssets={myAssets.map((a) => ({
           id: a.id,
@@ -423,6 +497,8 @@ export default async function HrmsSectionPage({
             isNominee: d.isNominee,
             nomineeSharePct: d.nomineeSharePercentage,
             phone: d.phone,
+            emergencyPhone: d.emergencyPhone,
+            isEmergencyContact: d.isEmergencyContact,
           }))}
         expenses={allExpenses
           .filter((e) => allowedIds.has(e.profileId))
@@ -457,6 +533,18 @@ export default async function HrmsSectionPage({
             accountsSettledAt: e.accountsSettledAt ? e.accountsSettledAt.toISOString() : null,
             accountsNotes: e.accountsNotes,
             createdAt: e.createdAt.toISOString(),
+          }))}
+        expenseTrail={allExpenseEvents
+          .filter((ev) => allowedIds.has(ev.profileId))
+          .map((ev) => ({
+            id: ev.id,
+            expenseId: ev.expenseId,
+            profileId: ev.profileId,
+            employeeName: nameMap.get(ev.profileId) ?? "Unknown",
+            actorName: ev.actorId ? (nameMap.get(ev.actorId) ?? "System") : "System",
+            action: ev.action,
+            details: ev.details,
+            createdAt: ev.createdAt.toISOString(),
           }))}
         payrollRuns={visiblePayrollRuns.map((run) => ({
           id: run.id,
@@ -495,6 +583,8 @@ export default async function HrmsSectionPage({
             assetBuybackDeduction: slip.assetBuybackDeduction,
             advanceSalaryDeduction: slip.advanceSalaryDeduction,
             otherDeductions: slip.otherDeductions,
+            extraIncome: slip.extraIncome,
+            monthlyBonus: slip.monthlyBonus,
             netPay: slip.netPay,
             notes: slip.notes,
           }))}

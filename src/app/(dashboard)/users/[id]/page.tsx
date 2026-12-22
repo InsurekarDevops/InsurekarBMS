@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { employeeDependents, employeeDocuments, profiles, teams, userRoles } from "@/db/schema";
+import { employeeDependents, employeeDocuments, employeeProfiles, profiles, teams, userRoles } from "@/db/schema";
 import { assertAdmin } from "@/lib/rbac";
 import { EmployeeProfileClient } from "@/components/admin/EmployeeProfileClient";
 
@@ -16,7 +16,7 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
 
   const { id } = await params;
 
-  const [profileRow, roleRow, docRows, depRows] = await Promise.all([
+  const [profileRow, roleRow, docRows, depRows, empMetaRow] = await Promise.all([
     db.query.profiles.findFirst({ where: eq(profiles.id, id) }),
     db.query.userRoles.findFirst({ where: eq(userRoles.userId, id) }),
     db
@@ -29,6 +29,7 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
       .from(employeeDependents)
       .where(eq(employeeDependents.profileId, id))
       .orderBy(desc(employeeDependents.createdAt)),
+    db.query.employeeProfiles.findFirst({ where: eq(employeeProfiles.profileId, id) }),
   ]);
 
   if (!profileRow) notFound();
@@ -76,9 +77,29 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
         cnicNumber: d.cnicNumber,
         dateOfBirth: d.dateOfBirth ? String(d.dateOfBirth) : null,
         phone: d.phone,
+        emergencyPhone: d.emergencyPhone,
+        isEmergencyContact: d.isEmergencyContact,
         isNominee: d.isNominee,
         nomineeSharePercentage: String(d.nomineeSharePercentage),
       }))}
+      employeeMeta={
+        empMetaRow
+          ? {
+              station: empMetaRow.station,
+              bankName: empMetaRow.bankName,
+              bankAccountTitle: empMetaRow.bankAccountTitle,
+              bankAccountNumber: empMetaRow.bankAccountNumber,
+              bankIban: empMetaRow.bankIban,
+              baseSalary: empMetaRow.baseSalary,
+              medicalAllowance: empMetaRow.medicalAllowance,
+              fuelAllowance: empMetaRow.fuelAllowance,
+              foodAccommodationAllowance: empMetaRow.foodAccommodationAllowance,
+              eobiDeduction: empMetaRow.eobiDeduction,
+              taxDeduction: empMetaRow.taxDeduction,
+              pfDeduction: empMetaRow.pfDeduction,
+            }
+          : null
+      }
     />
   );
 }

@@ -38,6 +38,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const expenseId = searchParams.get("id")?.trim();
     const download = searchParams.get("download") === "1";
+    const kind = searchParams.get("kind") === "bill" ? "bill" : "receipt";
 
     if (!expenseId || !UuidSchema.safeParse(expenseId).success) {
       return NextResponse.json({ error: "Validation: Invalid expense ID." }, { status: 400 });
@@ -45,23 +46,32 @@ export async function GET(req: Request) {
 
     const expense = await db.query.employeeExpenses.findFirst({
       where: (table, { eq }) => eq(table.id, expenseId),
-      columns: { profileId: true, receiptUrl: true, receiptName: true },
+      columns: {
+        profileId: true,
+        receiptUrl: true,
+        receiptName: true,
+        billUrl: true,
+        billName: true,
+      },
     });
 
-    if (!expense || !expense.receiptUrl) {
+    const storedUrl = kind === "bill" ? expense?.billUrl : expense?.receiptUrl;
+    const storedName = kind === "bill" ? expense?.billName : expense?.receiptName;
+
+    if (!expense || !storedUrl) {
       return NextResponse.json({ error: "Not found: Receipt not found." }, { status: 404 });
     }
 
     const session = await requireSession();
-    if (expense.profileId !== session.profileId) {
+    if (expense.profileId !== session.profileId && session.role !== "accounts") {
       await assertCanManageEmployee(expense.profileId);
     }
-    const key = expense.receiptUrl;
+    const key = storedUrl;
     if (!key.startsWith(`expenses/${expenseId}/`)) {
       return NextResponse.json({ error: "Forbidden: Invalid receipt key." }, { status: 403 });
     }
 
-    const fileName = sanitizeFileName(expense.receiptName || key.split("/").pop() || "receipt");
+    const fileName = sanitizeFileName(storedName || key.split("/").pop() || kind);
     const buffer = await getObjectBufferFromR2(key);
 
     return new NextResponse(new Uint8Array(buffer), {

@@ -13,6 +13,7 @@ import {
   attendanceCorrections,
   attendanceRecords,
   employeeDependents,
+  employeeExpenseEvents,
   employeeExpenses,
   employeeLoansPerks,
   employeeProfiles,
@@ -59,6 +60,22 @@ const MoneySchema = z
   .default("0");
 
 const PAYROLL_MONTHS = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+
+async function recordExpenseEvent(input: {
+  expenseId: string | null;
+  profileId: string;
+  actorId: string | null;
+  action: string;
+  details?: string | null;
+}) {
+  await db.insert(employeeExpenseEvents).values({
+    expenseId: input.expenseId,
+    profileId: input.profileId,
+    actorId: input.actorId,
+    action: input.action,
+    details: input.details || null,
+  });
+}
 
 function pad2(value: number) {
   return String(value).padStart(2, "0");
@@ -224,12 +241,23 @@ export async function upsertEmployeeProfileAction(input: {
   designation?: string;
   employeeCode?: string;
   department?: string;
+  station?: string;
   joiningDate?: string;
   cnicNumber?: string;
   cnicExpiryDate?: string;
   emergencyContactName?: string;
   emergencyContactPhone?: string;
+  bankName?: string;
+  bankAccountTitle?: string;
+  bankAccountNumber?: string;
+  bankIban?: string;
   baseSalary?: string;
+  medicalAllowance?: string;
+  fuelAllowance?: string;
+  foodAccommodationAllowance?: string;
+  eobiDeduction?: string;
+  taxDeduction?: string;
+  pfDeduction?: string;
   lineManagerId?: string | null;
 }) {
   return safeActionHandler(async () => {
@@ -242,12 +270,23 @@ export async function upsertEmployeeProfileAction(input: {
         designation: z.string().trim().max(120).optional(),
         employeeCode: z.string().trim().max(60).optional(),
         department: z.string().trim().max(120).optional(),
+        station: z.string().trim().max(120).optional(),
         joiningDate: z.string().optional(),
         cnicNumber: z.string().trim().max(30).optional(),
         cnicExpiryDate: z.string().optional(),
         emergencyContactName: z.string().trim().max(120).optional(),
         emergencyContactPhone: z.string().trim().max(40).optional(),
+        bankName: z.string().trim().max(120).optional(),
+        bankAccountTitle: z.string().trim().max(160).optional(),
+        bankAccountNumber: z.string().trim().max(60).optional(),
+        bankIban: z.string().trim().max(60).optional(),
         baseSalary: MoneySchema,
+        medicalAllowance: MoneySchema.optional().default("0"),
+        fuelAllowance: MoneySchema.optional().default("0"),
+        foodAccommodationAllowance: MoneySchema.optional().default("0"),
+        eobiDeduction: MoneySchema.optional().default("0"),
+        taxDeduction: MoneySchema.optional().default("0"),
+        pfDeduction: MoneySchema.optional().default("0"),
         lineManagerId: z.string().uuid().optional().nullable(),
       })
       .parse(input);
@@ -273,15 +312,40 @@ export async function upsertEmployeeProfileAction(input: {
     });
 
     const values = {
-      employeeCode: parsed.employeeCode || null,
-      department: parsed.department || null,
-      joiningDate: parsed.joiningDate || null,
-      cnicNumber: parsed.cnicNumber || null,
-      cnicExpiryDate: parsed.cnicExpiryDate || null,
-      emergencyContactName: parsed.emergencyContactName || null,
-      emergencyContactPhone: parsed.emergencyContactPhone || null,
-      baseSalary: parsed.baseSalary,
-      lineManagerId: parsed.lineManagerId || null,
+      ...(parsed.employeeCode !== undefined ? { employeeCode: parsed.employeeCode || null } : {}),
+      ...(parsed.department !== undefined ? { department: parsed.department || null } : {}),
+      ...(parsed.station !== undefined ? { station: parsed.station || null } : {}),
+      ...(parsed.joiningDate !== undefined ? { joiningDate: parsed.joiningDate || null } : {}),
+      ...(parsed.cnicNumber !== undefined ? { cnicNumber: parsed.cnicNumber || null } : {}),
+      ...(parsed.cnicExpiryDate !== undefined
+        ? { cnicExpiryDate: parsed.cnicExpiryDate || null }
+        : {}),
+      ...(parsed.emergencyContactName !== undefined
+        ? { emergencyContactName: parsed.emergencyContactName || null }
+        : {}),
+      ...(parsed.emergencyContactPhone !== undefined
+        ? { emergencyContactPhone: parsed.emergencyContactPhone || null }
+        : {}),
+      ...(parsed.bankName !== undefined ? { bankName: parsed.bankName || null } : {}),
+      ...(parsed.bankAccountTitle !== undefined
+        ? { bankAccountTitle: parsed.bankAccountTitle || null }
+        : {}),
+      ...(parsed.bankAccountNumber !== undefined
+        ? { bankAccountNumber: parsed.bankAccountNumber || null }
+        : {}),
+      ...(parsed.bankIban !== undefined ? { bankIban: parsed.bankIban || null } : {}),
+      ...(parsed.baseSalary !== undefined ? { baseSalary: parsed.baseSalary } : {}),
+      ...(parsed.medicalAllowance !== undefined
+        ? { medicalAllowance: parsed.medicalAllowance }
+        : {}),
+      ...(parsed.fuelAllowance !== undefined ? { fuelAllowance: parsed.fuelAllowance } : {}),
+      ...(parsed.foodAccommodationAllowance !== undefined
+        ? { foodAccommodationAllowance: parsed.foodAccommodationAllowance }
+        : {}),
+      ...(parsed.eobiDeduction !== undefined ? { eobiDeduction: parsed.eobiDeduction } : {}),
+      ...(parsed.taxDeduction !== undefined ? { taxDeduction: parsed.taxDeduction } : {}),
+      ...(parsed.pfDeduction !== undefined ? { pfDeduction: parsed.pfDeduction } : {}),
+      ...(parsed.lineManagerId !== undefined ? { lineManagerId: parsed.lineManagerId || null } : {}),
       updatedAt: new Date(),
     };
 
@@ -290,7 +354,27 @@ export async function upsertEmployeeProfileAction(input: {
     } else {
       await db.insert(employeeProfiles).values({
         profileId: parsed.profileId,
-        ...values,
+        employeeCode: parsed.employeeCode || null,
+        department: parsed.department || null,
+        station: parsed.station || null,
+        joiningDate: parsed.joiningDate || null,
+        cnicNumber: parsed.cnicNumber || null,
+        cnicExpiryDate: parsed.cnicExpiryDate || null,
+        emergencyContactName: parsed.emergencyContactName || null,
+        emergencyContactPhone: parsed.emergencyContactPhone || null,
+        bankName: parsed.bankName || null,
+        bankAccountTitle: parsed.bankAccountTitle || null,
+        bankAccountNumber: parsed.bankAccountNumber || null,
+        bankIban: parsed.bankIban || null,
+        baseSalary: parsed.baseSalary,
+        medicalAllowance: parsed.medicalAllowance,
+        fuelAllowance: parsed.fuelAllowance,
+        foodAccommodationAllowance: parsed.foodAccommodationAllowance,
+        eobiDeduction: parsed.eobiDeduction,
+        taxDeduction: parsed.taxDeduction,
+        pfDeduction: parsed.pfDeduction,
+        lineManagerId: parsed.lineManagerId || null,
+        updatedAt: new Date(),
       });
     }
 
@@ -308,6 +392,8 @@ export async function addEmployeeDependentAction(input: {
   isNominee?: boolean;
   nomineeSharePct?: string;
   phone?: string;
+  emergencyPhone?: string;
+  isEmergencyContact?: boolean;
 }) {
   return safeActionHandler(async () => {
     await assertManagementOrAdmin();
@@ -321,6 +407,8 @@ export async function addEmployeeDependentAction(input: {
         isNominee: z.boolean().default(false),
         nomineeSharePct: MoneySchema,
         phone: z.string().trim().max(40).optional(),
+        emergencyPhone: z.string().trim().max(40).optional(),
+        isEmergencyContact: z.boolean().default(false),
       })
       .parse(input);
 
@@ -333,6 +421,8 @@ export async function addEmployeeDependentAction(input: {
       isNominee: parsed.isNominee,
       nomineeSharePercentage: parsed.nomineeSharePct,
       phone: parsed.phone || null,
+      emergencyPhone: parsed.emergencyPhone || null,
+      isEmergencyContact: parsed.isEmergencyContact,
     });
 
     revalidatePath("/hrms");
@@ -390,21 +480,32 @@ export async function submitExpenseAction(input: {
       }
     }
 
-    await db.insert(employeeExpenses).values({
+    const [created] = await db
+      .insert(employeeExpenses)
+      .values({
+        profileId: ownerId,
+        expenseType: parsed.expenseType,
+        projectTag: parsed.projectTag,
+        expenseCategoryId: parsed.expenseCategoryId ?? null,
+        amount: parsed.amount,
+        description: parsed.description || null,
+        billUrl: parsed.billUrl || null,
+        billName: parsed.billName || null,
+        status: "submitted",
+      })
+      .returning({ id: employeeExpenses.id });
+
+    await recordExpenseEvent({
+      expenseId: created?.id ?? null,
       profileId: ownerId,
-      expenseType: parsed.expenseType,
-      projectTag: parsed.projectTag,
-      expenseCategoryId: parsed.expenseCategoryId ?? null,
-      amount: parsed.amount,
-      description: parsed.description || null,
-      billUrl: parsed.billUrl || null,
-      billName: parsed.billName || null,
-      status: "submitted",
+      actorId: session.profileId,
+      action: "submitted",
+      details: `${parsed.expenseType} ${parsed.amount} PKR - ${parsed.projectTag}`,
     });
 
     revalidatePath("/hrms");
     revalidatePath("/hrms/expenses");
-    return { created: true };
+    return { created: true, id: created?.id ?? null };
   });
 }
 
@@ -467,6 +568,20 @@ export async function updateExpenseAction(input: {
       })
       .where(eq(employeeExpenses.id, parsed.expenseId));
 
+    await recordExpenseEvent({
+      expenseId: parsed.expenseId,
+      profileId: existing.profileId,
+      actorId: session.profileId,
+      action: "updated",
+      details: [
+        parsed.amount !== undefined ? `amount ${parsed.amount}` : null,
+        parsed.projectTag !== undefined ? `tag ${parsed.projectTag}` : null,
+        parsed.description !== undefined ? "description updated" : null,
+      ]
+        .filter(Boolean)
+        .join(", ") || "expense details updated",
+    });
+
     revalidatePath("/hrms");
     revalidatePath("/hrms/expenses");
     return { updated: true };
@@ -495,6 +610,14 @@ export async function deleteExpenseAction(input: { expenseId: string }) {
     if (!isAdminOrMgmt && existing.status !== "submitted" && existing.status !== "rejected") {
       throw new Error("Forbidden: Approved expenses can only be deleted by Admin or Accounts.");
     }
+
+    await recordExpenseEvent({
+      expenseId: parsed.expenseId,
+      profileId: existing.profileId,
+      actorId: session.profileId,
+      action: "deleted",
+      details: `${existing.expenseType} ${existing.amount} PKR - ${existing.projectTag}`,
+    });
 
     await db.delete(employeeExpenses).where(eq(employeeExpenses.id, parsed.expenseId));
 
@@ -536,6 +659,7 @@ export async function advanceExpenseStatusAction(input: {
         amount: true,
         expenseType: true,
         description: true,
+        projectTag: true,
         expenseCategoryId: true,
       },
     });
@@ -613,6 +737,17 @@ export async function advanceExpenseStatusAction(input: {
           "Conflict: This expense was updated by someone else. Please refresh and try again.",
         );
       }
+
+      await tx.insert(employeeExpenseEvents).values({
+        expenseId: parsed.expenseId,
+        profileId: expense.profileId,
+        actorId: session.profileId,
+        action: parsed.nextStatus === "rejected" ? "rejected" : "status_changed",
+        details:
+          parsed.nextStatus === "rejected"
+            ? parsed.rejectionReason || "Rejected"
+            : `Status moved to ${parsed.nextStatus}`,
+      });
 
       if (parsed.nextStatus !== "accounts_settled") return;
 
@@ -694,17 +829,14 @@ export async function attachExpenseReceiptAction(input: {
       throw new Error("Not Found: Expense does not exist.");
     }
 
-    const canManage = await assertCanManageEmployee(expense.profileId)
-      .then(() => true)
-      .catch(() => false);
-    if (expense.profileId !== session.profileId && !canManage) {
-      throw new Error("Forbidden: You cannot attach a receipt to this expense.");
+    // Employees upload the bill with the claim; the settlement receipt is
+    // attached by Accounts (or Admin/Management) during verification.
+    if (session.role !== "admin" && session.role !== "management" && session.role !== "accounts") {
+      throw new Error("Forbidden: Only Accounts, Admin or Management can attach a receipt.");
     }
 
-    if (expense.status !== "submitted") {
-      throw new Error(
-        "Forbidden: Receipts can only be attached while the expense is awaiting line-manager approval.",
-      );
+    if (expense.status === "accounts_settled") {
+      throw new Error("Forbidden: Settled expenses cannot be modified.");
     }
 
     if (!parsed.receiptUrl.startsWith(`expenses/${parsed.expenseId}/`)) {
@@ -719,6 +851,14 @@ export async function attachExpenseReceiptAction(input: {
         updatedAt: new Date(),
       })
       .where(eq(employeeExpenses.id, parsed.expenseId));
+
+    await recordExpenseEvent({
+      expenseId: parsed.expenseId,
+      profileId: expense.profileId,
+      actorId: session.profileId,
+      action: "receipt_attached",
+      details: parsed.receiptName,
+    });
 
     revalidatePath("/hrms");
     revalidatePath("/hrms/expenses");
@@ -759,6 +899,12 @@ export async function generatePayrollRunAction(input: {
       .select({
         profileId: employeeProfiles.profileId,
         baseSalary: employeeProfiles.baseSalary,
+        medicalAllowance: employeeProfiles.medicalAllowance,
+        fuelAllowance: employeeProfiles.fuelAllowance,
+        foodAccommodationAllowance: employeeProfiles.foodAccommodationAllowance,
+        eobiDeduction: employeeProfiles.eobiDeduction,
+        taxDeduction: employeeProfiles.taxDeduction,
+        pfDeduction: employeeProfiles.pfDeduction,
         exitDate: employeeProfiles.exitDate,
       })
       .from(employeeProfiles);
@@ -899,19 +1045,50 @@ export async function generatePayrollRunAction(input: {
       const absentDays = absentDaysByProfile.get(employee.profileId) ?? new Decimal(0);
       const absentDeduction = perDayRate.mul(absentDays);
       const loanDeduction = loanDeductionByProfile.get(employee.profileId) ?? new Decimal(0);
-      const allowances = allowanceByProfile.get(employee.profileId) ?? new Decimal(0);
-      const netPay = base.plus(allowances).minus(absentDeduction).minus(loanDeduction);
+      const perkAllowances = allowanceByProfile.get(employee.profileId) ?? new Decimal(0);
+      const medicalAllowance = new Decimal(employee.medicalAllowance || 0);
+      const fuelAllowance = new Decimal(employee.fuelAllowance || 0);
+      const foodAllowance = new Decimal(employee.foodAccommodationAllowance || 0);
+      const eobiDeduction = new Decimal(employee.eobiDeduction || 0);
+      const taxDeduction = new Decimal(employee.taxDeduction || 0);
+      const pfDeduction = new Decimal(employee.pfDeduction || 0);
+      const allowances = medicalAllowance
+        .plus(fuelAllowance)
+        .plus(foodAllowance)
+        .plus(perkAllowances);
+      const grossPay = base.plus(allowances);
+      const netPay = grossPay
+        .minus(absentDeduction)
+        .minus(loanDeduction)
+        .minus(eobiDeduction)
+        .minus(taxDeduction)
+        .minus(pfDeduction);
 
       return {
         profileId: employee.profileId,
         baseSalary: base.toFixed(2),
         allowances: allowances.toFixed(2),
+        otHours: "0.00",
+        otAllowance: "0.00",
+        medicalAllowance: medicalAllowance.toFixed(2),
+        fuelAllowance: fuelAllowance.toFixed(2),
+        foodAccommodationAllowance: foodAllowance.toFixed(2),
+        arrearsAllowance: "0.00",
+        grossPay: grossPay.toFixed(2),
         workingDays,
         absentDays: absentDays.toFixed(1),
         perDayRate: perDayRate.toFixed(2),
         absentDeduction: absentDeduction.toFixed(2),
         loanDeduction: loanDeduction.toFixed(2),
+        eobiDeduction: eobiDeduction.toFixed(2),
+        taxDeduction: taxDeduction.toFixed(2),
+        extraIncomeTax: "0.00",
+        pfDeduction: pfDeduction.toFixed(2),
+        assetBuybackDeduction: "0.00",
+        advanceSalaryDeduction: "0.00",
         otherDeductions: "0.00",
+        extraIncome: "0.00",
+        monthlyBonus: "0.00",
         netPay: Decimal.max(netPay, 0).toFixed(2),
       };
     });
@@ -956,6 +1133,8 @@ export async function updatePayslipAction(input: {
   assetBuybackDeduction?: string;
   advanceSalaryDeduction?: string;
   otherDeductions?: string;
+  extraIncome?: string;
+  monthlyBonus?: string;
   notes?: string;
 }) {
   return safeActionHandler(async () => {
@@ -978,6 +1157,8 @@ export async function updatePayslipAction(input: {
         assetBuybackDeduction: OptMoney,
         advanceSalaryDeduction: OptMoney,
         otherDeductions: OptMoney,
+        extraIncome: OptMoney,
+        monthlyBonus: OptMoney,
         notes: z.string().trim().max(500).optional(),
       })
       .parse(input);
@@ -1011,7 +1192,10 @@ export async function updatePayslipAction(input: {
     const totalAllowances = itemizedAllowances.gt(0)
       ? itemizedAllowances
       : new Decimal(parsed.allowances);
-    const grossPay = new Decimal(slip.baseSalary).plus(totalAllowances);
+    const grossPay = new Decimal(slip.baseSalary)
+      .plus(totalAllowances)
+      .plus(parsed.extraIncome)
+      .plus(parsed.monthlyBonus);
     const totalDeductions = new Decimal(slip.absentDeduction)
       .plus(slip.loanDeduction)
       .plus(parsed.eobiDeduction)
@@ -1041,6 +1225,8 @@ export async function updatePayslipAction(input: {
         assetBuybackDeduction: new Decimal(parsed.assetBuybackDeduction).toFixed(2),
         advanceSalaryDeduction: new Decimal(parsed.advanceSalaryDeduction).toFixed(2),
         otherDeductions: new Decimal(parsed.otherDeductions).toFixed(2),
+        extraIncome: new Decimal(parsed.extraIncome).toFixed(2),
+        monthlyBonus: new Decimal(parsed.monthlyBonus).toFixed(2),
         netPay: netPay.toFixed(2),
         notes: parsed.notes || null,
         updatedAt: new Date(),

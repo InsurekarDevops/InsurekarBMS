@@ -13,6 +13,8 @@ const {
   mockUpdateSet,
   mockUpdateWhere,
   mockUpdateReturning,
+  mockSelectFrom,
+  mockSelectWhere,
   mockDb,
 } = vi.hoisted(() => {
   const mockUpdateSet = vi.fn();
@@ -20,6 +22,8 @@ const {
   const mockUpdateReturning = vi.fn();
   const mockInsertValues = vi.fn();
   const mockInsertReturning = vi.fn();
+  const mockSelectFrom = vi.fn();
+  const mockSelectWhere = vi.fn();
   const mockFindExpense = vi.fn();
   const mockFindProfile = vi.fn();
   const mockFindLedgerExpense = vi.fn();
@@ -30,8 +34,10 @@ const {
       expenses: { findFirst: mockFindLedgerExpense },
       profiles: { findFirst: mockFindProfile },
     },
+    select: vi.fn(() => ({ from: mockSelectFrom })),
     insert: vi.fn(() => ({ values: mockInsertValues })),
     update: vi.fn(() => ({ set: mockUpdateSet })),
+    delete: vi.fn(() => ({ where: vi.fn().mockResolvedValue(undefined) })),
     transaction: vi.fn(),
   };
 
@@ -48,6 +54,8 @@ const {
     mockUpdateSet,
     mockUpdateWhere,
     mockUpdateReturning,
+    mockSelectFrom,
+    mockSelectWhere,
     mockDb,
   };
 });
@@ -86,6 +94,8 @@ const OTHER_UUID = "22222222-2222-4222-8222-222222222222";
 describe("HRMS RBAC scoping", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockSelectFrom.mockReturnValue({ where: mockSelectWhere });
+    mockSelectWhere.mockResolvedValue([]);
     mockInsertValues.mockReturnValue({ returning: mockInsertReturning });
     mockInsertReturning.mockResolvedValue([{ id: VALID_UUID }]);
     mockUpdateSet.mockReturnValue({ where: mockUpdateWhere });

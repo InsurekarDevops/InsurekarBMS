@@ -39,6 +39,7 @@ import {
   submitAssetRequestAction,
   submitExpenseAction,
   updateAssetRequestStatusAction,
+  updateExpenseAction,
   updatePayslipAction,
   upsertEmployeeProfileAction,
 } from "@/actions/hrms.actions";
@@ -88,6 +89,12 @@ export interface HrmsEmployeeRow {
   cnicNumber: string | null;
   cnicExpiryDate: string | null;
   baseSalary: string;
+  medicalAllowance?: string;
+  fuelAllowance?: string;
+  foodAccommodationAllowance?: string;
+  eobiDeduction?: string;
+  taxDeduction?: string;
+  pfDeduction?: string;
   docCount: number;
 }
 
@@ -116,6 +123,11 @@ export interface HrmsClientProps {
     quarterSalary: string | null;
     compensation: string | null;
   }[];
+  performanceAttainmentByPeriod?: Record<
+    string,
+    HrmsClientProps["performanceAttainment"]
+  >;
+  performanceYear?: number;
   performanceQuarter: string;
   myAssets: {
     id: string;
@@ -135,6 +147,18 @@ export interface HrmsClientProps {
     isNominee: boolean;
     nomineeSharePct: string | null;
     phone: string | null;
+    emergencyPhone?: string | null;
+    isEmergencyContact?: boolean;
+  }[];
+  expenseTrail: {
+    id: string;
+    expenseId: string | null;
+    profileId: string;
+    employeeName: string;
+    actorName: string;
+    action: string;
+    details: string | null;
+    createdAt: string;
   }[];
   expenses: {
     id: string;
@@ -196,6 +220,8 @@ export interface HrmsClientProps {
     assetBuybackDeduction?: string;
     advanceSalaryDeduction?: string;
     otherDeductions: string;
+    extraIncome?: string;
+    monthlyBonus?: string;
     netPay: string;
     notes: string | null;
   }[];
@@ -272,6 +298,21 @@ export interface HrmsClientProps {
     reopenedCount: number;
   }[];
 }
+
+const MONTH_LABELS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
 
 const SECTION_META: Record<HrmsSection, { title: string; subtitle: string; cta?: string }> = {
   employees: {
@@ -395,10 +436,13 @@ export function HrmsClient({
   employees,
   expenseCategories,
   performanceAttainment,
+  performanceAttainmentByPeriod,
+  performanceYear,
   performanceQuarter,
   myAssets,
   dependents,
   expenses,
+  expenseTrail,
   loansPerks,
   payrollRuns,
   payslips,
@@ -410,6 +454,7 @@ export function HrmsClient({
 }: HrmsClientProps) {
   const router = useRouter();
   const isManagerOrAdmin = role === "admin" || role === "management";
+  const isAccountsOrAbove = isManagerOrAdmin || role === "accounts";
   const isTlOrAbove = isManagerOrAdmin || role === "team_lead";
 
   const [search, setSearch] = React.useState("");
@@ -426,6 +471,17 @@ export function HrmsClient({
   const [empCnic, setEmpCnic] = React.useState("");
   const [empCnicExpiry, setEmpCnicExpiry] = React.useState("");
   const [empSalary, setEmpSalary] = React.useState("0");
+  const [empStation, setEmpStation] = React.useState("");
+  const [empBankName, setEmpBankName] = React.useState("");
+  const [empBankTitle, setEmpBankTitle] = React.useState("");
+  const [empBankNumber, setEmpBankNumber] = React.useState("");
+  const [empBankIban, setEmpBankIban] = React.useState("");
+  const [empMedical, setEmpMedical] = React.useState("0");
+  const [empFuel, setEmpFuel] = React.useState("0");
+  const [empFood, setEmpFood] = React.useState("0");
+  const [empEobi, setEmpEobi] = React.useState("0");
+  const [empTax, setEmpTax] = React.useState("0");
+  const [empPf, setEmpPf] = React.useState("0");
 
   // Modal States for Other Sections
   const [expEmpId, setExpEmpId] = React.useState(employees[0]?.id ?? currentUserId);
@@ -434,6 +490,17 @@ export function HrmsClient({
   const [expCategoryId, setExpCategoryId] = React.useState("");
   const [expAmount, setExpAmount] = React.useState("");
   const [expDesc, setExpDesc] = React.useState("");
+  const [expBillFile, setExpBillFile] = React.useState<File | null>(null);
+  const [editingExpense, setEditingExpense] = React.useState<
+    HrmsClientProps["expenses"][number] | null
+  >(null);
+  const [editExpType, setEditExpType] = React.useState<"advance" | "reimbursement">("reimbursement");
+  const [editExpProject, setEditExpProject] = React.useState("");
+  const [editExpCategoryId, setEditExpCategoryId] = React.useState("");
+  const [editExpAmount, setEditExpAmount] = React.useState("");
+  const [editExpDesc, setEditExpDesc] = React.useState("");
+  const [trailOpen, setTrailOpen] = React.useState(false);
+  const [trailExpenseId, setTrailExpenseId] = React.useState<string | null>(null);
   const [settleTarget, setSettleTarget] = React.useState<{
     id: string;
     employeeName: string;
@@ -445,9 +512,11 @@ export function HrmsClient({
   const [rejectTarget, setRejectTarget] = React.useState<{ id: string; name: string } | null>(null);
   const [rejectReason, setRejectReason] = React.useState("");
   const [uploadingReceiptId, setUploadingReceiptId] = React.useState<string | null>(null);
-  const [previewReceipt, setPreviewReceipt] = React.useState<{ id: string; fileName: string } | null>(
-    null,
-  );
+  const [previewReceipt, setPreviewReceipt] = React.useState<{
+    id: string;
+    fileName: string;
+    kind: "receipt" | "bill";
+  } | null>(null);
 
   const [lpEmpId, setLpEmpId] = React.useState(employees[0]?.id ?? "");
   const [lpType, setLpType] = React.useState<"loan" | "perk">("perk");
@@ -464,9 +533,31 @@ export function HrmsClient({
   const [editingSlip, setEditingSlip] = React.useState<HrmsClientProps["payslips"][number] | null>(
     null,
   );
-  const [slipAllowances, setSlipAllowances] = React.useState("0");
-  const [slipOther, setSlipOther] = React.useState("0");
+  const [slipFields, setSlipFields] = React.useState<Record<string, string>>({
+    allowances: "0",
+    otHours: "0",
+    otAllowance: "0",
+    medicalAllowance: "0",
+    fuelAllowance: "0",
+    foodAccommodationAllowance: "0",
+    arrearsAllowance: "0",
+    eobiDeduction: "0",
+    taxDeduction: "0",
+    extraIncomeTax: "0",
+    pfDeduction: "0",
+    assetBuybackDeduction: "0",
+    advanceSalaryDeduction: "0",
+    otherDeductions: "0",
+    extraIncome: "0",
+    monthlyBonus: "0",
+  });
   const [slipNotes, setSlipNotes] = React.useState("");
+  const [perfPeriod, setPerfPeriod] = React.useState<"quarter" | "month" | "year">("quarter");
+  const [perfYear, setPerfYear] = React.useState(String(now.getFullYear()));
+  const [perfQuarter, setPerfQuarter] = React.useState<"Q1" | "Q2" | "Q3" | "Q4">(
+    `Q${Math.floor(now.getMonth() / 3) + 1}` as "Q1" | "Q2" | "Q3" | "Q4",
+  );
+  const [perfMonth, setPerfMonth] = React.useState(String(now.getMonth() + 1));
 
   const [arCat, setArCat] = React.useState<"phone" | "laptop" | "car" | "bike" | "other">("laptop");
   const [arJust, setArJust] = React.useState("");
@@ -540,6 +631,17 @@ export function HrmsClient({
     setEmpCnic(e.cnicNumber ?? "");
     setEmpCnicExpiry(e.cnicExpiryDate ?? "");
     setEmpSalary(e.baseSalary || "0");
+    setEmpStation(e.station ?? "");
+    setEmpBankName(e.bankName ?? "");
+    setEmpBankTitle(e.bankAccountTitle ?? "");
+    setEmpBankNumber(e.bankAccountNumber ?? "");
+    setEmpBankIban(e.bankIban ?? "");
+    setEmpMedical(e.medicalAllowance ?? "0");
+    setEmpFuel(e.fuelAllowance ?? "0");
+    setEmpFood(e.foodAccommodationAllowance ?? "0");
+    setEmpEobi(e.eobiDeduction ?? "0");
+    setEmpTax(e.taxDeduction ?? "0");
+    setEmpPf(e.pfDeduction ?? "0");
   };
 
   const runAction = async (
@@ -628,26 +730,21 @@ export function HrmsClient({
     ]);
   };
 
-  const handleReceiptUpload = async (
+  const uploadExpenseFile = async (
     expenseId: string,
-    event: React.ChangeEvent<HTMLInputElement>,
-  ) => {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-    if (!file) return;
-
+    file: File,
+    docType: string,
+  ): Promise<{ key: string; name: string } | null> => {
     if (file.size > 4.5 * 1024 * 1024) {
-      toast.error("Receipt exceeds the 4.5 MB limit. Please compress and retry.");
-      return;
+      toast.error(`${docType} exceeds the 4.5 MB limit. Please compress and retry.`);
+      return null;
     }
-
-    setUploadingReceiptId(expenseId);
     try {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("folder", "expenses");
       formData.append("entityId", expenseId);
-      formData.append("docType", "Receipt");
+      formData.append("docType", docType);
 
       const response = await fetch("/api/r2/upload", { method: "POST", body: formData });
       const payload = (await response.json().catch(() => ({}))) as {
@@ -657,14 +754,32 @@ export function HrmsClient({
       };
       const key = payload.storagePath || payload.key;
       if (!response.ok || payload.error || !key) {
-        toast.error(payload.error ?? "Receipt upload failed.");
-        return;
+        toast.error(payload.error ?? `${docType} upload failed.`);
+        return null;
       }
+      return { key, name: file.name };
+    } catch {
+      toast.error(`${docType} upload failed.`);
+      return null;
+    }
+  };
 
+  const handleReceiptUpload = async (
+    expenseId: string,
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+
+    setUploadingReceiptId(expenseId);
+    try {
+      const uploaded = await uploadExpenseFile(expenseId, file, "Receipt");
+      if (!uploaded) return;
       const result = await attachExpenseReceiptAction({
         expenseId,
-        receiptUrl: key,
-        receiptName: file.name,
+        receiptUrl: uploaded.key,
+        receiptName: uploaded.name,
       });
       if (result.error) {
         toast.error(result.error);
@@ -672,11 +787,74 @@ export function HrmsClient({
       }
       toast.success("Receipt attached.");
       router.refresh();
-    } catch {
-      toast.error("Receipt upload failed.");
     } finally {
       setUploadingReceiptId(null);
     }
+  };
+
+  const handleSubmitExpense = async () => {
+    setBusy(true);
+    const res = await submitExpenseAction({
+      targetProfileId: isManagerOrAdmin ? expEmpId : undefined,
+      expenseType: expType,
+      projectTag: expProject,
+      expenseCategoryId: expCategoryId || undefined,
+      amount: expAmount || "0",
+      description: expDesc,
+    });
+    if (res.error) {
+      setBusy(false);
+      toast.error(res.error);
+      return;
+    }
+    const expenseId = (res.data as { id?: string | null } | undefined)?.id ?? null;
+    if (expenseId && expBillFile) {
+      const uploaded = await uploadExpenseFile(expenseId, expBillFile, "Bill");
+      if (uploaded) {
+        await updateExpenseAction({
+          expenseId,
+          billUrl: uploaded.key,
+          billName: uploaded.name,
+        });
+      }
+    }
+    setBusy(false);
+    toast.success("Expense submitted for approval.");
+    setExpBillFile(null);
+    setModalOpen(false);
+    router.refresh();
+  };
+
+  const openEditExpense = (ex: HrmsClientProps["expenses"][number]) => {
+    setEditingExpense(ex);
+    setEditExpType(ex.expenseType as "advance" | "reimbursement");
+    setEditExpProject(ex.projectTag);
+    setEditExpCategoryId(ex.expenseCategoryId ?? "");
+    setEditExpAmount(ex.amount);
+    setEditExpDesc(ex.description ?? "");
+  };
+
+  const openSlipAdjust = (slip: HrmsClientProps["payslips"][number]) => {
+    setEditingSlip(slip);
+    setSlipFields({
+      allowances: slip.allowances,
+      otHours: slip.otHours ?? "0",
+      otAllowance: slip.otAllowance ?? "0",
+      medicalAllowance: slip.medicalAllowance ?? "0",
+      fuelAllowance: slip.fuelAllowance ?? "0",
+      foodAccommodationAllowance: slip.foodAccommodationAllowance ?? "0",
+      arrearsAllowance: slip.arrearsAllowance ?? "0",
+      eobiDeduction: slip.eobiDeduction ?? "0",
+      taxDeduction: slip.taxDeduction ?? "0",
+      extraIncomeTax: slip.extraIncomeTax ?? "0",
+      pfDeduction: slip.pfDeduction ?? "0",
+      assetBuybackDeduction: slip.assetBuybackDeduction ?? "0",
+      advanceSalaryDeduction: slip.advanceSalaryDeduction ?? "0",
+      otherDeductions: slip.otherDeductions,
+      extraIncome: slip.extraIncome ?? "0",
+      monthlyBonus: slip.monthlyBonus ?? "0",
+    });
+    setSlipNotes(slip.notes ?? "");
   };
 
   const meta = SECTION_META[section];
@@ -916,37 +1094,76 @@ export function HrmsClient({
             .filter((r) => r.status === "accounts_settled")
             .reduce((s, r) => s + Number(r.amount || 0), 0);
 
-          const exportSummaryCsv = () => {
-            const headers = [
-              "Employee",
-              "Expense Type",
-              "Project / Account Tag",
-              "Date",
-              "Amount (PKR)",
-              "Approval Status",
-              "Description",
-            ];
-            const csvRows = [
-              headers.join(","),
-              ...rows.map((r) =>
-                [
-                  `"${r.employeeName.replace(/"/g, '""')}"`,
-                  r.expenseType,
-                  `"${r.projectTag.replace(/"/g, '""')}"`,
-                  fmtDate(r.createdAt),
-                  r.amount,
-                  r.status,
-                  `"${(r.description ?? "").replace(/"/g, '""')}"`,
-                ].join(","),
-              ),
-            ].join("\n");
-            const blob = new Blob([csvRows], { type: "text/csv;charset=utf-8;" });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `expense-summary-report-${todayInKarachi()}.csv`;
-            a.click();
-            URL.revokeObjectURL(url);
+          const exportSummaryExcel = async () => {
+            try {
+              const { exportToStyledExcel } = await import("@/lib/export-utils");
+              await exportToStyledExcel({
+                filename: `expense-summary-report-${todayInKarachi()}`,
+                sheetName: "Expense Report",
+                columns: [
+                  { header: "Employee", key: "employeeName", width: 24 },
+                  { header: "Expense Type", key: "expenseType", width: 16 },
+                  { header: "Project / Account Tag", key: "projectTag", width: 26 },
+                  { header: "Expense Head", key: "category", width: 20 },
+                  { header: "Date", key: "date", width: 14 },
+                  { header: "Amount (PKR)", key: "amount", width: 15 },
+                  { header: "Approval Status", key: "status", width: 20 },
+                  { header: "Description", key: "description", width: 32 },
+                ],
+                rows: rows.map((r) => ({
+                  employeeName: r.employeeName,
+                  expenseType: r.expenseType,
+                  projectTag: r.projectTag,
+                  category:
+                    expenseCategories.find((c) => c.id === r.expenseCategoryId)?.name ?? "",
+                  date: fmtDate(r.createdAt),
+                  amount: Number(r.amount || 0),
+                  status: r.status,
+                  description: r.description ?? "",
+                })),
+              });
+              toast.success("Expense report exported as Excel.");
+            } catch {
+              toast.error("Could not export expense report.");
+            }
+          };
+
+          const exportSummaryPdf = async () => {
+            try {
+              const { exportToBrandedPdf } = await import("@/lib/export-utils");
+              await exportToBrandedPdf({
+                filename: `expense-summary-report-${todayInKarachi()}`,
+                title: "Employee Expense Summary",
+                subtitle: `${rows.length} records · Total ${fmtPKR(totalAll)}`,
+                summaryPairs: [
+                  { label: "Total", value: fmtPKR(totalAll) },
+                  { label: "Advances", value: fmtPKR(totalAdvance) },
+                  { label: "Reimbursements", value: fmtPKR(totalReimb) },
+                  { label: "Settled", value: fmtPKR(totalSettled) },
+                ],
+                columns: [
+                  { header: "Employee", key: "employee", width: 28 },
+                  { header: "Type", key: "type", width: 16 },
+                  { header: "Project / Account", key: "project", width: 32 },
+                  { header: "Date", key: "date", width: 16 },
+                  { header: "Amount", key: "amount", width: 20 },
+                  { header: "Status", key: "status", width: 22 },
+                  { header: "Description", key: "description", width: 34 },
+                ],
+                rows: rows.map((r) => ({
+                  employee: r.employeeName,
+                  type: r.expenseType,
+                  project: r.projectTag,
+                  date: fmtDate(r.createdAt),
+                  amount: fmtPKR(Number(r.amount || 0)),
+                  status: r.status,
+                  description: r.description ?? "",
+                })),
+                orientation: "landscape",
+              });
+            } catch {
+              toast.error("Could not export expense PDF.");
+            }
           };
 
           return (
@@ -986,15 +1203,26 @@ export function HrmsClient({
                         {fmtPKR(totalSettled)}
                       </p>
                     </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="h-8 text-xs gap-1.5"
-                      onClick={exportSummaryCsv}
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Export Report
-                    </Button>
+                    <div className="flex flex-col gap-1.5">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs gap-1.5"
+                        onClick={exportSummaryExcel}
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Excel
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-8 text-xs gap-1.5"
+                        onClick={exportSummaryPdf}
+                      >
+                        <FileText className="h-3.5 w-3.5" />
+                        PDF
+                      </Button>
+                    </div>
                   </CardContent>
                 </Card>
               </div>
@@ -1046,6 +1274,22 @@ export function HrmsClient({
                                   {ex.description}
                                 </div>
                               )}
+                              {ex.billUrl && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewReceipt({
+                                      id: ex.id,
+                                      fileName: ex.billName ?? "Bill",
+                                      kind: "bill",
+                                    })
+                                  }
+                                  className="mt-1 mr-2 inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                                >
+                                  <FileText className="h-3 w-3" />
+                                  {ex.billName ?? "Bill"}
+                                </button>
+                              )}
                               {ex.receiptUrl ? (
                                 <button
                                   type="button"
@@ -1053,17 +1297,18 @@ export function HrmsClient({
                                     setPreviewReceipt({
                                       id: ex.id,
                                       fileName: ex.receiptName ?? "Receipt",
+                                      kind: "receipt",
                                     })
                                   }
-                                  className="mt-1 inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                                  className="mt-1 mr-2 inline-flex items-center gap-1 text-xs text-primary hover:underline"
                                 >
-                                  <FileText className="h-3 w-3" />
+                                  <Receipt className="h-3 w-3" />
                                   {ex.receiptName ?? "Receipt"}
                                 </button>
-                              ) : ex.status === "submitted" ? (
+                              ) : isAccountsOrAbove && ex.status !== "accounts_settled" ? (
                                 <label className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground cursor-pointer">
                                   <Receipt className="h-3 w-3" />
-                                  {uploadingReceiptId === ex.id ? "Uploading…" : "Attach receipt"}
+                                  {uploadingReceiptId === ex.id ? "Uploading..." : "Attach receipt"}
                                   <input
                                     type="file"
                                     className="hidden"
@@ -1073,6 +1318,17 @@ export function HrmsClient({
                                   />
                                 </label>
                               ) : null}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setTrailExpenseId(ex.id);
+                                  setTrailOpen(true);
+                                }}
+                                className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                              >
+                                <CalendarClock className="h-3 w-3" />
+                                Trail
+                              </button>
                             </td>
                             <td className="py-3.5 px-4 text-muted-foreground whitespace-nowrap">
                               {fmtDate(ex.createdAt)}
@@ -1111,6 +1367,19 @@ export function HrmsClient({
                             </td>
                             {isTlOrAbove && (
                               <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                                {ex.status !== "accounts_settled" &&
+                                  (isManagerOrAdmin ||
+                                    (ex.profileId === currentUserId &&
+                                      ex.status === "submitted")) && (
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      className="h-7 text-xs"
+                                      onClick={() => openEditExpense(ex)}
+                                    >
+                                      Edit
+                                    </Button>
+                                  )}
                                 {ex.status !== "accounts_settled" &&
                                   (isManagerOrAdmin ||
                                     (ex.profileId === currentUserId &&
@@ -1219,6 +1488,7 @@ export function HrmsClient({
       {/* SECTION 4a: MY PAYSLIPS (Team Lead / DO self-service) */}
       {section === "payroll" &&
         !isManagerOrAdmin &&
+        role !== "accounts" &&
         (() => {
           const runLabel = (runId: string) => {
             const run = payrollRuns.find((r) => r.id === runId);
@@ -1227,16 +1497,19 @@ export function HrmsClient({
               month: "long",
             })} ${run.year}`;
           };
-          const mySlips = payslips.filter((slip) => slip.profileId === currentUserId);
+          const mySlips = payslips;
           return (
             <Card>
               <CardHeader className="pb-3">
-                <CardTitle className="text-base">My Payslips</CardTitle>
+                <CardTitle className="text-base">
+                  {role === "team_lead" ? "Team Payslips" : "My Payslips"}
+                </CardTitle>
               </CardHeader>
               <CardContent className="p-0 overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="bg-muted/50 text-muted-foreground border-b">
                     <tr>
+                      <th className="text-left py-3 px-4 font-medium">Employee</th>
                       <th className="text-left py-3 px-4 font-medium">Period</th>
                       <th className="text-right py-3 px-4 font-medium">Base Salary</th>
                       <th className="text-right py-3 px-4 font-medium">Allowances</th>
@@ -1248,7 +1521,7 @@ export function HrmsClient({
                   <tbody className="divide-y divide-border/70">
                     {mySlips.length === 0 ? (
                       <tr>
-                        <td colSpan={6} className="p-4">
+                        <td colSpan={7} className="p-4">
                           <EmptyState
                             icon={HandCoins}
                             title="No payslips issued yet"
@@ -1264,6 +1537,7 @@ export function HrmsClient({
                           Number(slip.otherDeductions || 0);
                         return (
                           <tr key={slip.id} className="hover:bg-muted/30">
+                            <td className="py-3.5 px-4 font-semibold">{slip.employeeName}</td>
                             <td className="py-3.5 px-4 font-semibold">{runLabel(slip.runId)}</td>
                             <td className="py-3.5 px-4 text-right tabular-nums">
                               {fmtPKR(Number(slip.baseSalary || 0))}
@@ -1293,7 +1567,7 @@ export function HrmsClient({
 
       {/* SECTION 4: PAYROLL RUNS */}
       {section === "payroll" &&
-        isManagerOrAdmin &&
+        (isManagerOrAdmin || role === "accounts") &&
         (() => {
           const selectedRun =
             payrollRuns.find((run) => run.id === selectedRunId) ?? payrollRuns[0] ?? null;
@@ -1317,6 +1591,142 @@ export function HrmsClient({
           const monthLabel = selectedRun
             ? `${new Date(selectedRun.year, selectedRun.month - 1, 1).toLocaleString("en-US", { month: "long" })} ${selectedRun.year}`
             : `${new Date(Number(payrollYear), Number(payrollMonth) - 1, 1).toLocaleString("en-US", { month: "long" })} ${payrollYear}`;
+
+          const exportHrmsReportExcel = async () => {
+            if (!selectedRun) return;
+            try {
+              const { exportToStyledExcel } = await import("@/lib/export-utils");
+              const cols = [
+                { header: "Employee Name", key: "employeeName", width: 24 },
+                { header: "CNIC No", key: "cnicNo", width: 18 },
+                { header: "Monthly Salary", key: "monthlySalary", width: 15 },
+                { header: "Attendance Days", key: "attendanceDays", width: 15 },
+                { header: "Earned Basic", key: "earnedBasic", width: 14 },
+                { header: "OT Hours", key: "otHours", width: 10 },
+                { header: "OT Amount", key: "otAmount", width: 13 },
+                { header: "Basic Salary", key: "basicSalary", width: 14 },
+                { header: "Medical", key: "medical", width: 12 },
+                { header: "Fuel Allowance", key: "fuel", width: 14 },
+                { header: "Food", key: "food", width: 12 },
+                { header: "Overtime Payment", key: "overtimePayment", width: 16 },
+                { header: "Arrears", key: "arrears", width: 12 },
+                { header: "Gross Pay", key: "grossPay", width: 14 },
+                { header: "Absent Deduction", key: "absentDeduction", width: 16 },
+                { header: "Tax", key: "tax", width: 12 },
+                { header: "Employee PF Share", key: "pfShare", width: 17 },
+                { header: "EOBI", key: "eobi", width: 11 },
+                { header: "Loan", key: "loan", width: 12 },
+                { header: "Extra Income", key: "extraIncome", width: 13 },
+                { header: "Tax", key: "extraIncomeTax", width: 12 },
+                { header: "Total Deduction", key: "totalDeduction", width: 15 },
+                { header: "Net Pay", key: "netPay", width: 14 },
+                { header: "Monthly Bonus", key: "monthlyBonus", width: 15 },
+              ];
+              const rows = runSlips.map((slip) => {
+                const emp = employees.find((e) => e.id === slip.profileId);
+                const base = Number(slip.baseSalary) || 0;
+                const allowances = Number(slip.allowances) || 0;
+                const ot = Number(slip.otAllowance ?? 0) || 0;
+                const medical = Number(slip.medicalAllowance ?? 0) || 0;
+                const fuel = Number(slip.fuelAllowance ?? 0) || 0;
+                const food = Number(slip.foodAccommodationAllowance ?? 0) || 0;
+                const arrears = Number(slip.arrearsAllowance ?? 0) || 0;
+                const extraIncome = Number(slip.extraIncome ?? 0) || 0;
+                const monthlyBonus = Number(slip.monthlyBonus ?? 0) || 0;
+                const absent = Number(slip.absentDeduction) || 0;
+                const loan = Number(slip.loanDeduction) || 0;
+                const eobi = Number(slip.eobiDeduction ?? 0) || 0;
+                const tax = Number(slip.taxDeduction ?? 0) || 0;
+                const extraIncomeTax = Number(slip.extraIncomeTax ?? 0) || 0;
+                const pf = Number(slip.pfDeduction ?? 0) || 0;
+                const assetBuyback = Number(slip.assetBuybackDeduction ?? 0) || 0;
+                const advanceSalary = Number(slip.advanceSalaryDeduction ?? 0) || 0;
+                const other = Number(slip.otherDeductions) || 0;
+                const gross = Number(slip.grossPay ?? 0) || base + allowances + extraIncome + monthlyBonus;
+                const totalDeduction =
+                  absent + loan + eobi + tax + extraIncomeTax + pf + assetBuyback + advanceSalary + other;
+                const attendanceDays = Math.max(
+                  0,
+                  (Number(slip.workingDays) || 0) - (Number(slip.absentDays) || 0),
+                );
+                const perDay = Number(slip.perDayRate ?? 0) || (slip.workingDays ? base / slip.workingDays : 0);
+                return {
+                  employeeName: slip.employeeName,
+                  cnicNo: emp?.cnicNumber ?? "",
+                  monthlySalary: base,
+                  attendanceDays,
+                  earnedBasic: Number((perDay * attendanceDays).toFixed(2)),
+                  otHours: Number(slip.otHours ?? 0) || 0,
+                  otAmount: ot,
+                  basicSalary: base,
+                  medical,
+                  fuel,
+                  food,
+                  overtimePayment: ot,
+                  arrears,
+                  grossPay: gross,
+                  absentDeduction: absent,
+                  tax,
+                  pfShare: pf,
+                  eobi,
+                  loan,
+                  extraIncome,
+                  extraIncomeTax,
+                  totalDeduction,
+                  netPay: Number(slip.netPay) || 0,
+                  monthlyBonus,
+                };
+              });
+              await exportToStyledExcel({
+                filename: `hrms-report-${selectedRun.year}-${String(selectedRun.month).padStart(2, "0")}`,
+                sheetName: "HRMS Report",
+                columns: cols,
+                rows,
+              });
+              toast.success("HRMS report exported as Excel.");
+            } catch {
+              toast.error("Could not export HRMS report.");
+            }
+          };
+
+          const exportAllowanceDeductionPdf = async (slip: (typeof payslips)[number]) => {
+            try {
+              const { exportToBrandedPdf } = await import("@/lib/export-utils");
+              const emp = employees.find((e) => e.id === slip.profileId);
+              const rows = [
+                { item: "OT Allowance", type: "Allowance", amount: fmtPKR(Number(slip.otAllowance ?? 0)) },
+                { item: "Medical Allowance", type: "Allowance", amount: fmtPKR(Number(slip.medicalAllowance ?? 0)) },
+                { item: "Fuel Allowance", type: "Allowance", amount: fmtPKR(Number(slip.fuelAllowance ?? 0)) },
+                { item: "Food / Accommodation", type: "Allowance", amount: fmtPKR(Number(slip.foodAccommodationAllowance ?? 0)) },
+                { item: "Arrears", type: "Allowance", amount: fmtPKR(Number(slip.arrearsAllowance ?? 0)) },
+                { item: "Extra Income", type: "Allowance", amount: fmtPKR(Number(slip.extraIncome ?? 0)) },
+                { item: "Monthly Bonus", type: "Allowance", amount: fmtPKR(Number(slip.monthlyBonus ?? 0)) },
+                { item: "Absent Deduction", type: "Deduction", amount: fmtPKR(Number(slip.absentDeduction)) },
+                { item: "EOBI", type: "Deduction", amount: fmtPKR(Number(slip.eobiDeduction ?? 0)) },
+                { item: "Income Tax", type: "Deduction", amount: fmtPKR(Number(slip.taxDeduction ?? 0)) },
+                { item: "Extra Income Tax", type: "Deduction", amount: fmtPKR(Number(slip.extraIncomeTax ?? 0)) },
+                { item: "Employee PF Share", type: "Deduction", amount: fmtPKR(Number(slip.pfDeduction ?? 0)) },
+                { item: "Loan", type: "Deduction", amount: fmtPKR(Number(slip.loanDeduction)) },
+                { item: "Asset Buyback", type: "Deduction", amount: fmtPKR(Number(slip.assetBuybackDeduction ?? 0)) },
+                { item: "Advance Salary", type: "Deduction", amount: fmtPKR(Number(slip.advanceSalaryDeduction ?? 0)) },
+                { item: "Other Deductions", type: "Deduction", amount: fmtPKR(Number(slip.otherDeductions)) },
+              ];
+              await exportToBrandedPdf({
+                filename: `allowance-deduction-${slip.employeeName.replace(/\s+/g, "-").toLowerCase()}-${selectedRun?.year}-${String(selectedRun?.month).padStart(2, "0")}`,
+                title: `Allowances & Deductions — ${slip.employeeName}`,
+                subtitle: `${monthLabel} · CNIC: ${emp?.cnicNumber ?? "—"} · Gross ${fmtPKR(Number(slip.grossPay ?? slip.baseSalary))} · Net ${fmtPKR(Number(slip.netPay))}`,
+                columns: [
+                  { header: "Item", key: "item", width: 40 },
+                  { header: "Type", key: "type", width: 24 },
+                  { header: "Amount (PKR)", key: "amount", width: 26 },
+                ],
+                rows,
+                orientation: "portrait",
+              });
+            } catch {
+              toast.error("Could not export allowance/deduction PDF.");
+            }
+          };
 
           const exportBankCsv = () => {
             if (!selectedRun) return;
@@ -1576,6 +1986,15 @@ export function HrmsClient({
                             <FileText className="h-3.5 w-3.5" />
                             PDF
                           </Button>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="h-8 text-xs gap-1.5"
+                            onClick={exportHrmsReportExcel}
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            HRMS Report Excel
+                          </Button>
                         </div>
                       </CardContent>
                     </Card>
@@ -1646,13 +2065,14 @@ export function HrmsClient({
                                       ).toLocaleString("en-US", { month: "long" });
                                       const base = Number(slip.baseSalary) || 0;
                                       const ot = Number(slip.otAllowance ?? 0) || 0;
+                                      const medical = Number(slip.medicalAllowance ?? 0) || 0;
                                       const fuel = Number(slip.fuelAllowance ?? 0) || 0;
                                       const food = Number(slip.foodAccommodationAllowance ?? 0) || 0;
                                       const arrears = Number(slip.arrearsAllowance ?? 0) || 0;
                                       const totalAllow = Number(slip.allowances) || 0;
                                       const otherAllow = Math.max(
                                         0,
-                                        totalAllow - (ot + fuel + food + arrears),
+                                        totalAllow - (ot + medical + fuel + food + arrears),
                                       );
                                       const gross = Number(slip.grossPay ?? 0) || base + totalAllow;
                                       downloadPayslipPdf({
@@ -1668,10 +2088,13 @@ export function HrmsClient({
                                         status: selectedRun.status,
                                         baseSalary: base,
                                         otAllowance: ot,
+                                        medicalAllowance: medical,
                                         fuelAllowance: fuel,
                                         foodAccommodationAllowance: food,
                                         arrearsAllowance: arrears,
                                         otherAllowances: otherAllow,
+                                        extraIncome: Number(slip.extraIncome ?? 0) || 0,
+                                        monthlyBonus: Number(slip.monthlyBonus ?? 0) || 0,
                                         grossPay: gross,
                                         eobiDeduction: Number(slip.eobiDeduction ?? 0) || 0,
                                         loanDeduction: Number(slip.loanDeduction) || 0,
@@ -1694,17 +2117,20 @@ export function HrmsClient({
                                   >
                                     PDF
                                   </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    className="h-7 text-xs"
+                                    onClick={() => exportAllowanceDeductionPdf(slip)}
+                                  >
+                                    Allow/Ded PDF
+                                  </Button>
                                   {selectedRun.status === "draft" ? (
                                     <Button
                                       size="sm"
                                       variant="outline"
                                       className="h-7 text-xs"
-                                      onClick={() => {
-                                        setEditingSlip(slip);
-                                        setSlipAllowances(slip.allowances);
-                                        setSlipOther(slip.otherDeductions);
-                                        setSlipNotes(slip.notes ?? "");
-                                      }}
+                                      onClick={() => openSlipAdjust(slip)}
                                     >
                                       Adjust
                                     </Button>
@@ -2095,15 +2521,159 @@ export function HrmsClient({
       {/* SECTION 6: PERFORMANCE (KPIs & OKRs) */}
       {section === "performance" &&
         (() => {
-          const rows = reviews.filter((rev) => !q || rev.employeeName.toLowerCase().includes(q));
+          const quarterForMonth = (m: number) => `Q${Math.floor((m - 1) / 3) + 1}`;
+          const periodQuarter =
+            perfPeriod === "quarter"
+              ? perfQuarter
+              : perfPeriod === "month"
+                ? quarterForMonth(Number(perfMonth))
+                : null;
+          const filteredReviews = reviews.filter((rev) => {
+            if (rev.reviewYear !== Number(perfYear)) return false;
+            if (periodQuarter && rev.quarter !== periodQuarter) return false;
+            return true;
+          });
+          const selectedPeriodKey =
+            perfPeriod === "quarter"
+              ? `quarter-${perfYear}-${perfQuarter}`
+              : perfPeriod === "month"
+                ? `month-${perfYear}-${String(perfMonth).padStart(2, "0")}`
+                : `year-${perfYear}`;
+          const periodAttainment = performanceAttainmentByPeriod
+            ? (performanceAttainmentByPeriod[selectedPeriodKey] ?? [])
+            : performanceAttainment;
+          const periodLabel =
+            perfPeriod === "quarter"
+              ? `${perfQuarter} ${perfYear}`
+              : perfPeriod === "month"
+                ? `${MONTH_LABELS[Number(perfMonth) - 1] ?? perfMonth} ${perfYear}`
+                : `Annual ${perfYear}`;
+          const rows = filteredReviews.filter(
+            (rev) => !q || rev.employeeName.toLowerCase().includes(q),
+          );
           const finalized = rows.filter((rev) => rev.cycleStatus === "finalized");
           const teamAverage = finalized.length
             ? finalized.reduce((sum, rev) => sum + Number(rev.overallScore || 0), 0) /
               finalized.length
             : 0;
 
+          const okrLabelsFor = (employeeName: string) => {
+            const rev = filteredReviews.find((r) => r.employeeName === employeeName);
+            if (!rev || !Array.isArray(rev.okrs)) return "—";
+            const labels = (rev.okrs as unknown[])
+              .map((item) => {
+                const okr = item as { objective?: string; summary?: string };
+                return okr.objective || okr.summary || "";
+              })
+              .filter(Boolean);
+            return labels.length ? labels.join(", ") : "—";
+          };
+
+          const exportPerformanceReport = async () => {
+            try {
+              const { exportToStyledExcel } = await import("@/lib/export-utils");
+              await exportToStyledExcel({
+                filename: `performance-report-${perfPeriod}-${perfYear}${perfPeriod === "quarter" ? `-${perfQuarter}` : perfPeriod === "month" ? `-${String(perfMonth).padStart(2, "0")}` : ""}`,
+                sheetName: "Performance Report",
+                columns: [
+                  { header: "Employee", key: "employee", width: 24 },
+                  { header: "Period", key: "period", width: 14 },
+                  { header: "Target (PKR)", key: "target", width: 16 },
+                  { header: "Won Gross (PKR)", key: "wonGross", width: 18 },
+                  { header: "Achievement %", key: "achievement", width: 14 },
+                  { header: "Self Score", key: "selfScore", width: 12 },
+                  { header: "Manager Score", key: "overallScore", width: 14 },
+                  { header: "Cycle Status", key: "cycleStatus", width: 14 },
+                  { header: "Linked OKRs", key: "okrs", width: 40 },
+                  { header: "Reviewer Notes", key: "notes", width: 32 },
+                ],
+                rows: periodAttainment
+                  .filter((a) => !q || a.employeeName.toLowerCase().includes(q))
+                  .map((a) => {
+                    const rev = filteredReviews.find((r) => r.employeeName === a.employeeName);
+                    return {
+                      employee: a.employeeName,
+                      period: periodLabel,
+                      target: Number(a.target),
+                      wonGross: Number(a.wonGross),
+                      achievement: Number(a.achievementPct),
+                      selfScore: rev ? Number(rev.selfScore) : "",
+                      overallScore: rev ? Number(rev.overallScore) : "",
+                      cycleStatus: rev?.cycleStatus ?? "not reviewed",
+                      okrs: okrLabelsFor(a.employeeName),
+                      notes: rev?.reviewerNotes ?? "",
+                    };
+                  }),
+              });
+              toast.success("Performance report exported as Excel.");
+            } catch {
+              toast.error("Could not export performance report.");
+            }
+          };
+
           return (
             <>
+              <Card>
+                <CardContent className="p-4 flex flex-wrap items-end gap-3">
+                  <div className="w-32 space-y-1.5">
+                    <Label className="text-xs">Report Period</Label>
+                    <SearchableSelect
+                      options={[
+                        { value: "quarter", label: "Quarterly" },
+                        { value: "month", label: "Monthly" },
+                        { value: "year", label: "Annual" },
+                      ]}
+                      value={perfPeriod}
+                      onValueChange={(v) => setPerfPeriod(v as "quarter" | "month" | "year")}
+                    />
+                  </div>
+                  <div className="w-24 space-y-1.5">
+                    <Label className="text-xs">Year</Label>
+                    <SearchableSelect
+                      options={[
+                        String(now.getFullYear() - 1),
+                        String(now.getFullYear()),
+                        String(now.getFullYear() + 1),
+                      ].map((y) => ({ value: y, label: y }))}
+                      value={perfYear}
+                      onValueChange={setPerfYear}
+                    />
+                  </div>
+                  {perfPeriod === "quarter" && (
+                    <div className="w-28 space-y-1.5">
+                      <Label className="text-xs">Quarter</Label>
+                      <SearchableSelect
+                        options={["Q1", "Q2", "Q3", "Q4"].map((qq) => ({ value: qq, label: qq }))}
+                        value={perfQuarter}
+                        onValueChange={(v) => setPerfQuarter(v as "Q1" | "Q2" | "Q3" | "Q4")}
+                      />
+                    </div>
+                  )}
+                  {perfPeriod === "month" && (
+                    <div className="w-36 space-y-1.5">
+                      <Label className="text-xs">Month</Label>
+                      <SearchableSelect
+                        options={MONTH_LABELS.map((m, i) => ({
+                          value: String(i + 1),
+                          label: m,
+                        }))}
+                        value={perfMonth}
+                        onValueChange={setPerfMonth}
+                      />
+                    </div>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-9 text-xs gap-1.5"
+                    onClick={exportPerformanceReport}
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Export {periodLabel} Report
+                  </Button>
+                </CardContent>
+              </Card>
+
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <Card>
                   <CardContent className="p-5">
@@ -2246,7 +2816,7 @@ export function HrmsClient({
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">
-                    Computed Attainment — {performanceQuarter}
+                    Computed Attainment — {periodLabel}
                   </CardTitle>
                 </CardHeader>
                 <CardContent className="p-0 overflow-x-auto">
@@ -2263,19 +2833,20 @@ export function HrmsClient({
                         <th className="text-right py-3 px-4 font-medium">Commission</th>
                         <th className="text-right py-3 px-4 font-medium">Expenses</th>
                         <th className="text-right py-3 px-4 font-medium">Compensation</th>
+                        <th className="text-left py-3 px-4 font-medium">Linked OKRs</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/70">
-                      {performanceAttainment.filter(
+                      {periodAttainment.filter(
                         (a) => !q || a.employeeName.toLowerCase().includes(q),
                       ).length === 0 ? (
                         <tr>
-                          <td colSpan={10} className="text-center py-10 text-muted-foreground">
-                            No production data for this quarter.
+                          <td colSpan={11} className="text-center py-10 text-muted-foreground">
+                            No production data for this period.
                           </td>
                         </tr>
                       ) : (
-                        performanceAttainment
+                        periodAttainment
                           .filter((a) => !q || a.employeeName.toLowerCase().includes(q))
                           .map((a) => (
                             <tr key={a.profileId} className="hover:bg-muted/30">
@@ -2315,6 +2886,9 @@ export function HrmsClient({
                               </td>
                               <td className="py-3.5 px-4 text-right font-medium tabular-nums">
                                 {a.compensation === null ? "—" : fmtPKR(Number(a.compensation))}
+                              </td>
+                              <td className="py-3.5 px-4 text-muted-foreground max-w-xs truncate">
+                                {okrLabelsFor(a.employeeName)}
                               </td>
                             </tr>
                           ))
@@ -2633,15 +3207,105 @@ export function HrmsClient({
                 />
               </div>
             </div>
-            <div className="space-y-1.5">
-              <Label>Base Salary (PKR)</Label>
-              <Input
-                type="text"
-                inputMode="decimal"
-                value={empSalary}
-                onChange={(e) => setEmpSalary(e.target.value.replace(/[^0-9.]/g, ""))}
-                className="h-10 tabular-nums"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Base Salary (PKR)</Label>
+                <Input
+                  type="text"
+                  inputMode="decimal"
+                  value={empSalary}
+                  onChange={(e) => setEmpSalary(e.target.value.replace(/[^0-9.]/g, ""))}
+                  className="h-10 tabular-nums"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Station / Branch</Label>
+                <Input
+                  value={empStation}
+                  onChange={(e) => setEmpStation(e.target.value)}
+                  placeholder="e.g. Karachi"
+                  className="h-10"
+                />
+              </div>
+            </div>
+            <div className="rounded-md border p-3 space-y-3">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                Default Monthly Allowances &amp; Deductions (auto-applied in payroll)
+              </p>
+              <p className="text-[11px] text-muted-foreground">
+                Monthly variable items — OT hours/amount, arrears, extra income, extra income tax,
+                and monthly bonus — are entered per month via Payroll → Adjust Payslip.
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {(
+                  [
+                    [empMedical, setEmpMedical, "Medical Allowance"],
+                    [empFuel, setEmpFuel, "Fuel Allowance"],
+                    [empFood, setEmpFood, "Food / Accommodation"],
+                    [empEobi, setEmpEobi, "EOBI Deduction"],
+                    [empTax, setEmpTax, "Income Tax"],
+                    [empPf, setEmpPf, "Employee PF Share"],
+                  ] as const
+                ).map(([value, setter, label]) => (
+                  <div key={label} className="space-y-1.5">
+                    <Label className="text-xs">{label}</Label>
+                    <Input
+                      type="text"
+                      inputMode="decimal"
+                      value={value}
+                      onChange={(e) =>
+                        setter(e.target.value.replace(/[^0-9.]/g, ""))
+                      }
+                      className="h-9 tabular-nums text-xs"
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-md border p-3 space-y-3">
+              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                Bank Account Details (for salary transfer)
+              </p>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Bank Name</Label>
+                  <Input
+                    value={empBankName}
+                    onChange={(e) => setEmpBankName(e.target.value)}
+                    placeholder="e.g. Meezan Bank"
+                    className="h-10"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>Account Title</Label>
+                  <Input
+                    value={empBankTitle}
+                    onChange={(e) => setEmpBankTitle(e.target.value)}
+                    placeholder="As per bank record"
+                    className="h-10"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label>Account Number</Label>
+                  <Input
+                    value={empBankNumber}
+                    onChange={(e) => setEmpBankNumber(e.target.value)}
+                    placeholder="Account number"
+                    className="h-10"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>IBAN</Label>
+                  <Input
+                    value={empBankIban}
+                    onChange={(e) => setEmpBankIban(e.target.value)}
+                    placeholder="PK00XXXX0000000000000000"
+                    className="h-10"
+                  />
+                </div>
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t">
               <Button variant="outline" onClick={() => setEditingEmp(null)}>
@@ -2663,6 +3327,17 @@ export function HrmsClient({
                         cnicNumber: empCnic,
                         cnicExpiryDate: empCnicExpiry,
                         baseSalary: empSalary || "0",
+                        station: empStation,
+                        bankName: empBankName,
+                        bankAccountTitle: empBankTitle,
+                        bankAccountNumber: empBankNumber,
+                        bankIban: empBankIban,
+                        medicalAllowance: empMedical || "0",
+                        fuelAllowance: empFuel || "0",
+                        foodAccommodationAllowance: empFood || "0",
+                        eobiDeduction: empEobi || "0",
+                        taxDeduction: empTax || "0",
+                        pfDeduction: empPf || "0",
                       }),
                     "Employee record updated.",
                   )
@@ -2676,9 +3351,9 @@ export function HrmsClient({
       </Dialog>
 
       <Dialog open={Boolean(editingSlip)} onOpenChange={(o) => !o && setEditingSlip(null)}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Adjust Payslip</DialogTitle>
+            <DialogTitle>Adjust Payslip — Allowances / Deductions</DialogTitle>
             <DialogDescription>
               {editingSlip
                 ? `${editingSlip.employeeName} · base ${fmtPKR(Number(editingSlip.baseSalary))} · attendance deduction ${fmtPKR(Number(editingSlip.absentDeduction))}`
@@ -2686,26 +3361,73 @@ export function HrmsClient({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Allowances (PKR)</Label>
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  value={slipAllowances}
-                  onChange={(e) => setSlipAllowances(e.target.value.replace(/[^0-9.]/g, ""))}
-                  className="h-10 tabular-nums"
-                />
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+                Allowances &amp; Earnings
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {(
+                  [
+                    ["otHours", "OT Hours"],
+                    ["otAllowance", "OT Allowance"],
+                    ["medicalAllowance", "Medical Allowance"],
+                    ["fuelAllowance", "Fuel Allowance"],
+                    ["foodAccommodationAllowance", "Food / Accommodation"],
+                    ["arrearsAllowance", "Arrears"],
+                    ["extraIncome", "Extra Income"],
+                    ["monthlyBonus", "Monthly Bonus"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <div key={key} className="space-y-1.5">
+                    <Label className="text-xs">{label}</Label>
+                    <Input
+                      type="text"
+                      inputMode="decimal"
+                      value={slipFields[key] ?? "0"}
+                      onChange={(e) =>
+                        setSlipFields((prev) => ({
+                          ...prev,
+                          [key]: e.target.value.replace(/[^0-9.]/g, ""),
+                        }))
+                      }
+                      className="h-9 tabular-nums text-xs"
+                    />
+                  </div>
+                ))}
               </div>
-              <div className="space-y-1.5">
-                <Label>Other Deductions (PKR)</Label>
-                <Input
-                  type="text"
-                  inputMode="decimal"
-                  value={slipOther}
-                  onChange={(e) => setSlipOther(e.target.value.replace(/[^0-9.]/g, ""))}
-                  className="h-10 tabular-nums"
-                />
+            </div>
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+                Deductions
+              </p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {(
+                  [
+                    ["eobiDeduction", "EOBI"],
+                    ["taxDeduction", "Income Tax"],
+                    ["extraIncomeTax", "Extra Income Tax"],
+                    ["pfDeduction", "Employee PF Share"],
+                    ["assetBuybackDeduction", "Asset Buyback"],
+                    ["advanceSalaryDeduction", "Advance Salary"],
+                    ["otherDeductions", "Other Deductions"],
+                  ] as const
+                ).map(([key, label]) => (
+                  <div key={key} className="space-y-1.5">
+                    <Label className="text-xs">{label}</Label>
+                    <Input
+                      type="text"
+                      inputMode="decimal"
+                      value={slipFields[key] ?? "0"}
+                      onChange={(e) =>
+                        setSlipFields((prev) => ({
+                          ...prev,
+                          [key]: e.target.value.replace(/[^0-9.]/g, ""),
+                        }))
+                      }
+                      className="h-9 tabular-nums text-xs"
+                    />
+                  </div>
+                ))}
               </div>
             </div>
             <div className="space-y-1.5">
@@ -2713,26 +3435,57 @@ export function HrmsClient({
               <Input
                 value={slipNotes}
                 onChange={(e) => setSlipNotes(e.target.value)}
-                placeholder="Adjustment reason…"
+                placeholder="Adjustment reason..."
                 className="h-10"
               />
             </div>
-            <div className="rounded-md border bg-muted/40 p-3 text-xs flex justify-between">
-              <span className="text-muted-foreground">Recalculated Net Pay</span>
-              <span className="font-semibold tabular-nums">
-                {editingSlip
-                  ? fmtPKR(
-                      Math.max(
-                        0,
-                        Number(editingSlip.baseSalary) +
-                          Number(slipAllowances || 0) -
-                          Number(editingSlip.absentDeduction) -
-                          Number(editingSlip.loanDeduction) -
-                          Number(slipOther || 0),
-                      ),
-                    )
-                  : fmtPKR(0)}
-              </span>
+            <div className="rounded-md border bg-muted/40 p-3 text-xs space-y-1">
+              {editingSlip &&
+                (() => {
+                  const n = (k: string) => Number(slipFields[k] || 0);
+                  const itemizedAllow =
+                    n("otAllowance") +
+                    n("medicalAllowance") +
+                    n("fuelAllowance") +
+                    n("foodAccommodationAllowance") +
+                    n("arrearsAllowance");
+                  const allowances = itemizedAllow > 0 ? itemizedAllow : Number(editingSlip.allowances || 0);
+                  const gross =
+                    Number(editingSlip.baseSalary) +
+                    allowances +
+                    n("extraIncome") +
+                    n("monthlyBonus");
+                  const deductions =
+                    Number(editingSlip.absentDeduction) +
+                    Number(editingSlip.loanDeduction) +
+                    n("eobiDeduction") +
+                    n("taxDeduction") +
+                    n("extraIncomeTax") +
+                    n("pfDeduction") +
+                    n("assetBuybackDeduction") +
+                    n("advanceSalaryDeduction") +
+                    n("otherDeductions");
+                  return (
+                    <>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Gross Pay</span>
+                        <span className="font-semibold tabular-nums">{fmtPKR(gross)}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-muted-foreground">Total Deductions</span>
+                        <span className="font-semibold tabular-nums text-rose-600">
+                          {fmtPKR(deductions)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between border-t pt-1">
+                        <span className="text-muted-foreground">Recalculated Net Pay</span>
+                        <span className="font-semibold tabular-nums">
+                          {fmtPKR(Math.max(0, gross - deductions))}
+                        </span>
+                      </div>
+                    </>
+                  );
+                })()}
             </div>
             <div className="flex justify-end gap-2 pt-2 border-t">
               <Button variant="outline" onClick={() => setEditingSlip(null)}>
@@ -2746,8 +3499,27 @@ export function HrmsClient({
                     () =>
                       updatePayslipAction({
                         payslipId: editingSlip.id,
-                        allowances: slipAllowances || "0",
-                        otherDeductions: slipOther || "0",
+                        allowances: String(
+                          ["otAllowance", "medicalAllowance", "fuelAllowance", "foodAccommodationAllowance", "arrearsAllowance"].reduce(
+                            (sum, k) => sum + Number(slipFields[k] || 0),
+                            0,
+                          ),
+                        ),
+                        otHours: slipFields.otHours || "0",
+                        otAllowance: slipFields.otAllowance || "0",
+                        medicalAllowance: slipFields.medicalAllowance || "0",
+                        fuelAllowance: slipFields.fuelAllowance || "0",
+                        foodAccommodationAllowance: slipFields.foodAccommodationAllowance || "0",
+                        arrearsAllowance: slipFields.arrearsAllowance || "0",
+                        eobiDeduction: slipFields.eobiDeduction || "0",
+                        taxDeduction: slipFields.taxDeduction || "0",
+                        extraIncomeTax: slipFields.extraIncomeTax || "0",
+                        pfDeduction: slipFields.pfDeduction || "0",
+                        assetBuybackDeduction: slipFields.assetBuybackDeduction || "0",
+                        advanceSalaryDeduction: slipFields.advanceSalaryDeduction || "0",
+                        otherDeductions: slipFields.otherDeductions || "0",
+                        extraIncome: slipFields.extraIncome || "0",
+                        monthlyBonus: slipFields.monthlyBonus || "0",
                         notes: slipNotes,
                       }),
                     "Payslip adjusted.",
@@ -2830,27 +3602,23 @@ export function HrmsClient({
                   className="h-10"
                 />
               </div>
+              <div className="space-y-1.5">
+                <Label>Upload Bill (Optional, max 4.5 MB)</Label>
+                <Input
+                  type="file"
+                  accept=".pdf,.png,.jpg,.jpeg,.webp,.gif"
+                  onChange={(e) => setExpBillFile(e.target.files?.[0] ?? null)}
+                  className="h-10 text-xs"
+                />
+                {expBillFile && (
+                  <p className="text-xs text-muted-foreground">Selected: {expBillFile.name}</p>
+                )}
+              </div>
               <div className="flex justify-end gap-2 pt-2 border-t">
                 <Button variant="outline" onClick={() => setModalOpen(false)}>
                   Cancel
                 </Button>
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    runAction(
-                      () =>
-                        submitExpenseAction({
-                          targetProfileId: isManagerOrAdmin ? expEmpId : undefined,
-                          expenseType: expType,
-                          projectTag: expProject,
-                          expenseCategoryId: expCategoryId || undefined,
-                          amount: expAmount || "0",
-                          description: expDesc,
-                        }),
-                      "Expense submitted for approval.",
-                    )
-                  }
-                >
+                <Button disabled={busy} onClick={handleSubmitExpense}>
                   {busy ? "Submitting..." : "Submit Expense"}
                 </Button>
               </div>
@@ -3862,6 +4630,135 @@ export function HrmsClient({
         </DialogContent>
       </Dialog>
 
+      <Dialog open={Boolean(editingExpense)} onOpenChange={(o) => !o && setEditingExpense(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Expense</DialogTitle>
+            <DialogDescription>
+              {editingExpense
+                ? `Update ${editingExpense.employeeName}'s expense (${editingExpense.projectTag}).`
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-1.5">
+              <Label>Expense Category</Label>
+              <SearchableSelect
+                options={[
+                  { value: "reimbursement", label: "Reimbursement" },
+                  { value: "advance", label: "Advance" },
+                ]}
+                value={editExpType}
+                onValueChange={(v) => setEditExpType(v as "advance" | "reimbursement")}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Expense Head (Accounts)</Label>
+              <SearchableSelect
+                options={expenseCategories.map((c) => ({ value: c.id, label: c.name }))}
+                value={editExpCategoryId}
+                onValueChange={setEditExpCategoryId}
+                placeholder="Select expense head"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Project / Account Tag</Label>
+              <Input
+                value={editExpProject}
+                onChange={(e) => setEditExpProject(e.target.value)}
+                className="h-10"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Amount (PKR)</Label>
+              <Input
+                type="text"
+                inputMode="decimal"
+                value={editExpAmount}
+                onChange={(e) => setEditExpAmount(e.target.value.replace(/[^0-9.]/g, ""))}
+                className="h-10 tabular-nums"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Description</Label>
+              <Input
+                value={editExpDesc}
+                onChange={(e) => setEditExpDesc(e.target.value)}
+                className="h-10"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setEditingExpense(null)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={busy}
+                onClick={() =>
+                  editingExpense &&
+                  runAction(
+                    () =>
+                      updateExpenseAction({
+                        expenseId: editingExpense.id,
+                        expenseType: editExpType,
+                        projectTag: editExpProject,
+                        expenseCategoryId: editExpCategoryId || null,
+                        amount: editExpAmount || "0",
+                        description: editExpDesc,
+                      }),
+                    "Expense updated.",
+                  )
+                }
+              >
+                {busy ? "Saving..." : "Save Changes"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={trailOpen}
+        onOpenChange={(o) => {
+          setTrailOpen(o);
+          if (!o) setTrailExpenseId(null);
+        }}
+      >
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Expense Trail</DialogTitle>
+            <DialogDescription>
+              Audit history for this expense claim across submission, approvals, receipts and
+              settlement.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            {expenseTrail.filter((ev) => !trailExpenseId || ev.expenseId === trailExpenseId)
+              .length === 0 ? (
+              <p className="text-xs text-muted-foreground">No trail events recorded yet.</p>
+            ) : (
+              expenseTrail
+                .filter((ev) => !trailExpenseId || ev.expenseId === trailExpenseId)
+                .map((ev) => (
+                  <div key={ev.id} className="rounded-md border p-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold capitalize">
+                        {ev.action.replace(/_/g, " ")}
+                      </span>
+                      <span className="text-muted-foreground">
+                        {fmtDateTime(ev.createdAt)}
+                      </span>
+                    </div>
+                    <div className="text-muted-foreground mt-0.5">
+                      {ev.employeeName} · by {ev.actorName}
+                    </div>
+                    {ev.details && <div className="mt-1">{ev.details}</div>}
+                  </div>
+                ))
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {previewReceipt && (
         <DocumentPreviewDialog
           open={Boolean(previewReceipt)}
@@ -3869,9 +4766,9 @@ export function HrmsClient({
             if (!open) setPreviewReceipt(null);
           }}
           fileName={previewReceipt.fileName}
-          docType="Expense Receipt"
-          previewUrl={`/api/hrms/expense-receipt?id=${previewReceipt.id}`}
-          downloadUrl={`/api/hrms/expense-receipt?id=${previewReceipt.id}&download=1`}
+          docType={previewReceipt.kind === "bill" ? "Expense Bill" : "Expense Receipt"}
+          previewUrl={`/api/hrms/expense-receipt?id=${previewReceipt.id}&kind=${previewReceipt.kind}`}
+          downloadUrl={`/api/hrms/expense-receipt?id=${previewReceipt.id}&kind=${previewReceipt.kind}&download=1`}
         />
       )}
     </div>

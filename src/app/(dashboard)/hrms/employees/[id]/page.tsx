@@ -1,7 +1,16 @@
 import { notFound, redirect } from "next/navigation";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { employeeDependents, employeeDocuments, profiles, teams, userRoles } from "@/db/schema";
+import {
+  assetAssignments,
+  assets,
+  employeeDependents,
+  employeeDocuments,
+  employeeProfiles,
+  profiles,
+  teams,
+  userRoles,
+} from "@/db/schema";
 import { getServerVisibilityScope, requireSession } from "@/lib/rbac";
 import { EmployeeProfileClient } from "@/components/admin/EmployeeProfileClient";
 
@@ -47,11 +56,32 @@ export default async function HrmsEmployeeDetailPage({
     .where(eq(employeeDependents.profileId, id))
     .orderBy(desc(employeeDependents.createdAt));
 
+  const empMetaRow = await db.query.employeeProfiles.findFirst({
+    where: eq(employeeProfiles.profileId, id),
+  });
+
   const teamRow = profileRow.teamId
     ? await db.query.teams.findFirst({
         where: eq(teams.id, profileRow.teamId),
       })
     : null;
+
+  const assetRows = await db
+    .select({
+      id: assets.id,
+      name: assets.name,
+      category: assets.category,
+      assetCode: assets.assetCode,
+      serialNumber: assets.serialNumber,
+      status: assets.status,
+      assignedAt: assetAssignments.assignedAt,
+    })
+    .from(assets)
+    .leftJoin(
+      assetAssignments,
+      and(eq(assetAssignments.assetId, assets.id), isNull(assetAssignments.returnedAt)),
+    )
+    .where(and(eq(assets.assignedTo, id), ne(assets.status, "disposed")));
 
   return (
     <EmployeeProfileClient
@@ -92,9 +122,38 @@ export default async function HrmsEmployeeDetailPage({
         cnicNumber: dep.cnicNumber,
         dateOfBirth: dep.dateOfBirth ? String(dep.dateOfBirth) : null,
         phone: dep.phone,
+        emergencyPhone: dep.emergencyPhone,
+        isEmergencyContact: dep.isEmergencyContact,
         isNominee: dep.isNominee,
         nomineeSharePercentage: dep.nomineeSharePercentage,
       }))}
+      assets={assetRows.map((a) => ({
+        id: a.id,
+        name: a.name,
+        category: a.category,
+        assetCode: a.assetCode,
+        serialNumber: a.serialNumber,
+        status: a.status,
+        assignedAt: a.assignedAt ? a.assignedAt.toISOString() : null,
+      }))}
+      employeeMeta={
+        empMetaRow
+          ? {
+              station: empMetaRow.station,
+              bankName: empMetaRow.bankName,
+              bankAccountTitle: empMetaRow.bankAccountTitle,
+              bankAccountNumber: empMetaRow.bankAccountNumber,
+              bankIban: empMetaRow.bankIban,
+              baseSalary: empMetaRow.baseSalary,
+              medicalAllowance: empMetaRow.medicalAllowance,
+              fuelAllowance: empMetaRow.fuelAllowance,
+              foodAccommodationAllowance: empMetaRow.foodAccommodationAllowance,
+              eobiDeduction: empMetaRow.eobiDeduction,
+              taxDeduction: empMetaRow.taxDeduction,
+              pfDeduction: empMetaRow.pfDeduction,
+            }
+          : null
+      }
     />
   );
 }

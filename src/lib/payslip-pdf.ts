@@ -15,10 +15,13 @@ export interface PayslipPdfInput {
   status: string;
   baseSalary: number;
   otAllowance: number;
+  medicalAllowance?: number;
   fuelAllowance: number;
   foodAccommodationAllowance: number;
   arrearsAllowance: number;
   otherAllowances: number;
+  extraIncome?: number;
+  monthlyBonus?: number;
   grossPay: number;
   eobiDeduction: number;
   loanDeduction: number;
@@ -85,22 +88,28 @@ export function downloadPayslipPdf(slip: PayslipPdfInput) {
     body: [
       ["Base Salary", fmtPKR(slip.baseSalary), "EOBI", fmtPKR(slip.eobiDeduction)],
       ["Overtime (OT)", fmtPKR(slip.otAllowance), "Loan Deduction", fmtPKR(slip.loanDeduction)],
-      ["Fuel Allowance", fmtPKR(slip.fuelAllowance), "Income Tax", fmtPKR(slip.taxDeduction)],
+      ["Medical Allowance", fmtPKR(slip.medicalAllowance ?? 0), "Income Tax", fmtPKR(slip.taxDeduction)],
+      ["Fuel Allowance", fmtPKR(slip.fuelAllowance), "Absence Deduction", fmtPKR(slip.absentDeduction)],
       [
         "Food / Accommodation",
         fmtPKR(slip.foodAccommodationAllowance),
-        "Absence Deduction",
-        fmtPKR(slip.absentDeduction),
+        "Provident Fund (PF)",
+        fmtPKR(slip.pfDeduction),
       ],
-      ["Arrears", fmtPKR(slip.arrearsAllowance), "Provident Fund (PF)", fmtPKR(slip.pfDeduction)],
+      ["Arrears", fmtPKR(slip.arrearsAllowance), "Asset Buyback", fmtPKR(slip.assetBuybackDeduction)],
       [
-        "Other Allowances",
-        fmtPKR(slip.otherAllowances),
-        "Asset Buyback",
-        fmtPKR(slip.assetBuybackDeduction),
+        "Extra Income",
+        fmtPKR(slip.extraIncome ?? 0),
+        "Advance Salary",
+        fmtPKR(slip.advanceSalaryDeduction),
       ],
-      ["", "", "Advance Salary", fmtPKR(slip.advanceSalaryDeduction)],
-      ["", "", "Other Deductions", fmtPKR(slip.otherDeductions)],
+      [
+        "Monthly Bonus",
+        fmtPKR(slip.monthlyBonus ?? 0),
+        "Other Deductions",
+        fmtPKR(slip.otherDeductions),
+      ],
+      ["Other Allowances", fmtPKR(slip.otherAllowances), "", ""],
       [
         { content: "Gross Pay", styles: { fontStyle: "bold" } },
         { content: fmtPKR(slip.grossPay), styles: { fontStyle: "bold" } },

@@ -21,10 +21,18 @@ import { TableExportButton } from "@/components/shared/TableExportButton";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import { downloadFinalSettlementPdf } from "@/lib/final-settlement-pdf";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
   createFinalSettlementAction,
   reviewLeaveRequestAction,
   submitLeaveRequestAction,
   updateFinalSettlementStatusAction,
+  upsertLeavePolicyAction,
 } from "@/actions/hrms-leaves-settlements.actions";
 
 export interface LeavePolicyRow {
@@ -106,6 +114,13 @@ export function LeavesSettlementsClient({
   const [isPending, startTransition] = useTransition();
   const canReviewLeaves = role === "admin" || role === "management" || role === "team_lead";
   const canManageSettlements = role === "admin" || role === "management" || role === "accounts";
+  const canManagePolicy = role === "admin" || role === "management";
+
+  // Leave policy edit dialog
+  const [policyEdit, setPolicyEdit] = useState<LeavePolicyRow | null>(null);
+  const [polQuota, setPolQuota] = useState("0");
+  const [polCarry, setPolCarry] = useState("0");
+  const [polDesc, setPolDesc] = useState("");
 
   // Leave request form state
   const [leaveType, setLeaveType] = useState(policies[0]?.leaveType ?? "annual");
@@ -127,6 +142,8 @@ export function LeavesSettlementsClient({
   const [fsLoanRecovery, setFsLoanRecovery] = useState("0");
   const [fsAdvanceRecovery, setFsAdvanceRecovery] = useState("0");
   const [fsAssetRecovery, setFsAssetRecovery] = useState("0");
+  const [fsOtherDues, setFsOtherDues] = useState("0");
+  const [fsOtherDeductions, setFsOtherDeductions] = useState("0");
   const [fsNotes, setFsNotes] = useState("");
 
   const handleSubmitLeave = (e: React.FormEvent) => {
@@ -164,6 +181,32 @@ export function LeavesSettlementsClient({
     });
   };
 
+  const openPolicyEdit = (p: LeavePolicyRow) => {
+    setPolicyEdit(p);
+    setPolQuota(String(p.annualQuota));
+    setPolCarry(String(p.carryForwardMax));
+    setPolDesc(p.description ?? "");
+  };
+
+  const handleSavePolicy = () => {
+    if (!policyEdit) return;
+    startTransition(async () => {
+      const res = await upsertLeavePolicyAction({
+        leaveType: policyEdit.leaveType,
+        annualQuota: Number(polQuota) || 0,
+        carryForwardMax: Number(polCarry) || 0,
+        description: polDesc,
+      });
+      if (res.error) {
+        toast.error(res.error ?? "Failed to update leave policy");
+        return;
+      }
+      toast.success("Leave policy updated.");
+      setPolicyEdit(null);
+      router.refresh();
+    });
+  };
+
   const handleCreateSettlement = (e: React.FormEvent) => {
     e.preventDefault();
     startTransition(async () => {
@@ -179,6 +222,8 @@ export function LeavesSettlementsClient({
         loanRecovery: fsLoanRecovery,
         advanceRecovery: fsAdvanceRecovery,
         assetRecovery: fsAssetRecovery,
+        otherDues: fsOtherDues,
+        otherDeductions: fsOtherDeductions,
         notes: fsNotes,
       });
       if (res.error) {
@@ -223,16 +268,28 @@ export function LeavesSettlementsClient({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {policies.map((p) => (
           <Card key={p.id}>
-            <CardContent className="p-4 flex items-center justify-between">
+            <CardContent className="p-4 flex items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {p.leaveType} Leave
                 </p>
                 <p className="text-xl font-semibold tabular-nums mt-0.5">{p.annualQuota} days / yr</p>
               </div>
-              <span className="text-xs text-muted-foreground">
-                Carry fwd: {p.carryForwardMax}d
-              </span>
+              <div className="text-right space-y-1">
+                <span className="text-xs text-muted-foreground block">
+                  Carry fwd: {p.carryForwardMax}d
+                </span>
+                {canManagePolicy && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-xs"
+                    onClick={() => openPolicyEdit(p)}
+                  >
+                    Edit Policy
+                  </Button>
+                )}
+              </div>
             </CardContent>
           </Card>
         ))}
@@ -430,6 +487,14 @@ export function LeavesSettlementsClient({
                     <Input type="number" value={fsAssetRecovery} onChange={(e) => setFsAssetRecovery(e.target.value)} className="h-9 text-xs" />
                   </div>
                   <div className="space-y-1">
+                    <Label className="text-xs">Other Dues (Payable to Employee)</Label>
+                    <Input type="number" value={fsOtherDues} onChange={(e) => setFsOtherDues(e.target.value)} className="h-9 text-xs" />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Other Deductions (Owed to Company)</Label>
+                    <Input type="number" value={fsOtherDeductions} onChange={(e) => setFsOtherDeductions(e.target.value)} className="h-9 text-xs" />
+                  </div>
+                  <div className="space-y-1">
                     <Label className="text-xs">Notes</Label>
                     <Input value={fsNotes} onChange={(e) => setFsNotes(e.target.value)} placeholder="Clearance remarks..." className="h-9 text-xs" />
                   </div>
@@ -536,6 +601,60 @@ export function LeavesSettlementsClient({
           </TabsContent>
         )}
       </Tabs>
+
+      <Dialog open={Boolean(policyEdit)} onOpenChange={(o) => !o && setPolicyEdit(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="capitalize">
+              Edit {policyEdit?.leaveType ?? "Leave"} Policy
+            </DialogTitle>
+            <DialogDescription>
+              Update the annual quota, carry-forward cap and description for this leave type.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Annual Quota (days)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={polQuota}
+                  onChange={(e) => setPolQuota(e.target.value)}
+                  className="h-10"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Carry Forward Max (days)</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  value={polCarry}
+                  onChange={(e) => setPolCarry(e.target.value)}
+                  className="h-10"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Description</Label>
+              <Input
+                value={polDesc}
+                onChange={(e) => setPolDesc(e.target.value)}
+                placeholder="Policy notes..."
+                className="h-10"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t">
+              <Button variant="outline" onClick={() => setPolicyEdit(null)}>
+                Cancel
+              </Button>
+              <Button disabled={isPending} onClick={handleSavePolicy}>
+                {isPending ? "Saving..." : "Save Policy"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

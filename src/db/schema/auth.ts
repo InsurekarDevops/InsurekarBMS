@@ -130,6 +130,8 @@ export const employeeDependents = pgTable("employee_dependents", {
   cnicNumber: text("cnic_number"),
   dateOfBirth: date("date_of_birth"),
   phone: text("phone"),
+  emergencyPhone: text("emergency_phone"),
+  isEmergencyContact: boolean("is_emergency_contact").notNull().default(false),
   isNominee: boolean("is_nominee").notNull().default(false),
   nomineeSharePercentage: numeric("nominee_share_percentage", {
     precision: 5,

@@ -44,6 +44,19 @@ export const employeeProfiles = pgTable("employee_profiles", {
   emergencyContactName: text("emergency_contact_name"),
   emergencyContactPhone: text("emergency_contact_phone"),
   baseSalary: numeric("base_salary", { precision: 14, scale: 2 }).notNull().default("0"),
+  medicalAllowance: numeric("medical_allowance", { precision: 14, scale: 2 })
+    .notNull()
+    .default("0"),
+  fuelAllowance: numeric("fuel_allowance", { precision: 14, scale: 2 }).notNull().default("0"),
+  foodAccommodationAllowance: numeric("food_accommodation_allowance", {
+    precision: 14,
+    scale: 2,
+  })
+    .notNull()
+    .default("0"),
+  eobiDeduction: numeric("eobi_deduction", { precision: 14, scale: 2 }).notNull().default("0"),
+  taxDeduction: numeric("tax_deduction", { precision: 14, scale: 2 }).notNull().default("0"),
+  pfDeduction: numeric("pf_deduction", { precision: 14, scale: 2 }).notNull().default("0"),
   bankName: text("bank_name"),
   bankAccountTitle: text("bank_account_title"),
   bankAccountNumber: text("bank_account_number"),
@@ -84,6 +97,19 @@ export const employeeExpenses = pgTable("employee_expenses", {
   accountsNotes: text("accounts_notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Append-only audit trail for employee expense actions (submit/edit/approve/receipt). */
+export const employeeExpenseEvents = pgTable("employee_expense_events", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  expenseId: uuid("expense_id").references(() => employeeExpenses.id, { onDelete: "set null" }),
+  profileId: uuid("profile_id")
+    .notNull()
+    .references(() => profiles.id, { onDelete: "cascade" }),
+  actorId: uuid("actor_id").references(() => profiles.id, { onDelete: "set null" }),
+  action: text("action").notNull(),
+  details: text("details"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
 export const employeeLoansPerks = pgTable("employee_loans_perks", {
@@ -171,6 +197,8 @@ export const payslips = pgTable(
     otherDeductions: numeric("other_deductions", { precision: 14, scale: 2 })
       .notNull()
       .default("0"),
+    extraIncome: numeric("extra_income", { precision: 14, scale: 2 }).notNull().default("0"),
+    monthlyBonus: numeric("monthly_bonus", { precision: 14, scale: 2 }).notNull().default("0"),
     netPay: numeric("net_pay", { precision: 14, scale: 2 }).notNull().default("0"),
     notes: text("notes"),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),

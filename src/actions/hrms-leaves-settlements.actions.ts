@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { db } from "@/db";
@@ -91,9 +91,42 @@ export async function submitLeaveRequestAction(input: {
       throw new Error("Validation: End date cannot be before start date.");
     }
 
+    const leaveTypeKey = parsed.leaveType.toLowerCase();
+    const policy = await db.query.leavePolicies.findFirst({
+      where: eq(leavePolicies.leaveType, leaveTypeKey),
+      columns: { annualQuota: true },
+    });
+
+    if (policy) {
+      const year = Number(parsed.startDate.slice(0, 4));
+      const existingRequests = await db
+        .select({
+          startDate: leaveRequests.startDate,
+          days: leaveRequests.days,
+          status: leaveRequests.status,
+        })
+        .from(leaveRequests)
+        .where(
+          and(
+            eq(leaveRequests.profileId, session.profileId),
+            eq(leaveRequests.leaveType, leaveTypeKey),
+            inArray(leaveRequests.status, ["pending", "approved"]),
+          ),
+        );
+      const usedDays = existingRequests
+        .filter((r) => Number(String(r.startDate).slice(0, 4)) === year)
+        .reduce((sum, r) => sum + Number(r.days || 0), 0);
+      const remaining = policy.annualQuota - usedDays;
+      if (parsed.days > remaining) {
+        throw new Error(
+          `Validation: ${leaveTypeKey} leave quota exceeded. Remaining balance is ${Math.max(0, remaining)} day(s) for ${year}.`,
+        );
+      }
+    }
+
     await db.insert(leaveRequests).values({
       profileId: session.profileId,
-      leaveType: parsed.leaveType.toLowerCase(),
+      leaveType: leaveTypeKey,
       startDate: parsed.startDate,
       endDate: parsed.endDate,
       days: String(parsed.days),

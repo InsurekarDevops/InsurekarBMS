@@ -4,7 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
-import { employeeDependents, employeeDocuments, profiles } from "@/db/schema";
+import { employeeDependents, employeeDocuments, employeeProfiles, profiles } from "@/db/schema";
 import { assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
@@ -22,6 +22,18 @@ const DateOnlySchema = z
   .optional()
   .nullable();
 
+const OptMoney = z
+  .string()
+  .trim()
+  .refine((v) => {
+    try {
+      const n = Number(v || "0");
+      return Number.isFinite(n) && n >= 0;
+    } catch {
+      return false;
+    }
+  }, "Validation: Amount must be a non-negative number.");
+
 const UpdateProfileDetailsSchema = z.object({
   profileId: z.string().uuid(),
   fullName: z.string().trim().min(1, "Validation: Full name is required"),
@@ -35,6 +47,18 @@ const UpdateProfileDetailsSchema = z.object({
   dateOfBirth: DateOnlySchema,
   address: z.string().trim().max(400).optional().nullable(),
   emergencyContact: z.string().trim().max(120).optional().nullable(),
+  station: z.string().trim().max(120).optional().nullable(),
+  bankName: z.string().trim().max(120).optional().nullable(),
+  bankAccountTitle: z.string().trim().max(160).optional().nullable(),
+  bankAccountNumber: z.string().trim().max(60).optional().nullable(),
+  bankIban: z.string().trim().max(60).optional().nullable(),
+  baseSalary: OptMoney.optional(),
+  medicalAllowance: OptMoney.optional(),
+  fuelAllowance: OptMoney.optional(),
+  foodAccommodationAllowance: OptMoney.optional(),
+  eobiDeduction: OptMoney.optional(),
+  taxDeduction: OptMoney.optional(),
+  pfDeduction: OptMoney.optional(),
 });
 
 export async function updateEmployeeProfileDetailsAction(
@@ -61,6 +85,78 @@ export async function updateEmployeeProfileDetailsAction(
         updatedAt: new Date(),
       })
       .where(eq(profiles.id, parsed.profileId));
+
+    const hasHrFields =
+      parsed.station !== undefined ||
+      parsed.bankName !== undefined ||
+      parsed.bankAccountTitle !== undefined ||
+      parsed.bankAccountNumber !== undefined ||
+      parsed.bankIban !== undefined ||
+      parsed.baseSalary !== undefined ||
+      parsed.medicalAllowance !== undefined ||
+      parsed.fuelAllowance !== undefined ||
+      parsed.foodAccommodationAllowance !== undefined ||
+      parsed.eobiDeduction !== undefined ||
+      parsed.taxDeduction !== undefined ||
+      parsed.pfDeduction !== undefined;
+
+    if (hasHrFields) {
+      const existing = await db.query.employeeProfiles.findFirst({
+        where: eq(employeeProfiles.profileId, parsed.profileId),
+        columns: { id: true },
+      });
+      const patch = {
+        ...(parsed.station !== undefined ? { station: parsed.station || null } : {}),
+        ...(parsed.bankName !== undefined ? { bankName: parsed.bankName || null } : {}),
+        ...(parsed.bankAccountTitle !== undefined
+          ? { bankAccountTitle: parsed.bankAccountTitle || null }
+          : {}),
+        ...(parsed.bankAccountNumber !== undefined
+          ? { bankAccountNumber: parsed.bankAccountNumber || null }
+          : {}),
+        ...(parsed.bankIban !== undefined ? { bankIban: parsed.bankIban || null } : {}),
+        ...(parsed.baseSalary !== undefined ? { baseSalary: parsed.baseSalary || "0" } : {}),
+        ...(parsed.medicalAllowance !== undefined
+          ? { medicalAllowance: parsed.medicalAllowance || "0" }
+          : {}),
+        ...(parsed.fuelAllowance !== undefined
+          ? { fuelAllowance: parsed.fuelAllowance || "0" }
+          : {}),
+        ...(parsed.foodAccommodationAllowance !== undefined
+          ? { foodAccommodationAllowance: parsed.foodAccommodationAllowance || "0" }
+          : {}),
+        ...(parsed.eobiDeduction !== undefined
+          ? { eobiDeduction: parsed.eobiDeduction || "0" }
+          : {}),
+        ...(parsed.taxDeduction !== undefined
+          ? { taxDeduction: parsed.taxDeduction || "0" }
+          : {}),
+        ...(parsed.pfDeduction !== undefined ? { pfDeduction: parsed.pfDeduction || "0" } : {}),
+        updatedAt: new Date(),
+      };
+      if (existing) {
+        await db
+          .update(employeeProfiles)
+          .set(patch)
+          .where(eq(employeeProfiles.id, existing.id));
+      } else {
+        await db.insert(employeeProfiles).values({
+          profileId: parsed.profileId,
+          baseSalary: parsed.baseSalary || "0",
+          medicalAllowance: parsed.medicalAllowance || "0",
+          fuelAllowance: parsed.fuelAllowance || "0",
+          foodAccommodationAllowance: parsed.foodAccommodationAllowance || "0",
+          eobiDeduction: parsed.eobiDeduction || "0",
+          taxDeduction: parsed.taxDeduction || "0",
+          pfDeduction: parsed.pfDeduction || "0",
+          station: parsed.station || null,
+          bankName: parsed.bankName || null,
+          bankAccountTitle: parsed.bankAccountTitle || null,
+          bankAccountNumber: parsed.bankAccountNumber || null,
+          bankIban: parsed.bankIban || null,
+        });
+      }
+    }
 
     revalidatePath(`/users/${parsed.profileId}`);
     revalidatePath("/users");
@@ -166,6 +262,8 @@ const AddDependentSchema = z.object({
   cnicNumber: z.string().trim().max(30).optional().nullable(),
   dateOfBirth: DateOnlySchema,
   phone: z.string().trim().max(40).optional().nullable(),
+  emergencyPhone: z.string().trim().max(40).optional().nullable(),
+  isEmergencyContact: z.boolean().default(false),
   isNominee: z.boolean().default(false),
   nomineeSharePercentage: z.string().default("0"),
 });
@@ -187,6 +285,8 @@ export async function addEmployeeDependentAction(input: z.infer<typeof AddDepend
         cnicNumber: parsed.cnicNumber || null,
         dateOfBirth: parsed.dateOfBirth || null,
         phone: parsed.phone || null,
+        emergencyPhone: parsed.emergencyPhone || null,
+        isEmergencyContact: parsed.isEmergencyContact,
         isNominee: parsed.isNominee,
         nomineeSharePercentage: share,
       })
