@@ -885,6 +885,7 @@ const UpdateDealStageSchema = z.object({
     .optional()
     .nullable(),
   paymentMode: z.string().trim().optional().nullable(),
+  paymentDestination: z.enum(["company", "insurance_company"]).optional().nullable(),
   transactionReference: z.string().trim().optional().nullable(),
   paymentRemarks: z.string().trim().optional().nullable(),
   lostReason: z.string().trim().max(500).optional().nullable(),
@@ -903,13 +904,13 @@ const UpdateDealStageSchema = z.object({
   commissionPercentage: z
     .string()
     .trim()
-    .regex(/^\d+(\.\d{1,3})?$/)
+    .regex(/^\d+(\.\d{1,4})?$/)
     .optional()
     .nullable(),
   marketingBudgetPercentage: z
     .string()
     .trim()
-    .regex(/^\d+(\.\d{1,3})?$/)
+    .regex(/^\d+(\.\d{1,4})?$/)
     .optional()
     .nullable(),
   loading: z
@@ -997,6 +998,8 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
       patch.wonDate = wonDate;
       patch.paymentReceiveDate = wonDate;
       patch.paymentMode = mode;
+      patch.paymentDestination =
+        parsed.paymentDestination ?? existing.paymentDestination ?? "company";
       patch.transactionReference = ref;
       if (parsed.paymentRemarks !== undefined) {
         patch.paymentRemarks = parsed.paymentRemarks;
@@ -1243,6 +1246,7 @@ const UpdateDealDetailsSchema = z.object({
   loading: MoneyStringSchema.default("0"),
   b2bCommission: MoneyStringSchema.default("0"),
   b2bTakerName: z.string().trim().max(200).optional().nullable(),
+  paymentDestination: z.enum(["company", "insurance_company"]).optional().nullable(),
   notes: z.string().trim().max(2000).optional().nullable(),
 });
 
@@ -1359,6 +1363,7 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
         loading: loading.toFixed(2),
         b2bCommission: b2bComm.toFixed(2),
         b2bTakerName: parsed.b2bTakerName || null,
+        paymentDestination: parsed.paymentDestination ?? existing.paymentDestination,
         notes: parsed.notes || null,
         updatedAt: new Date(),
       })

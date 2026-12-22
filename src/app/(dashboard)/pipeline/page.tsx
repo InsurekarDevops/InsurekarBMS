@@ -83,6 +83,7 @@ export default async function PipelinePage() {
         loading: Number(d.loading || 0),
         b2bCommission: Number(d.b2bCommission || 0),
         b2bTakerName: d.b2bTakerName,
+        paymentDestination: d.paymentDestination,
       }))}
       users={profileRows.map((p) => ({
         id: p.id,

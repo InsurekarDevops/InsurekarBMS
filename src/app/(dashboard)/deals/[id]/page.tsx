@@ -452,7 +452,10 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         wonDate: toDateInput(deal.wonDate) || null,
         lostReason: deal.lostReason ?? null,
         city: deal.city ?? null,
+        paymentDestination:
+          deal.paymentDestination === "insurance_company" ? "insurance_company" : "company",
         paymentMode: deal.paymentMode ?? null,
+        paymentReceiveDate: toDateInput(deal.paymentReceiveDate) || null,
         transactionReference: deal.transactionReference ?? null,
         paymentRemarks: deal.paymentRemarks ?? null,
         isWon: !!deal.stageId && stages.some((s) => s.id === deal.stageId && s.isWon),

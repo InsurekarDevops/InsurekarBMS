@@ -14,7 +14,10 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "db:migrate": "node scripts/db/migrate.mjs",
-    "db:migrate:dry": "node scripts/db/migrate.mjs --dry-run"
+    "db:migrate:dry": "node scripts/db/migrate.mjs --dry-run",
+    "db:sync": "node scripts/db/sync-legacy.mjs",
+    "db:sync:apply": "node scripts/db/sync-legacy.mjs --apply",
+    "db:sync:fast": "node scripts/db/sync-legacy.mjs --apply --skip-storage"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1184.0",

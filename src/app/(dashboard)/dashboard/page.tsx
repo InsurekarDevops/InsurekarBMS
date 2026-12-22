@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, notInArray, count } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { unstable_cache } from "next/cache";
 import Decimal from "decimal.js";
 import { db, withDbRetry } from "@/db";
@@ -9,6 +10,7 @@ import {
   dealStages,
   deals,
   insuranceCompanies,
+  insuranceTypes,
   profiles,
   tickets,
   userTargets,
@@ -40,6 +42,9 @@ export const dynamic = "force-dynamic";
  * `revalidatePath("/dashboard")` + `revalidateTag("dashboard")` to invalidate
  * it after writes.
  */
+const assignedDoProfile = alias(profiles, "dashboard_assigned_do");
+const teamLeadProfile = alias(profiles, "dashboard_team_lead");
+
 const loadDashboardData = unstable_cache(
   async (scope: ServerVisibilityScope) => {
     // Bounded so a pooler hiccup fails in seconds with a labelled log line
@@ -50,7 +55,7 @@ const loadDashboardData = unstable_cache(
       timeoutMs: 12_000,
     });
   },
-  ["dashboard-dataset-v2"],
+  ["dashboard-dataset-v3"],
   { revalidate: 30, tags: ["dashboard"] },
 );
 
@@ -74,17 +79,27 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
         b2bCommission: deals.b2bCommission,
         totalIncome: deals.totalIncome,
         stageId: deals.stageId,
+        clientCompanyName: clients.companyName,
+        clientFullName: clients.fullName,
         insuranceCompanyId: deals.insuranceCompanyId,
+        insuranceTypeName: insuranceTypes.name,
+        policyStartDate: deals.policyStartDate,
         policyEndDate: deals.policyEndDate,
         renewalDate: deals.renewalDate,
         paymentSchedule: deals.paymentSchedule,
         paymentReceiveDate: deals.paymentReceiveDate,
         assignedDoId: deals.assignedDoId,
+        assignedDoName: assignedDoProfile.fullName,
         teamLeadId: deals.teamLeadId,
+        teamLeadName: teamLeadProfile.fullName,
         teamId: deals.teamId,
         createdAt: deals.createdAt,
       })
       .from(deals)
+      .leftJoin(clients, eq(deals.clientId, clients.id))
+      .leftJoin(insuranceTypes, eq(deals.insuranceTypeId, insuranceTypes.id))
+      .leftJoin(assignedDoProfile, eq(deals.assignedDoId, assignedDoProfile.id))
+      .leftJoin(teamLeadProfile, eq(deals.teamLeadId, teamLeadProfile.id))
       .where(whereClause)
       .orderBy(desc(deals.createdAt)),
     // Installments are fetched with the same visibility scope in one query.
@@ -236,9 +251,12 @@ export default async function DashboardPage() {
     b2bCommission: d.b2bCommission,
     totalIncome: d.totalIncome,
     stageId: d.stageId,
+    clientName: d.clientCompanyName || d.clientFullName || "—",
     insuranceCompanyName: d.insuranceCompanyId
       ? (insurerMap.get(d.insuranceCompanyId) ?? "Unassigned")
       : "Unassigned",
+    insuranceTypeName: d.insuranceTypeName ?? "—",
+    policyStartDate: toDateInput(d.policyStartDate) || null,
     policyEndDate: toDateInput(d.policyEndDate) || null,
     renewalDate: toDateInput(d.renewalDate) || null,
     isWon: !!d.stageId && wonSet.has(d.stageId),
@@ -246,7 +264,9 @@ export default async function DashboardPage() {
     paymentSchedule: d.paymentSchedule,
     paymentReceiveDate: toDateInput(d.paymentReceiveDate) || null,
     assignedDoId: d.assignedDoId,
+    assignedDoName: d.assignedDoName || "—",
     teamLeadId: d.teamLeadId,
+    teamLeadName: d.teamLeadName || "—",
     teamId: d.teamId,
     createdAt:
       d.createdAt instanceof Date

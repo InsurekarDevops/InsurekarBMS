@@ -157,7 +157,9 @@ interface DealInfo {
   wonDate?: string | null;
   lostReason?: string | null;
   city?: string | null;
+  paymentDestination?: "company" | "insurance_company" | null;
   paymentMode?: string | null;
+  paymentReceiveDate?: string | null;
   transactionReference?: string | null;
   paymentRemarks?: string | null;
   isWon?: boolean;
@@ -350,6 +352,9 @@ export function DealDetailClient({
   const [wonDialogStageId, setWonDialogStageId] = useState<string | null>(null);
   const [wonDateInput, setWonDateInput] = useState(deal.wonDate ?? todayInKarachi());
   const [wonPayMode, setWonPayMode] = useState(deal.paymentMode ?? "");
+  const [wonPayDestination, setWonPayDestination] = useState<"company" | "insurance_company">(
+    deal.paymentDestination === "insurance_company" ? "insurance_company" : "company",
+  );
   const [wonTxnRef, setWonTxnRef] = useState(deal.transactionReference ?? "");
   const [wonRemarks, setWonRemarks] = useState(deal.paymentRemarks ?? "");
   const [wonGross, setWonGross] = useState(deal.grossPremium ?? "");
@@ -447,6 +452,7 @@ export function DealDetailClient({
       stageId: wonDialogStageId,
       wonDate: wonDateInput,
       paymentMode: wonPayMode,
+      paymentDestination: wonPayDestination,
       transactionReference: wonTxnRef,
       paymentRemarks: wonRemarks,
       grossPremium: canManage ? wonGross || undefined : undefined,
@@ -709,6 +715,8 @@ export function DealDetailClient({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-1">
               <InfoPair label="Cover Note #" value={deal.coverNoteNumber || "—"} />
               <InfoPair label="Policy #" value={deal.policyNumber || "—"} />
+              <InfoPair label="Client" value={deal.clientName} />
+              <InfoPair label="Insurance Company" value={deal.companyName} />
               <InfoPair
                 label="Deal Type"
                 value={
@@ -717,7 +725,6 @@ export function DealDetailClient({
                   </Badge>
                 }
               />
-              <InfoPair label="Insurance Company" value={deal.companyName} />
               <InfoPair label="Product" value={deal.typeName} />
               <InfoPair
                 label="Conventional / Takaful"
@@ -725,12 +732,26 @@ export function DealDetailClient({
               />
               <InfoPair label="Source" value={deal.sourceName} />
               <InfoPair label="Stage" value={deal.stageName} />
-              <InfoPair label="Assigned DO" value={deal.doName} />
               <InfoPair label="Team" value={deal.teamName} />
+              <InfoPair label="Assigned DO" value={deal.doName} />
+              <InfoPair label="Team Lead" value={deal.teamLeadName} />
               <InfoPair label="Deal Date" value={fmtDate(deal.dealDate)} />
               <InfoPair label="Policy Start" value={fmtDate(deal.policyStartDate)} />
               <InfoPair label="Policy End" value={fmtDate(deal.policyEndDate)} />
+              <InfoPair label="Renewal Date" value={fmtDate(deal.renewalDate)} />
               <InfoPair label="Gross Premium" value={fmtPKR(totalGrossDisplay.toNumber())} />
+              <InfoPair label="Net Premium" value={fmtPKR(recognized.net.toNumber())} />
+              <InfoPair
+                label="Payment Destination"
+                value={
+                  deal.paymentDestination === "insurance_company"
+                    ? "Insurance Company"
+                    : "Own Account"
+                }
+              />
+              <InfoPair label="Payment Mode" value={deal.paymentMode || "—"} />
+              <InfoPair label="Payment Date" value={fmtDate(deal.paymentReceiveDate)} />
+              <InfoPair label="Transaction Reference" value={deal.transactionReference || "—"} />
               <InfoPair label="City" value={deal.city || "—"} />
               {deal.lostReason && <InfoPair label="Lost Reason" value={deal.lostReason} />}
             </div>
@@ -1401,10 +1422,9 @@ export function DealDetailClient({
       >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Mark Deal Won — Payment Details</DialogTitle>
+            <DialogTitle>Premium &amp; Commission Details — {deal.dealNumber}</DialogTitle>
             <DialogDescription>
-              Won Date defaults to today (editable). Payment Mode and Transaction Reference are
-              required.
+              Enter these details to mark the deal as Won. Cancelling keeps the current stage.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-2">
@@ -1424,6 +1444,23 @@ export function DealDetailClient({
                   <SelectItem value="Cash">Cash</SelectItem>
                   <SelectItem value="Pay Order">Pay Order</SelectItem>
                   <SelectItem value="Online Payment">Online Payment</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Payment Destination *</Label>
+              <Select
+                value={wonPayDestination}
+                onValueChange={(v) =>
+                  setWonPayDestination(v as "company" | "insurance_company")
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Select destination..." />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="company">Own Account</SelectItem>
+                  <SelectItem value="insurance_company">Insurance Company</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -1515,7 +1552,7 @@ export function DealDetailClient({
               onClick={confirmWonStage}
               disabled={stageBusy || (canManage && !(Number(wonGross) > 0))}
             >
-              {stageBusy ? "Saving..." : "Confirm Won"}
+              {stageBusy ? "Saving..." : "Save & Mark Won"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1767,6 +1804,9 @@ function EditDealDialog({
   const [doId, setDoId] = useState(deal.assignedDoId ?? "");
   const [tlId, setTlId] = useState(deal.teamLeadId ?? "");
   const [teamId, setTeamId] = useState(deal.teamId ?? "");
+  const [paymentDestination, setPaymentDestination] = useState<"company" | "insurance_company">(
+    deal.paymentDestination === "insurance_company" ? "insurance_company" : "company",
+  );
   const [startDate, setStartDate] = useState(deal.policyStartDate ?? "");
   const [endDate, setEndDate] = useState(deal.policyEndDate ?? "");
   const [renewalDate, setRenewalDate] = useState(deal.renewalDate ?? "");
@@ -1804,6 +1844,7 @@ function EditDealDialog({
       loading: loading.trim() || "0",
       b2bCommission: b2bComm.trim() || "0",
       b2bTakerName: b2bTaker || null,
+      paymentDestination,
       notes: notes || null,
     });
     setBusy(false);
@@ -1912,6 +1953,23 @@ function EditDealDialog({
             <div className="space-y-1.5">
               <Label>B2B Taker Name</Label>
               <Input value={b2bTaker} onChange={(e) => setB2bTaker(e.target.value)} />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Payment Destination</Label>
+              <Select
+                value={paymentDestination}
+                onValueChange={(v) =>
+                  setPaymentDestination(v as "company" | "insurance_company")
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="company">Own Account</SelectItem>
+                  <SelectItem value="insurance_company">Insurance Company</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label>Policy Start</Label>

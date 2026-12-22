@@ -25,7 +25,7 @@ import {
   type InsurerChartPoint,
   type MonthlyChartPoint,
 } from "@/components/dashboard/DashboardCharts";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { TableExportButton } from "@/components/shared/TableExportButton";
 import { NotificationBell } from "@/components/notifications/NotificationBell";
 import {
@@ -48,11 +48,16 @@ export interface DashboardDealRow extends FinancialDealInput {
   dealNumber: string;
   dealType: "fresh" | "renewal";
   stageId: string | null;
+  clientName: string;
   insuranceCompanyName: string;
+  insuranceTypeName: string;
+  policyStartDate: string | null;
   policyEndDate: string | null;
   renewalDate?: string | null;
   assignedDoId: string | null;
+  assignedDoName: string;
   teamLeadId: string | null;
+  teamLeadName: string;
   teamId: string | null;
   paymentReceiveDate?: string | null;
   createdAt: string;
@@ -135,6 +140,21 @@ function computeDealOutstanding(
   return new Decimal(0);
 }
 
+function computeDealPaid(
+  deal: DashboardDealRow,
+  insts: FinancialInstallmentInput[],
+): Decimal {
+  if (deal.isLost) return new Decimal(0);
+  if (insts.length > 0) {
+    let sum = new Decimal(0);
+    for (const inst of insts) {
+      sum = sum.plus(installmentCollected(inst));
+    }
+    return sum;
+  }
+  return deal.isWon ? new Decimal(deal.grossPremium ?? 0) : new Decimal(0);
+}
+
 export function DashboardClient({
   role,
   currentUserId,
@@ -207,6 +227,23 @@ export function DashboardClient({
       })),
     ];
   }, []);
+
+  const stageNameMap = useMemo(() => {
+    return new Map(stages.map((s) => [s.id, s.name]));
+  }, [stages]);
+
+  const periodLabel = useMemo(() => {
+    const yearPart = selectedYear === "all" ? "All years" : selectedYear;
+    if (periodMode === "quarter") {
+      return selectedQuarter === "all"
+        ? `${yearPart} · All quarters`
+        : `${yearPart} · ${selectedQuarter}`;
+    }
+    if (selectedMonth !== "all") {
+      return `${yearPart} · ${MONTH_NAMES[Number(selectedMonth)]}`;
+    }
+    return yearPart;
+  }, [periodMode, selectedYear, selectedMonth, selectedQuarter]);
 
   const productionScope = useMemo<ProductionScope>(() => {
     if (role === "do") {
@@ -307,7 +344,13 @@ export function DashboardClient({
         const matching = subset.filter((d) => d.stageId === st.id);
         let sum = new Decimal(0);
         for (const d of matching) {
-          sum = sum.plus(new Decimal(d.grossPremium ?? 0));
+          sum = sum.plus(
+            st.isWon
+              ? new Decimal(d.taggedPremium ?? 0).times(
+                  planCollectedRatio(installmentsMap.get(d.id) ?? []),
+                )
+              : new Decimal(d.grossPremium ?? 0),
+          );
         }
         return {
           ...st,
@@ -1064,12 +1107,7 @@ export function DashboardClient({
       </Dialog>
 
       <Dialog open={Boolean(drillDown)} onOpenChange={(open) => !open && setDrillDown(null)}>
-        <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>
-              {drillDown?.rowTitle} · {drillDown?.stageName}
-            </DialogTitle>
-          </DialogHeader>
+        <DialogContent className="max-w-[95vw] sm:max-w-[1200px] max-h-[85vh] overflow-hidden">
           {(() => {
             if (!drillDown) return null;
             const list = filteredDeals.filter((d) => {
@@ -1081,65 +1119,156 @@ export function DashboardClient({
               }
               return d.stageId === drillDown.stageId;
             });
-            if (list.length === 0) {
-              return (
-                <p className="py-6 text-center text-sm text-muted-foreground">
-                  No deals in this metric for the selected filters.
-                </p>
-              );
-            }
+            const drillTotal = list.reduce((sum, d) => {
+              if (drillDown.stageId === "__outstanding__") {
+                return sum.plus(computeDealOutstanding(d, installmentsMap.get(d.id) ?? []));
+              }
+              if (d.isWon) {
+                return sum.plus(
+                  new Decimal(d.taggedPremium ?? 0).times(
+                    planCollectedRatio(installmentsMap.get(d.id) ?? []),
+                  ),
+                );
+              }
+              return sum.plus(new Decimal(d.grossPremium ?? 0));
+            }, new Decimal(0));
             return (
-              <div className="border rounded-md overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead className="bg-muted/50">
-                    <tr>
-                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Deal
-                      </th>
-                      <th className="text-left p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Type
-                      </th>
-                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Gross
-                      </th>
-                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Net
-                      </th>
-                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Tagged
-                      </th>
-                      <th className="text-right p-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                        Deal Date
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {list.map((d) => (
-                      <tr key={d.id} className="border-t hover:bg-muted/30">
-                        <td className="p-2 font-medium">
-                          <Link href={`/deals/${d.id}`} className="text-primary hover:underline">
-                            {d.dealNumber}
-                          </Link>
-                        </td>
-                        <td className="p-2 capitalize">{d.dealType}</td>
-                        <td className="p-2 text-right">{fmtPKR(Number(d.grossPremium || 0))}</td>
-                        <td className="p-2 text-right">{fmtPKR(Number(d.netPremium || 0))}</td>
-                        <td className="p-2 text-right">
-                          {fmtPKR(
-                            d.isWon
-                              ? Number(d.taggedPremium || 0) *
-                                  planCollectedRatio(installmentsMap.get(d.id) ?? []).toNumber()
-                              : 0,
-                          )}
-                        </td>
-                        <td className="p-2 text-right">
-                          {new Date(d.createdAt).toLocaleDateString()}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {drillDown.rowTitle} · {drillDown.stageName}
+                  </DialogTitle>
+                  <DialogDescription>
+                    {periodLabel} · {fmtPKR(drillTotal.toNumber())} · {list.length}{" "}
+                    {list.length === 1 ? "deal" : "deals"}
+                  </DialogDescription>
+                </DialogHeader>
+                {list.length === 0 ? (
+                  <p className="py-6 text-center text-sm text-muted-foreground">
+                    No deals in this metric for the selected filters.
+                  </p>
+                ) : (
+                  <div className="max-h-[65vh] overflow-auto rounded-md border">
+                    <table className="w-full text-xs">
+                      <thead className="sticky top-0 bg-muted/60">
+                        <tr className="text-left">
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Deal
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Client
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Type
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Assigned
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Team Lead
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Insurer
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Product
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Stage
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 text-right font-medium text-muted-foreground">
+                            Gross
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 text-right font-medium text-muted-foreground">
+                            Net
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 text-right font-medium text-muted-foreground">
+                            Tagged
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 text-right font-medium text-muted-foreground">
+                            Paid
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 text-right font-medium text-muted-foreground">
+                            Outstanding
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Deal Date
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Policy Date
+                          </th>
+                          <th className="whitespace-nowrap px-2 py-2 font-medium text-muted-foreground">
+                            Payment Date
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {list.map((d) => {
+                          const insts = installmentsMap.get(d.id) ?? [];
+                          return (
+                            <tr key={d.id} className="border-t hover:bg-muted/30">
+                              <td className="whitespace-nowrap px-2 py-1.5 font-medium">
+                                <Link
+                                  href={`/deals/${d.id}`}
+                                  className="text-primary hover:underline"
+                                >
+                                  {d.dealNumber}
+                                </Link>
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5">{d.clientName}</td>
+                              <td className="whitespace-nowrap px-2 py-1.5 capitalize">
+                                {d.dealType}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5">
+                                {d.assignedDoName}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5">{d.teamLeadName}</td>
+                              <td className="whitespace-nowrap px-2 py-1.5">
+                                {d.insuranceCompanyName}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5">
+                                {d.insuranceTypeName}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5">
+                                {d.stageId ? (stageNameMap.get(d.stageId) ?? "—") : "—"}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">
+                                {fmtPKR(Number(d.grossPremium || 0))}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">
+                                {fmtPKR(Number(d.netPremium || 0))}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">
+                                {fmtPKR(
+                                  d.isWon
+                                    ? Number(d.taggedPremium || 0) *
+                                        planCollectedRatio(insts).toNumber()
+                                    : 0,
+                                )}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">
+                                {fmtPKR(computeDealPaid(d, insts).toNumber())}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5 text-right tabular-nums text-amber-700 dark:text-amber-400">
+                                {fmtPKR(computeDealOutstanding(d, insts).toNumber())}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5">
+                                {fmtDate(d.createdAt)}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5">
+                                {fmtDate(d.policyStartDate)}
+                              </td>
+                              <td className="whitespace-nowrap px-2 py-1.5">
+                                {fmtDate(d.paymentReceiveDate)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </>
             );
           })()}
         </DialogContent>

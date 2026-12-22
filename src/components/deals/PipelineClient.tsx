@@ -63,6 +63,7 @@ export interface PipelineDeal {
   loading?: number;
   b2bCommission?: number;
   b2bTakerName?: string | null;
+  paymentDestination?: string | null;
 }
 
 const STAGE_COLORS: Record<string, string> = {
@@ -127,6 +128,9 @@ export function PipelineClient({
   } | null>(null);
   const [wonDate, setWonDate] = useState<string>(todayInKarachi());
   const [wonPayMode, setWonPayMode] = useState<string>("Bank Transfer");
+  const [wonPayDestination, setWonPayDestination] = useState<"company" | "insurance_company">(
+    "company",
+  );
   const [wonRef, setWonRef] = useState<string>("");
   const [wonRemarks, setWonRemarks] = useState<string>("");
   const [wonGross, setWonGross] = useState<string>("");
@@ -156,6 +160,9 @@ export function PipelineClient({
     if (looksWon) {
       setWonDate(todayInKarachi());
       setWonPayMode("Bank Transfer");
+      setWonPayDestination(
+        deal.paymentDestination === "insurance_company" ? "insurance_company" : "company",
+      );
       setWonRef("");
       setWonRemarks("");
       setWonGross(deal.grossPremium ? String(deal.grossPremium) : "");
@@ -774,6 +781,19 @@ export function PipelineClient({
               />
             </div>
             <div className="space-y-1.5">
+              <Label>Payment Destination</Label>
+              <SearchableSelect
+                options={[
+                  { value: "company", label: "Own Account" },
+                  { value: "insurance_company", label: "Insurance Company" },
+                ]}
+                value={wonPayDestination}
+                onValueChange={(v) =>
+                  setWonPayDestination(v as "company" | "insurance_company")
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
               <Label>Transaction / Cheque Reference</Label>
               <Input
                 value={wonRef}
@@ -878,6 +898,7 @@ export function PipelineClient({
                       stageId: wonPrompt.stage.id,
                       wonDate,
                       paymentMode: wonPayMode,
+                      paymentDestination: wonPayDestination,
                       transactionReference: wonRef.trim(),
                       paymentRemarks: wonRemarks.trim() || null,
                       grossPremium: wonGross || undefined,
