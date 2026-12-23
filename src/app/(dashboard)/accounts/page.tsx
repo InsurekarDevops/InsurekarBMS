@@ -13,6 +13,7 @@ import {
 import { assertAccountsOrAbove } from "@/lib/rbac";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { fmtPKR } from "@/lib/format";
+import { AccountsDashboardCharts } from "@/components/accounts/AccountsDashboardCharts";
 
 export const dynamic = "force-dynamic";
 
@@ -95,7 +96,7 @@ export default async function AccountsDashboardPage() {
         </p>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
         {cards.map((c) => (
           <Card key={c.label}>
             <CardHeader className="pb-2">
@@ -105,6 +106,18 @@ export default async function AccountsDashboardPage() {
           </Card>
         ))}
       </div>
+
+      <AccountsDashboardCharts
+        totalReceivable={Number(totalReceivable.toFixed(2))}
+        outstandingReceivable={Number(outstandingReceivable.toFixed(2))}
+        totalCollections={Number(totalCollections.toFixed(2))}
+        totalPayables={Number(totalPayables.toFixed(2))}
+        outstandingPayables={Number(outstandingPayables.toFixed(2))}
+        totalTax={Number(totalTax.toFixed(2))}
+        paidInstallments={Number(paidInstallments.toFixed(2))}
+        pendingInstallments={Number(pendingInstallments.toFixed(2))}
+        totalExpenses={Number(totalExpenses.toFixed(2))}
+      />
     </div>
   );
 }
