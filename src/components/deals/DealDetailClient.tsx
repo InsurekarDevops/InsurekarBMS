@@ -745,8 +745,8 @@ export function DealDetailClient({
                 label="Payment Destination"
                 value={
                   deal.paymentDestination === "insurance_company"
-                    ? "Insurance Company"
-                    : "Own Account"
+                    ? "Paid directly to Insurance Company"
+                    : "Paid to Own Account"
                 }
               />
               <InfoPair label="Payment Mode" value={deal.paymentMode || "—"} />

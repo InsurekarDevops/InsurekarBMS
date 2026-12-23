@@ -337,6 +337,8 @@ export function PipelineClient({
           city: d.city || client?.city || "—",
           premium: Number(d.grossPremium || 0),
           taggedPremium: Number(d.taggedPremium || 0),
+          paymentDestination:
+            d.paymentDestination === "insurance_company" ? "Insurance Company" : "Own Account",
           remarksCount: dealRemarks.length,
           latestRemark,
         };
@@ -349,6 +351,9 @@ export function PipelineClient({
     const dealRemarks = remarksByDeal.get(d.id) ?? [];
     const city = d.city || client?.city || "—";
     const isRenewal = d.dealType === "renewal";
+    const isWonDeal = Boolean(d.stageId && wonStageIds.has(d.stageId));
+    const paymentDestinationLabel =
+      d.paymentDestination === "insurance_company" ? "Insurance Company" : "Own Account";
     return (
       <div
         key={d.id}
@@ -387,9 +392,24 @@ export function PipelineClient({
             </div>
           </div>
 
-          {/* Line 3: Amount */}
-          <div className="text-sm font-semibold tabular-nums text-foreground">
-            {fmtPKR(getAmt(d))}
+          {/* Line 3: Amount (Won shows recognised Tagged Premium) + payment destination */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="min-w-0">
+              <div className="text-sm font-semibold tabular-nums text-foreground">
+                {fmtPKR(getAmt(d))}
+              </div>
+              {isWonDeal && (
+                <div className="text-[10px] leading-tight text-muted-foreground">
+                  Tagged Premium
+                </div>
+              )}
+            </div>
+            <Badge
+              variant="outline"
+              className="shrink-0 text-[10px] px-1.5 py-0 font-normal text-muted-foreground"
+            >
+              {paymentDestinationLabel}
+            </Badge>
           </div>
         </Link>
 
@@ -441,6 +461,7 @@ export function PipelineClient({
               { key: "city", header: "City", width: 16 },
               { key: "premium", header: "Gross Premium (PKR)", width: 18 },
               { key: "taggedPremium", header: "Tagged Premium (PKR)", width: 18 },
+              { key: "paymentDestination", header: "Payment Destination", width: 20 },
               { key: "remarksCount", header: "Remarks Count", width: 14 },
               { key: "latestRemark", header: "Latest Remark", width: 30 },
             ]}

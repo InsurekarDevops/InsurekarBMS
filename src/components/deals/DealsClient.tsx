@@ -371,6 +371,7 @@ export function DealsClient({
                   />
                   <TableHead>Product</TableHead>
                   <TableHead>Insurer</TableHead>
+                  <TableHead>Payment Destination</TableHead>
                   <TableHead>Stage</TableHead>
                   <TableHead>Assigned DO</TableHead>
                   <SortableHead
@@ -420,6 +421,11 @@ export function DealsClient({
                         {d.insuranceTypeName}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{d.companyName}</TableCell>
+                      <TableCell className="text-muted-foreground whitespace-nowrap">
+                        {d.paymentDestination === "insurance_company"
+                          ? "Insurance Company"
+                          : "Own Account"}
+                      </TableCell>
                       <TableCell>
                         <StatusBadge status={d.stageName} />
                       </TableCell>
@@ -469,7 +475,7 @@ export function DealsClient({
                 })}
                 {filtered.length === 0 && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={11} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={12} className="text-center py-12 text-muted-foreground">
                       {hasDealFilters(filters) || (totalCount ?? 0) > 0
                         ? "No deals match your filters."
                         : "No deals yet — create the first one."}
