@@ -146,12 +146,12 @@ function dealEffectiveDate(deal: OpsReportDeal): string {
   return (deal.dealDate || deal.createdAt || "").slice(0, 10);
 }
 
-/** Sheet formula: Net Commission + Net Marketing Budget + Loading - B2B DO Commission */
+/** Target formula: Net Commission + Net Marketing Budget + Loading + B2B DO Commission */
 function sheetIncome(deal: OpsReportDeal): Decimal {
   return d(deal.commissionAfterTax)
     .plus(d(deal.marketingAfterTax))
     .plus(d(deal.loading))
-    .minus(d(deal.b2bCommission));
+    .plus(d(deal.b2bCommission));
 }
 
 export function OpsReportsClient({

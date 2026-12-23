@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import Decimal from "decimal.js";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { ArrowLeft, Building2, Eye, FileText, Mail, MapPin, Phone, Ticket, User } from "lucide-react";
 import { db } from "@/db";
@@ -13,7 +14,7 @@ import {
   tickets,
 } from "@/db/schema";
 import { buildClientScopeWhere } from "@/db/queries/clients.queries";
-import { buildDealScopeWhere } from "@/db/queries/deals.queries";
+import { buildDealScopeWhere, getDealPlanRatios } from "@/db/queries/deals.queries";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
@@ -72,7 +73,12 @@ export default async function ClientDetailPage({
       .orderBy(desc(tickets.createdAt))
       .limit(25),
     db
-      .select({ id: dealStages.id, name: dealStages.name, isWon: dealStages.isWon })
+      .select({
+        id: dealStages.id,
+        name: dealStages.name,
+        isWon: dealStages.isWon,
+        isLost: dealStages.isLost,
+      })
       .from(dealStages),
     db.select({ id: insuranceCompanies.id, name: insuranceCompanies.name }).from(insuranceCompanies),
     db.select({ id: insuranceTypes.id, name: insuranceTypes.name }).from(insuranceTypes),
@@ -87,8 +93,23 @@ export default async function ClientDetailPage({
   const staffMap = new Map(staffRows.map((p) => [p.id, p.fullName || p.email]));
 
   const wonDeals = clientDeals.filter((d) => d.stageId && stageMap.get(d.stageId)?.isWon);
-  const totalGross = clientDeals.reduce((sum, d) => sum + (Number(d.grossPremium) || 0), 0);
-  const totalTagged = clientDeals.reduce((sum, d) => sum + (Number(d.taggedPremium) || 0), 0);
+  const nonLostDeals = clientDeals.filter(
+    (d) => !(d.stageId && stageMap.get(d.stageId)?.isLost),
+  );
+  const planRatios = await getDealPlanRatios(nonLostDeals.map((d) => d.id));
+  const totalGross = nonLostDeals.reduce(
+    (sum, d) => sum.plus(new Decimal(d.grossPremium || 0)),
+    new Decimal(0),
+  );
+  // Tagged premium follows the same "tag only when paid" recognition as the
+  // dashboard, pipeline and deals list.
+  const totalTagged = nonLostDeals.reduce(
+    (sum, d) =>
+      sum.plus(
+        new Decimal(d.taggedPremium || 0).times(planRatios.get(d.id) ?? new Decimal(1)),
+      ),
+    new Decimal(0),
+  );
   const displayName = client.companyName || client.fullName || "Client";
 
   return (
@@ -158,7 +179,9 @@ export default async function ClientDetailPage({
             <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Total Gross Premium
             </div>
-            <div className="text-2xl font-semibold tabular-nums mt-1">{fmtPKR(totalGross)}</div>
+            <div className="text-2xl font-semibold tabular-nums mt-1">
+              {fmtPKR(totalGross.toNumber())}
+            </div>
           </CardContent>
         </Card>
         <Card>
@@ -166,7 +189,9 @@ export default async function ClientDetailPage({
             <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
               Total Tagged Premium
             </div>
-            <div className="text-2xl font-semibold tabular-nums mt-1">{fmtPKR(totalTagged)}</div>
+            <div className="text-2xl font-semibold tabular-nums mt-1">
+              {fmtPKR(totalTagged.toNumber())}
+            </div>
           </CardContent>
         </Card>
       </div>

@@ -58,6 +58,11 @@ export const NOTIFICATION_TYPE_META = {
     group: "System",
     href: "/dashboard",
   },
+  manual: {
+    label: "Notification",
+    group: "System",
+    href: "/dashboard",
+  },
 } as const;
 
 export type NotificationType = keyof typeof NOTIFICATION_TYPE_META;

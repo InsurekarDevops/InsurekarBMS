@@ -308,7 +308,9 @@ export async function getPaginatedDeals(
       b2bCommissionType: d.b2bCommissionType,
       b2bCommission: d.b2bCommission,
       b2bTakerName: d.b2bTakerName,
-      totalIncome: d.totalIncome,
+      totalIncome: new Decimal(d.totalIncome ?? 0)
+        .times(ratios.get(d.id) ?? new Decimal(1))
+        .toFixed(2),
       incomePercentage: d.incomePercentage,
       paymentDestination: d.paymentDestination,
       paymentSchedule: d.paymentSchedule,

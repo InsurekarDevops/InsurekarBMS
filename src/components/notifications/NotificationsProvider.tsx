@@ -38,10 +38,11 @@ import {
   getMyNotificationsAction,
   markAllNotificationsReadAction,
   markNotificationReadAction,
+  markNotificationsReadAction,
 } from "@/actions/notifications.actions";
 
 const FOCUS_THROTTLE_MS = 15_000;
-const POLL_INTERVAL_MS = 60_000;
+const POLL_INTERVAL_MS = 15_000;
 
 interface NotificationsContextValue {
   items: NotificationItem[];
@@ -160,7 +161,12 @@ export function NotificationsProvider({
         setItems(data.items);
         setUnread(data.unread);
         setError(null);
-        if (fresh.length > 0 && soundRef.current) playNotificationChime();
+        if (fresh.length > 0) {
+          if (soundRef.current) playNotificationChime();
+          // A notification sent while the user is online must interrupt them on
+          // whichever page they are currently viewing.
+          setLoginPopupOpen(true);
+        }
       } catch {
         if (mountedRef.current) {
           setLoading(false);
@@ -247,7 +253,29 @@ export function NotificationsProvider({
     setLoginPopupOpen(false);
     markLoginPopupShown(profileId);
     consumeLoginPopupPending();
-  }, [profileId]);
+
+    // Pressing OK acknowledges every unread item shown in the popup. The server
+    // action records one activity-log entry per notification that transitions
+    // to read, so repeated clicks never duplicate history.
+    const shownUnreadIds = itemsRef.current
+      .filter((item) => !item.readAt)
+      .slice(0, 6)
+      .map((item) => item.id);
+    if (shownUnreadIds.length > 0) {
+      const idSet = new Set(shownUnreadIds);
+      const now = new Date().toISOString();
+      setItems((prev) =>
+        prev.map((item) =>
+          idSet.has(item.id) ? { ...item, readAt: item.readAt ?? now } : item,
+        ),
+      );
+      setUnread((prev) => Math.max(0, prev - shownUnreadIds.length));
+      void markNotificationsReadAction(shownUnreadIds).then((res) => {
+        if (res.error) void refresh({ silent: true, force: true });
+        else router.refresh();
+      });
+    }
+  }, [profileId, refresh, router]);
 
   // Show pending reminders once after a fresh login (or the first visit in this
   // browser) when there are unread notifications to review.
@@ -306,12 +334,12 @@ export function NotificationsProvider({
           <DialogHeader className="pr-8 text-left">
             <DialogTitle className="flex items-center gap-2 text-base sm:text-lg">
               <BellRing className="h-4 w-4 shrink-0 text-primary" />
-              Reminders
+              Notifications
             </DialogTitle>
             <DialogDescription>
               {unread > 0
-                ? `You have ${unread} unread notification${unread === 1 ? "" : "s"}. Please review these reminders.`
-                : "Please review these reminders."}
+                ? `You have ${unread} unread notification${unread === 1 ? "" : "s"}. Press OK to acknowledge and close.`
+                : "Please review these notifications."}
             </DialogDescription>
           </DialogHeader>
 
@@ -326,7 +354,6 @@ export function NotificationsProvider({
                   key={item.id}
                   href={item.href || "/dashboard"}
                   onClick={() => {
-                    markRead(item.id);
                     dismissLoginPopup();
                   }}
                   className="block px-3 py-2.5 transition-colors hover:bg-muted/60"

@@ -456,7 +456,9 @@ export function DashboardClient({
         );
         return {
           month: b.label,
-          premium: Number(mMetrics.wonGrossPremium),
+          // Chart covers every non-lost deal (same scope as income below), so
+          // premium uses the all-active total rather than Won-only gross.
+          premium: Number(mMetrics.activeGrossPremium),
           // Same engine as the KPI card: stored total_income (commission and
           // marketing after tax, plus loading and b2b) — not net × comm%.
           income: Number(mMetrics.totalIncome),
@@ -653,7 +655,9 @@ export function DashboardClient({
               taggedPremium:
                 Number(d.taggedPremium || 0) *
                 planCollectedRatio(installmentsMap.get(d.id) ?? []).toNumber(),
-              totalIncome: Number(d.totalIncome || 0),
+              totalIncome:
+                Number(d.totalIncome || 0) *
+                planCollectedRatio(installmentsMap.get(d.id) ?? []).toNumber(),
               policyEndDate: d.policyEndDate ? String(d.policyEndDate).slice(0, 10) : "—",
               renewalDate: d.renewalDate ? String(d.renewalDate).slice(0, 10) : "—",
               createdAt: String(d.createdAt).slice(0, 10),

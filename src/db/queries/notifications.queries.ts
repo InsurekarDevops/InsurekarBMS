@@ -115,20 +115,72 @@ export async function countUnreadNotifications(userId: string, today: string): P
   return Number(row?.total ?? 0);
 }
 
+export interface ReadNotificationRow {
+  id: string;
+  type: string;
+  title: string;
+  body: string | null;
+  href: string | null;
+  entityType: string | null;
+  entityId: string | null;
+}
+
+const readNotificationColumns = {
+  id: notificationsTable.id,
+  type: notificationsTable.type,
+  title: notificationsTable.title,
+  body: notificationsTable.body,
+  href: notificationsTable.href,
+  entityType: notificationsTable.entityType,
+  entityId: notificationsTable.entityId,
+};
+
+/**
+ * Marks one unread notification as read. Only the recipient can mark their own
+ * row, and the `read_at IS NULL` guard means repeated clicks cannot duplicate
+ * the activity-log entry.
+ */
 export async function markNotificationRead(
   userId: string,
   notificationId: string,
-): Promise<boolean> {
+): Promise<ReadNotificationRow | null> {
   const updated = await db
     .update(notificationsTable)
     .set({ readAt: new Date() })
-    .where(and(eq(notificationsTable.id, notificationId), eq(notificationsTable.userId, userId)))
-    .returning({ id: notificationsTable.id });
-  return updated.length > 0;
+    .where(
+      and(
+        eq(notificationsTable.id, notificationId),
+        eq(notificationsTable.userId, userId),
+        isNull(notificationsTable.readAt),
+      ),
+    )
+    .returning(readNotificationColumns);
+  return updated[0] ?? null;
 }
 
-export async function markAllNotificationsRead(userId: string, today: string): Promise<number> {
-  const updated = await db
+export async function markNotificationsRead(
+  userId: string,
+  notificationIds: string[],
+): Promise<ReadNotificationRow[]> {
+  if (notificationIds.length === 0) return [];
+  return db
+    .update(notificationsTable)
+    .set({ readAt: new Date() })
+    .where(
+      and(
+        drizzleInArray(notificationsTable.id, notificationIds),
+        eq(notificationsTable.userId, userId),
+        isNull(notificationsTable.readAt),
+      ),
+    )
+    .returning(readNotificationColumns);
+}
+
+export async function markAllNotificationsRead(
+  userId: string,
+  today: string,
+): Promise<ReadNotificationRow[]> {
+  return db
     .update(notificationsTable)
     .set({ readAt: new Date() })
     .where(
@@ -138,8 +190,7 @@ export async function markAllNotificationsRead(userId: string, today: string): P
         lte(notificationsTable.notifyOn, today),
       ),
     )
-    .returning({ id: notificationsTable.id });
-  return updated.length;
+    .returning(readNotificationColumns);
 }
 
 /** Used when a reminder is completed or reopened. */

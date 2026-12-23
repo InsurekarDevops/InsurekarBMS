@@ -9,7 +9,7 @@ import {
   profiles,
   teams,
 } from "@/db/schema";
-import { buildDealScopeWhere } from "@/db/queries/deals.queries";
+import { buildDealScopeWhere, getDealPlanRatios } from "@/db/queries/deals.queries";
 import { assertTeamLeadOrAbove, getServerVisibilityScope } from "@/lib/rbac";
 import {
   AnalyticsClient,
@@ -86,6 +86,7 @@ export default async function AnalyticsPage() {
       db.select({ id: teams.id, name: teams.name }).from(teams),
     ]);
 
+  const planRatios = await getDealPlanRatios(dealRows.map((d) => d.id));
   const stageMap = new Map(stageRows.map((s) => [s.id, s]));
   const insurerMap = new Map(insurerRows.map((i) => [i.id, i.name]));
   const profileMap = new Map(
@@ -117,8 +118,11 @@ export default async function AnalyticsPage() {
     if (!isLost) {
       const gp = new Decimal(d.grossPremium ?? 0);
       // Stored generated column (commission + marketing after tax, loading,
-      // less b2b). The old `net × commission%` skipped half the income model.
-      const income = new Decimal(d.totalIncome ?? 0);
+      // plus b2b), recognised up to the collected instalment share like the
+      // dashboard and income screens.
+      const income = new Decimal(d.totalIncome ?? 0).times(
+        planRatios.get(d.id) ?? new Decimal(1),
+      );
 
       const doName = d.assignedDoId
         ? (profileMap.get(d.assignedDoId) ?? "Unassigned")

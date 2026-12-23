@@ -14,6 +14,7 @@ import {
   teams,
 } from "@/db/schema";
 import { assertAccountsOrAbove } from "@/lib/rbac";
+import { getDealPlanRatios } from "@/db/queries/deals.queries";
 import { mergePayrollPeriodRows } from "@/lib/payroll";
 import { fmtPKR } from "@/lib/format";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -38,6 +39,7 @@ export default async function HrmsEmployeeCostPage() {
       db.select({ id: teams.id, name: teams.name }).from(teams),
       db
         .select({
+          id: deals.id,
           assignedDoId: deals.assignedDoId,
           stageId: deals.stageId,
           totalIncome: deals.totalIncome,
@@ -78,13 +80,17 @@ export default async function HrmsEmployeeCostPage() {
 
   const teamMap = new Map(teamRows.map((t) => [t.id, t.name]));
   const lostSet = new Set(stageRows.filter((s) => s.isLost).map((s) => s.id));
+  const planRatios = await getDealPlanRatios(dealRows.map((d) => d.id));
 
   const rows = empRows.map((emp) => {
     const empDeals = dealRows.filter(
       (d) => d.assignedDoId === emp.id && !(d.stageId && lostSet.has(d.stageId)),
     );
     const grossIncome = empDeals.reduce(
-      (s, d) => s.plus(new Decimal(d.totalIncome ?? 0)),
+      (s, d) =>
+        s.plus(
+          new Decimal(d.totalIncome ?? 0).times(planRatios.get(d.id) ?? new Decimal(1)),
+        ),
       new Decimal(0),
     );
     const commission = empDeals.reduce(

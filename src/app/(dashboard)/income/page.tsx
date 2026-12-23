@@ -47,7 +47,7 @@ export default async function IncomePage() {
 
   let pendingCommission = new Decimal(0);
   for (const d of pendingDeals) {
-    pendingCommission = pendingCommission.plus(new Decimal(d.totalIncome || 0));
+    pendingCommission = pendingCommission.plus(incomeOf(d));
   }
 
   let totalGross = new Decimal(0);
