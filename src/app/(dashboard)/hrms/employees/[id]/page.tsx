@@ -11,7 +11,10 @@ import {
   teams,
   userRoles,
 } from "@/db/schema";
-import { getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import {
+  getServerVisibilityScopeForAccountsSections as getServerVisibilityScope,
+  requireSession,
+} from "@/lib/rbac";
 import { EmployeeProfileClient } from "@/components/admin/EmployeeProfileClient";
 
 export const dynamic = "force-dynamic";

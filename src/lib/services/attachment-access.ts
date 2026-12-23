@@ -147,8 +147,9 @@ export async function assertFolderAccess(
     case "employees": {
       // Employee documents are persisted by Admin/Management only
       // (recordEmployeeDocumentAction), so only they — or the employee
-      // themselves — may write into this folder. Team Leads get no orphan
-      // uploads they cannot save.
+      // themselves — may write into this folder. Accounts can read all HRMS
+      // employee records. Team Leads get no orphan uploads they cannot save.
+      if (scope.role === "accounts") return;
       if (!scope.all && entityId !== scope.profileId) {
         throw new Error("Forbidden: Access denied to this employee's documents.");
       }
@@ -209,7 +210,7 @@ export async function assertFolderAccess(
     case "general": {
       // Company-wide files (logos, imports) are not tied to an employee or team,
       // so only Admin/Management may touch them.
-      if (!scope.all) {
+      if (scope.role !== "admin" && scope.role !== "management") {
         throw new Error("Forbidden: Access denied to this file.");
       }
       return;

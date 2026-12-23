@@ -397,6 +397,19 @@ export async function getServerVisibilityScope(): Promise<ServerVisibilityScope>
 }
 
 /**
+ * Visibility scope for company-wide sections the Accounts role works in
+ * (HRMS, Accounts and Dashboard). Accounts sees every user, employee and
+ * financial row there, while other modules keep the normal scoped visibility.
+ */
+export async function getServerVisibilityScopeForAccountsSections(): Promise<ServerVisibilityScope> {
+  const scope = await getServerVisibilityScope();
+  if (scope.role === "accounts") {
+    return { ...scope, all: true };
+  }
+  return scope;
+}
+
+/**
  * Resolves a granular permission key server-side. Admin/Management always have
  * full access. Everything else is deny-by-default: without an explicit grant in
  * the permission matrix a Team Lead/DO gets "none", except for keys that declare

@@ -9,7 +9,7 @@ import { accountsAuditLog, deals, payables, payments, receivables, taxRecords } 
 import {
   assertAccountsOrAbove,
   assertPermission,
-  getServerVisibilityScope,
+  getServerVisibilityScopeForAccountsSections,
 } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
@@ -333,7 +333,7 @@ export async function recordReceivablePaymentAction(
       throw new Error("Not found: Receivable does not exist.");
     }
 
-    const scope = await getServerVisibilityScope();
+    const scope = await getServerVisibilityScopeForAccountsSections();
     if (!scope.all) {
       const allowed =
         scope.role === "team_lead"

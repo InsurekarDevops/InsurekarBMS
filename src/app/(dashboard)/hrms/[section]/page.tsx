@@ -24,7 +24,11 @@ import {
   queryLogs,
   userTargets,
 } from "@/db/schema";
-import { getPermissionLevel, getServerVisibilityScope, requireSession } from "@/lib/rbac";
+import {
+  getPermissionLevel,
+  getServerVisibilityScopeForAccountsSections as getServerVisibilityScope,
+  requireSession,
+} from "@/lib/rbac";
 import { levelAllows } from "@/lib/permissions";
 import { getDealPlanRatios } from "@/db/queries/deals.queries";
 import { HrmsClient, type HrmsSection } from "@/components/hrms/HrmsClient";

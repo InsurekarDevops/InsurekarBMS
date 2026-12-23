@@ -2,7 +2,10 @@ import { redirect } from "next/navigation";
 import { and, asc, desc, inArray, isNull, or, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import { dealStages, deals, insuranceTypes, profiles, teams, userRoles } from "@/db/schema";
-import { assertTeamLeadOrAbove, getServerVisibilityScope } from "@/lib/rbac";
+import {
+  getServerVisibilityScopeForAccountsSections as getServerVisibilityScope,
+  requireSession,
+} from "@/lib/rbac";
 import { buildProductionFilter } from "@/lib/services/production-attribution.service";
 import { buildUserProductionScopes } from "@/lib/services/target-achievement.service";
 import type { SearchableOption } from "@/components/shared/SearchableSelect";
@@ -31,9 +34,18 @@ export default async function ReviewUserPage({
 }: {
   searchParams: Promise<{ userId?: string | string[] }>;
 }) {
+  let sessionRole: string | null = null;
   try {
-    await assertTeamLeadOrAbove();
+    sessionRole = (await requireSession()).role;
   } catch {
+    redirect("/dashboard");
+  }
+  if (
+    sessionRole !== "admin" &&
+    sessionRole !== "management" &&
+    sessionRole !== "team_lead" &&
+    sessionRole !== "accounts"
+  ) {
     redirect("/dashboard");
   }
 

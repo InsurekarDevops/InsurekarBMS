@@ -151,7 +151,7 @@ export default async function OperationsSectionPage({
           rows={rows}
           categories={categories}
           profileId={scope.profileId}
-          canReview={scope.all}
+          canReview={scope.role === "admin" || scope.role === "management"}
           canDelete={scope.role === "admin"}
         />
       </div>

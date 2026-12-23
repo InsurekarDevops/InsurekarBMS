@@ -284,6 +284,7 @@ export function AttendanceClient({
 }: AttendanceClientProps) {
   const router = useRouter();
   const isManager = role === "admin" || role === "management";
+  const canViewAll = isManager || role === "accounts";
   const currentMonth = todayPkt.slice(0, 7);
 
   // Clock-In modal state
@@ -654,7 +655,7 @@ export function AttendanceClient({
           <CalendarDays className="h-4 w-4 text-primary" />
           <span className="font-semibold text-sm">{monthLabel}</span>
           <Badge variant="neutral" className="text-[10px] uppercase">
-            {isManager ? "All Employees + My Attendance" : "My Attendance"}
+            {canViewAll ? "All Employees + My Attendance" : "My Attendance"}
           </Badge>
         </div>
         <div className="flex items-center gap-2">
@@ -837,8 +838,8 @@ export function AttendanceClient({
         </Card>
       )}
 
-      {/* Admin & Management: all-employee monthly matrix */}
-      {isManager && (
+      {/* All-employee monthly matrix (Admin/Management/Accounts) */}
+      {canViewAll && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
@@ -935,8 +936,8 @@ export function AttendanceClient({
         </Card>
       )}
 
-      {/* Admin & Management: absence / leave log */}
-      {isManager && (
+      {/* Absence / leave log (Admin/Management/Accounts) */}
+      {canViewAll && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
@@ -986,8 +987,8 @@ export function AttendanceClient({
         </Card>
       )}
 
-      {/* Admin & Management Audit Sheet */}
-      {isManager && (
+      {/* All-employee audit sheet (Admin/Management/Accounts) */}
+      {canViewAll && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">

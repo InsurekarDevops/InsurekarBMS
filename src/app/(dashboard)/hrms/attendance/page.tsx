@@ -59,6 +59,7 @@ export default async function HrmsAttendancePage({
   const session = await assertPermission("hrms.attendance", "view");
   const todayPkt = todayInKarachi();
   const isManager = session.role === "admin" || session.role === "management";
+  const canViewAll = isManager || session.role === "accounts";
 
   const sp = await searchParams;
   const month = normalizeMonth(sp.month, todayPkt.slice(0, 7));
@@ -139,8 +140,8 @@ export default async function HrmsAttendancePage({
     )
     .orderBy(desc(attendanceAbsenceMarks.createdAt), desc(attendanceAbsenceMarks.id));
 
-  // Manager-only data
-  const allProfiles = isManager
+  // All-employee data (Admin/Management/Accounts; accounts is read-only).
+  const allProfiles = canViewAll
     ? await db
         .select({
           id: profiles.id,
@@ -151,18 +152,18 @@ export default async function HrmsAttendancePage({
         .from(profiles)
         .orderBy(asc(profiles.fullName))
     : [];
-  const allRecords = isManager
+  const allRecords = canViewAll
     ? await db
         .select()
         .from(attendanceRecords)
         .orderBy(desc(attendanceRecords.clockInAt))
         .limit(300)
     : [];
-  const allCorrections = isManager
+  const allCorrections = canViewAll
     ? await db.select().from(attendanceCorrections).orderBy(desc(attendanceCorrections.createdAt))
     : [];
 
-  const monthRecords = isManager
+  const monthRecords = canViewAll
     ? await db
         .select({
           id: attendanceRecords.id,
@@ -182,7 +183,7 @@ export default async function HrmsAttendancePage({
         .orderBy(asc(attendanceRecords.attendanceDate))
     : [];
 
-  const monthMarks = isManager
+  const monthMarks = canViewAll
     ? await db
         .select({
           id: attendanceAbsenceMarks.id,
@@ -203,8 +204,9 @@ export default async function HrmsAttendancePage({
         .orderBy(desc(attendanceAbsenceMarks.createdAt), desc(attendanceAbsenceMarks.id))
     : [];
 
-  if (isManager) {
-    // Manager sheet views (IP, device, location, status) are themselves audited.
+  if (canViewAll) {
+    // All-employee sheet views (IP, device, location, status) are themselves
+    // audited, including read-only Accounts access.
     try {
       await db.insert(attendanceAccessLogs).values({
         actorId: session.profileId,
@@ -287,7 +289,7 @@ export default async function HrmsAttendancePage({
   let absenceLog: AbsenceLogRow[] = [];
   let employeeOptions: { value: string; label: string }[] = [];
 
-  if (isManager) {
+  if (canViewAll) {
     const correctionsByRecord = new Map<
       string,
       { newStatus: string; createdAt: Date }[]

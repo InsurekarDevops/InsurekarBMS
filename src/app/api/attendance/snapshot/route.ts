@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { attendanceAccessLogs, attendanceRecords } from "@/db/schema";
-import { assertManagementOrAdmin } from "@/lib/rbac";
+import { requireSession } from "@/lib/rbac";
 import { parseAttachmentKey } from "@/lib/services/attachment-access";
 import { getObjectBufferFromR2, isValidR2Key } from "@/lib/services/r2-storage.service";
 
@@ -13,7 +13,14 @@ const RecordIdSchema = z.string().uuid();
 
 export async function GET(req: NextRequest) {
   try {
-    const session = await assertManagementOrAdmin();
+    const session = await requireSession();
+    if (
+      session.role !== "admin" &&
+      session.role !== "management" &&
+      session.role !== "accounts"
+    ) {
+      throw new Error("Forbidden: Attendance snapshots require Admin, Management or Accounts access.");
+    }
     const parsedId = RecordIdSchema.safeParse(req.nextUrl.searchParams.get("id"));
     if (!parsedId.success) {
       return NextResponse.json({ error: "Invalid attendance record id." }, { status: 400 });

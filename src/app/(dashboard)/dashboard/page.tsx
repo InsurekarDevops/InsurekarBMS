@@ -18,7 +18,10 @@ import {
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
 import { buildClientScopeWhere } from "@/db/queries/clients.queries";
 import { todayInKarachi } from "@/lib/notifications";
-import { getServerVisibilityScope, type ServerVisibilityScope } from "@/lib/rbac";
+import {
+  getServerVisibilityScopeForAccountsSections as getServerVisibilityScope,
+  type ServerVisibilityScope,
+} from "@/lib/rbac";
 import { toDateInput } from "@/lib/format";
 import {
   DashboardClient,

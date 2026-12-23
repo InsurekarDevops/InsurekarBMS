@@ -13,8 +13,12 @@ import {
   getSalesLedgerList,
   getTaxRecordsList,
 } from "@/db/queries/accounts.queries";
-import { assertAccountsOrAbove, assertPermission, getServerVisibilityScope } from "@/lib/rbac";
-import { getPermissionLevel } from "@/lib/rbac";
+import {
+  assertAccountsOrAbove,
+  assertPermission,
+  getPermissionLevel,
+  getServerVisibilityScopeForAccountsSections as getServerVisibilityScope,
+} from "@/lib/rbac";
 import { levelAllows } from "@/lib/permissions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
