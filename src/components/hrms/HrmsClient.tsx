@@ -51,6 +51,7 @@ import {
   Boxes,
   CalendarClock,
   Download,
+  Eye,
   FileText,
   HandCoins,
   LifeBuoy,
@@ -1036,6 +1037,11 @@ export function HrmsClient({
                               )}
                               <td className="py-3.5 px-4 text-right">
                                 <div className="inline-flex items-center gap-1">
+                                  <Button asChild size="icon" variant="ghost" title="View employee profile" aria-label={`View profile for ${e.fullName}`}>
+                                    <Link href={`/users/${e.id}`}>
+                                      <Eye className="h-4 w-4 text-muted-foreground" />
+                                    </Link>
+                                  </Button>
                                   {isManagerOrAdmin && (
                                     <Button
                                       size="icon"

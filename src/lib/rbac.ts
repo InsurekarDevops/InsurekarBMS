@@ -339,6 +339,9 @@ function defaultLevelForRole(role: UserRole, key: string): AccessLevel {
     if (key.startsWith("operations.")) {
       return "full";
     }
+    if (key === "hrms.attendance") {
+      return "add";
+    }
   }
   return PERM_DEFS[key]?.defaultLevel ?? "none";
 }
