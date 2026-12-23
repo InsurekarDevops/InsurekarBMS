@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { fmtDate, fmtPKR } from "@/lib/format";
+import { planCollectedRatio } from "@/lib/installments";
 
 import { todayInKarachi } from "@/lib/notifications";
 export interface PipelineStage {
@@ -66,6 +67,16 @@ export interface PipelineDeal {
   paymentDestination?: string | null;
 }
 
+export interface PipelineInstallment {
+  dealId: string;
+  amount?: string | number | null;
+  grossPremium?: string | number | null;
+  netPremium?: string | number | null;
+  paidAmount?: string | number | null;
+  paymentStatus?: string | null;
+  paidDate?: string | null;
+}
+
 const STAGE_COLORS: Record<string, string> = {
   created: "#c8d34a",
   "not answered": "#b0b7c3",
@@ -101,6 +112,7 @@ interface PipelineClientProps {
   deals: PipelineDeal[];
   clients: PipelineClientInfo[];
   users?: { id: string; name: string }[];
+  installments?: PipelineInstallment[];
   remarks: PipelineRemark[];
   canSeeFinancials: boolean;
 }
@@ -110,6 +122,7 @@ export function PipelineClient({
   deals,
   clients,
   users = [],
+  installments = [],
   remarks,
   canSeeFinancials,
 }: PipelineClientProps) {
@@ -283,11 +296,27 @@ export function PipelineClient({
 
   const activeDealRemarks = activeDeal ? (remarksByDeal.get(activeDeal.id) ?? []) : [];
 
-  // Pipeline value is always the deal's gross premium. Tagged premium is a
-  // recognition figure (it moves with collections and caps at the income
-  // percentage), so using it here made stage totals and funnel columns show a
-  // smaller, unrelated "business" number than the deal is actually worth.
-  const getAmt = (d: PipelineDeal) => d.grossPremium;
+  // Won stages show tagged premium (recognised only up to the collected
+  // instalment share, matching the dashboard); other stages keep gross premium.
+  const wonStageIds = useMemo(
+    () => new Set(stages.filter((s) => s.isWon).map((s) => s.id)),
+    [stages],
+  );
+  const installmentsByDeal = useMemo(() => {
+    const map = new Map<string, PipelineInstallment[]>();
+    for (const inst of installments) {
+      const list = map.get(inst.dealId) ?? [];
+      list.push(inst);
+      map.set(inst.dealId, list);
+    }
+    return map;
+  }, [installments]);
+  const getAmt = (d: PipelineDeal) => {
+    if (!d.stageId || !wonStageIds.has(d.stageId)) return d.grossPremium;
+    return planCollectedRatio(installmentsByDeal.get(d.id) ?? [])
+      .times(d.taggedPremium || 0)
+      .toNumber();
+  };
 
   // Exports exactly the rows the filters (and the server-side scope) allow the
   // viewer to see, with the stage included so it reads stage-wise.

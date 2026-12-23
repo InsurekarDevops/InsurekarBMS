@@ -1,7 +1,7 @@
 import { asc, desc, eq, inArray, or } from "drizzle-orm";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { clients, dealStageRemarks, dealStages, deals, profiles } from "@/db/schema";
+import { clients, dealInstallments, dealStageRemarks, dealStages, deals, profiles } from "@/db/schema";
 import { assertPermission, getServerVisibilityScope } from "@/lib/rbac";
 import { PipelineClient } from "@/components/deals/PipelineClient";
 
@@ -45,14 +45,29 @@ export default async function PipelinePage() {
   ]);
 
   const dealIds = dealRows.map((d) => d.id);
-  const remarkRows =
+  const [remarkRows, installmentRows] = await Promise.all([
     dealIds.length > 0
-      ? await db
+      ? db
           .select()
           .from(dealStageRemarks)
           .where(inArray(dealStageRemarks.dealId, dealIds))
           .orderBy(desc(dealStageRemarks.createdAt))
-      : [];
+      : Promise.resolve([]),
+    dealIds.length > 0
+      ? db
+          .select({
+            dealId: dealInstallments.dealId,
+            amount: dealInstallments.amount,
+            grossPremium: dealInstallments.grossPremium,
+            netPremium: dealInstallments.netPremium,
+            paidAmount: dealInstallments.paidAmount,
+            paymentStatus: dealInstallments.paymentStatus,
+            paidDate: dealInstallments.paidDate,
+          })
+          .from(dealInstallments)
+          .where(inArray(dealInstallments.dealId, dealIds))
+      : Promise.resolve([]),
+  ]);
 
   const stageMap = new Map(stages.map((s) => [s.id, s.name]));
   const profileMap = new Map(profileRows.map((p) => [p.id, p.fullName]));
@@ -90,6 +105,7 @@ export default async function PipelinePage() {
         name: p.fullName || "User",
       }))}
       clients={clientRows}
+      installments={installmentRows}
       remarks={remarkRows.map((r) => ({
         id: r.id,
         dealId: r.dealId,
