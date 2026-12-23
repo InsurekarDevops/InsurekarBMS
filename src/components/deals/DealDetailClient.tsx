@@ -414,6 +414,7 @@ export function DealDetailClient({
   );
   const [savingPlan, setSavingPlan] = useState(false);
   const [paymentRowIndex, setPaymentRowIndex] = useState<number | null>(null);
+  const [expandedInstIdx, setExpandedInstIdx] = useState<number | null>(null);
   const [proofBusy, setProofBusy] = useState(false);
   const [underwrittenPremium, setUnderwrittenPremium] = useState(deal.underwrittenPremium ?? "");
 
@@ -905,14 +906,14 @@ export function DealDetailClient({
                 </thead>
                 <tbody className="divide-y divide-border">
                   {rows.map((row, idx) => {
-                    const isExpanded = paymentRowIndex === idx;
+                    const isExpanded = expandedInstIdx === idx;
                     return (
                     <Fragment key={row.id ?? `new-${idx}`}>
                     <tr className="align-top">
                       <td className="py-3 pr-3 font-medium whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => setPaymentRowIndex(isExpanded ? null : idx)}
+                          onClick={() => setExpandedInstIdx(isExpanded ? null : idx)}
                           className="inline-flex items-center gap-1 underline decoration-muted-foreground/60 underline-offset-4 hover:text-primary hover:decoration-primary transition-colors cursor-pointer"
                           title="Toggle instalment details"
                         >
