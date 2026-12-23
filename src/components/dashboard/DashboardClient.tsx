@@ -312,9 +312,50 @@ export function DashboardClient({
     selectedStageId,
   ]);
 
+  // When a year/month/quarter filter is active, attribute each paid instalment
+  // ONLY to the period matching its `paidDate` (never tagging the whole deal's
+  // total in a single month). Denominator rows remain so the plan ratio is exact.
+  const periodInstallmentsMap = useMemo(() => {
+    const isAllDates =
+      selectedYear === "all" &&
+      (periodMode === "quarter" ? selectedQuarter === "all" : selectedMonth === "all");
+    if (isAllDates) return installmentsMap;
+
+    const matchesSelected = (dateStr: string | null | undefined) => {
+      if (!dateStr) return false;
+      const iso = dateStr.slice(0, 10);
+      const y = iso.slice(0, 4);
+      const m = Number(iso.slice(5, 7));
+      if (selectedYear !== "all" && y !== selectedYear) return false;
+      if (periodMode === "quarter") {
+        if (selectedQuarter !== "all") {
+          const q = Math.ceil(m / 3);
+          if (String(q) !== selectedQuarter) return false;
+        }
+      } else if (selectedMonth !== "all" && String(m) !== selectedMonth) {
+        return false;
+      }
+      return true;
+    };
+
+    const scoped = new Map<string, FinancialInstallmentInput[]>();
+    for (const [dealId, rows] of installmentsMap.entries()) {
+      scoped.set(
+        dealId,
+        rows.map((inst) =>
+          matchesSelected(inst.paidDate)
+            ? inst
+            : { ...inst, paidAmount: "0", paymentStatus: "due" },
+        ),
+      );
+    }
+    return scoped;
+  }, [installmentsMap, selectedYear, selectedMonth, periodMode, selectedQuarter]);
+
   const metrics = useMemo(
-    () => computeUnifiedFinancialMetrics(filteredDeals, installmentsMap, defaultBasePercentage),
-    [filteredDeals, installmentsMap, defaultBasePercentage],
+    () =>
+      computeUnifiedFinancialMetrics(filteredDeals, periodInstallmentsMap, defaultBasePercentage),
+    [filteredDeals, periodInstallmentsMap, defaultBasePercentage],
   );
 
   // Renewal pipeline (next 45 days)
@@ -347,7 +388,7 @@ export function DashboardClient({
           sum = sum.plus(
             st.isWon
               ? new Decimal(d.taggedPremium ?? 0).times(
-                  planCollectedRatio(installmentsMap.get(d.id) ?? []),
+                  planCollectedRatio(periodInstallmentsMap.get(d.id) ?? []),
                 )
               : new Decimal(d.grossPremium ?? 0),
           );
@@ -654,10 +695,10 @@ export function DashboardClient({
               netPremium: Number(d.netPremium || 0),
               taggedPremium:
                 Number(d.taggedPremium || 0) *
-                planCollectedRatio(installmentsMap.get(d.id) ?? []).toNumber(),
+                planCollectedRatio(periodInstallmentsMap.get(d.id) ?? []).toNumber(),
               totalIncome:
                 Number(d.totalIncome || 0) *
-                planCollectedRatio(installmentsMap.get(d.id) ?? []).toNumber(),
+                planCollectedRatio(periodInstallmentsMap.get(d.id) ?? []).toNumber(),
               policyEndDate: d.policyEndDate ? String(d.policyEndDate).slice(0, 10) : "—",
               renewalDate: d.renewalDate ? String(d.renewalDate).slice(0, 10) : "—",
               createdAt: String(d.createdAt).slice(0, 10),
@@ -1130,7 +1171,7 @@ export function DashboardClient({
               if (d.isWon) {
                 return sum.plus(
                   new Decimal(d.taggedPremium ?? 0).times(
-                    planCollectedRatio(installmentsMap.get(d.id) ?? []),
+                    planCollectedRatio(periodInstallmentsMap.get(d.id) ?? []),
                   ),
                 );
               }
