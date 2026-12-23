@@ -228,9 +228,10 @@ export function UsersClient({
         </Button>
       </div>
 
-      <Card>
-        <CardContent className="p-0 overflow-x-auto">
-          <table className="w-full text-sm">
+      <Card className="overflow-hidden">
+        <CardContent className="p-0">
+          <div className="w-full overflow-x-auto pb-2 [scrollbar-width:thin]">
+          <table className="w-full min-w-[1180px] text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Name</th>
@@ -440,6 +441,7 @@ export function UsersClient({
               ))}
             </tbody>
           </table>
+          </div>
         </CardContent>
       </Card>
 
