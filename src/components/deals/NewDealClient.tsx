@@ -422,7 +422,7 @@ export function NewDealClient({
       submittingRef.current = false;
       setBusy(false);
       setSubmitError(res.error);
-      toast.error(res.error, { duration: Infinity });
+      toast.error(res.error, { duration: 8000 });
       return;
     }
 
