@@ -388,6 +388,7 @@ export function DealsClient({
                     direction={sortDir}
                     onSort={() => toggleSort("taggedPremium")}
                   />
+                  <TableHead className="text-right">Total Income</TableHead>
                   <SortableHead
                     label="Created"
                     active={sortKey === "createdAt"}
@@ -414,7 +415,7 @@ export function DealsClient({
                           {d.dealNumber}
                         </Link>
                       </TableCell>
-                      <TableCell className="font-semibold text-foreground">
+                      <TableCell className="font-semibold text-foreground max-w-[160px] whitespace-normal break-words">
                         {d.clientName}
                       </TableCell>
                       <TableCell className="text-muted-foreground">
@@ -435,6 +436,9 @@ export function DealsClient({
                       </TableCell>
                       <TableCell className="text-right tabular-nums text-muted-foreground">
                         {fmtPKR(Number(d.taggedPremium ?? 0))}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums font-medium text-emerald-700 dark:text-emerald-400">
+                        {fmtPKR(Number(d.totalIncome ?? 0))}
                       </TableCell>
                       <TableCell className="text-muted-foreground whitespace-nowrap">
                         {fmtDate(d.createdAt)}
@@ -475,7 +479,7 @@ export function DealsClient({
                 })}
                 {filtered.length === 0 && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={12} className="text-center py-12 text-muted-foreground">
+                    <TableCell colSpan={13} className="text-center py-12 text-muted-foreground">
                       {hasDealFilters(filters) || (totalCount ?? 0) > 0
                         ? "No deals match your filters."
                         : "No deals yet — create the first one."}
