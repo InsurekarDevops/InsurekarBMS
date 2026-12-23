@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Decimal from "decimal.js";
@@ -904,12 +904,21 @@ export function DealDetailClient({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
-                  {rows.map((row, idx) => (
-                    <tr key={row.id ?? `new-${idx}`} className="align-top">
+                  {rows.map((row, idx) => {
+                    const isExpanded = paymentRowIndex === idx;
+                    return (
+                    <Fragment key={row.id ?? `new-${idx}`}>
+                    <tr className="align-top">
                       <td className="py-3 pr-3 font-medium whitespace-nowrap">
-                        <span className="underline decoration-muted-foreground/40 underline-offset-4">
+                        <button
+                          type="button"
+                          onClick={() => setPaymentRowIndex(isExpanded ? null : idx)}
+                          className="inline-flex items-center gap-1 underline decoration-muted-foreground/60 underline-offset-4 hover:text-primary hover:decoration-primary transition-colors cursor-pointer"
+                          title="Toggle instalment details"
+                        >
                           {row.label || `Instalment ${idx + 1}`}
-                        </span>
+                          <span className="text-xs no-underline">{isExpanded ? "▾" : "▸"}</span>
+                        </button>
                       </td>
                       <td className="py-3 px-3 min-w-[170px]">
                         <DateField
@@ -1024,7 +1033,53 @@ export function DealDetailClient({
                         </Button>
                       </td>
                     </tr>
-                  ))}
+                    {isExpanded && (
+                      <tr className="bg-muted/20">
+                        <td colSpan={8} className="p-4 space-y-3">
+                          <p className="text-xs font-semibold text-foreground">
+                            {row.label || `Instalment ${idx + 1}`} — Collection Details
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                            <div className="space-y-1">
+                              <Label className="text-xs">Payment Method</Label>
+                              <Input
+                                value={row.paymentMode ?? ""}
+                                placeholder="Online Transfer / IBFT / Cheque"
+                                onChange={(e) => updateRowField(idx, { paymentMode: e.target.value })}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label className="text-xs">Transaction / Cheque Ref</Label>
+                              <Input
+                                value={row.transactionReference ?? ""}
+                                placeholder="Reference #"
+                                onChange={(e) =>
+                                  updateRowField(idx, { transactionReference: e.target.value })
+                                }
+                              />
+                            </div>
+                            <div className="space-y-1 sm:col-span-2">
+                              <Label className="text-xs">Payment Remarks</Label>
+                              <Input
+                                value={row.paymentRemarks ?? ""}
+                                placeholder="Optional remarks..."
+                                onChange={(e) =>
+                                  updateRowField(idx, { paymentRemarks: e.target.value })
+                                }
+                              />
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between pt-1">
+                            <p className="text-xs text-muted-foreground">
+                              Click <strong>Save Instalment Plan</strong> below to save changes.
+                            </p>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
+                  );
+                  })}
                 </tbody>
               </table>
             </div>
