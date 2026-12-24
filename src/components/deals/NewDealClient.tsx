@@ -348,7 +348,10 @@ export function NewDealClient({
       try {
         const res = await updateDealDetailsAction({
           dealId: editDeal.id,
+          clientId: clientId || null,
           dealType,
+          policyNumber: policyNumber.trim() || null,
+          coverNoteNumber: coverNoteNumber.trim() || null,
           insuranceCompanyId: companyId || null,
           insuranceTypeId: typeId || null,
           sourceId: sourceId || null,
@@ -365,6 +368,7 @@ export function NewDealClient({
           loading: normalizeMoneyForSubmit(loadingAmount),
           b2bCommission: b2bAmount.toFixed(2),
           b2bTakerName: b2bTakerName.trim() || null,
+          paymentDestination,
           notes: notes.trim() || null,
         });
         if (res.error) {

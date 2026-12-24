@@ -1369,12 +1369,21 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
       !new Decimal(existing.netPremium ?? "0").eq(net);
 
     let receivableRow: { id: string; paidAmount: string } | undefined;
+    let singlePlanRowId: { id: string; paymentStatus: string } | undefined;
     if (premiumChanged) {
       const planRows = await db
-        .select({ amount: dealInstallments.amount })
+        .select({
+          id: dealInstallments.id,
+          amount: dealInstallments.amount,
+          paymentStatus: dealInstallments.paymentStatus,
+        })
         .from(dealInstallments)
         .where(eq(dealInstallments.dealId, parsed.dealId));
-      if (planRows.length > 0) {
+      if (planRows.length === 1) {
+        // Single-payment (Annual) deal: keep the single installment row in sync
+        // with the updated premium instead of blocking the edit.
+        singlePlanRowId = { id: planRows[0].id, paymentStatus: planRows[0].paymentStatus };
+      } else if (planRows.length > 1) {
         const planCheck = validatePlanTotal(
           planRows.map((r) => r.amount),
           gross.toFixed(2),
@@ -1444,6 +1453,19 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
       })
       .where(whereClause)
       .returning();
+
+    if (singlePlanRowId) {
+      await db
+        .update(dealInstallments)
+        .set({
+          amount: gross.toFixed(2),
+          grossPremium: gross.toFixed(2),
+          netPremium: net.toFixed(2),
+          ...(singlePlanRowId.paymentStatus === "paid" ? { paidAmount: gross.toFixed(2) } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(dealInstallments.id, singlePlanRowId.id));
+    }
 
     // Keep the deal's receivable in step with the corrected premium. Invoices
     // already issued are documents and are not rewritten here.
