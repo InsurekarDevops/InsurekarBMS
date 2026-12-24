@@ -914,11 +914,6 @@ export function DashboardClient({
                     </span>
                   </li>
                 ))}
-                {visibleReminders.length > 6 && (
-                  <li className="text-sky-700/80 dark:text-sky-300/80">
-                    +{visibleReminders.length - 6} more renewals
-                  </li>
-                )}
               </ul>
             )}
           </div>

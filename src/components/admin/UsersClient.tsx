@@ -1,10 +1,22 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Eye, EyeOff, KeyRound, Lock, Pencil, Plus, Trash2, Unlock } from "lucide-react";
+import {
+  ArrowUpDown,
+  ChevronDown,
+  ChevronUp,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Pencil,
+  Plus,
+  Trash2,
+  Unlock,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -212,6 +224,65 @@ export function UsersClient({
     router.refresh();
   };
 
+  const [sortKey, setSortKey] = useState<"name" | "team" | "branch" | "role" | "lastLogin">("lastLogin");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const toggleSort = (key: "name" | "team" | "branch" | "role" | "lastLogin") => {
+    if (sortKey === key) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortKey(key);
+      setSortDir(key === "lastLogin" ? "desc" : "asc");
+    }
+  };
+
+  const teamNameMap = useMemo(
+    () => new Map(teamOptions.map((t) => [t.value, t.label])),
+    [teamOptions],
+  );
+  const branchNameMap = useMemo(
+    () => new Map(branchOptions.map((b) => [b.value, b.label])),
+    [branchOptions],
+  );
+
+  const sortedUsers = useMemo(() => {
+    const dir = sortDir === "asc" ? 1 : -1;
+    return users.slice().sort((a, b) => {
+      if (sortKey === "lastLogin") {
+        const ta = a.lastLoginAt ? new Date(a.lastLoginAt).getTime() : -1;
+        const tb = b.lastLoginAt ? new Date(b.lastLoginAt).getTime() : -1;
+        if (ta !== tb) return (ta - tb) * dir;
+        return a.fullName.localeCompare(b.fullName);
+      }
+      if (sortKey === "team") {
+        const va = (a.teamId ? teamNameMap.get(a.teamId) : "") || "";
+        const vb = (b.teamId ? teamNameMap.get(b.teamId) : "") || "";
+        const cmp = va.localeCompare(vb);
+        return cmp !== 0 ? cmp * dir : a.fullName.localeCompare(b.fullName);
+      }
+      if (sortKey === "branch") {
+        const va = (a.branchId ? branchNameMap.get(a.branchId) : "") || "";
+        const vb = (b.branchId ? branchNameMap.get(b.branchId) : "") || "";
+        const cmp = va.localeCompare(vb);
+        return cmp !== 0 ? cmp * dir : a.fullName.localeCompare(b.fullName);
+      }
+      if (sortKey === "role") {
+        const cmp = a.role.localeCompare(b.role);
+        return cmp !== 0 ? cmp * dir : a.fullName.localeCompare(b.fullName);
+      }
+      return a.fullName.localeCompare(b.fullName) * dir;
+    });
+  }, [users, sortKey, sortDir, teamNameMap, branchNameMap]);
+
+  const SortIcon = ({ col }: { col: "name" | "team" | "branch" | "role" | "lastLogin" }) => {
+    if (sortKey !== col) return <ArrowUpDown className="h-3.5 w-3.5 opacity-40" />;
+    return sortDir === "asc" ? (
+      <ChevronUp className="h-3.5 w-3.5 text-primary" />
+    ) : (
+      <ChevronDown className="h-3.5 w-3.5 text-primary" />
+    );
+  };
+
   return (
     <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -234,19 +305,59 @@ export function UsersClient({
           <table className="w-full min-w-[1180px] text-sm">
             <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Name</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("name")}
+                    className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+                  >
+                    Name <SortIcon col="name" />
+                  </button>
+                </th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Email</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Phone</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Designation</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Team</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Branch</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Role</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Last Login</th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("team")}
+                    className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+                  >
+                    Team <SortIcon col="team" />
+                  </button>
+                </th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("branch")}
+                    className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+                  >
+                    Branch <SortIcon col="branch" />
+                  </button>
+                </th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("role")}
+                    className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+                  >
+                    Role <SortIcon col="role" />
+                  </button>
+                </th>
+                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  <button
+                    type="button"
+                    onClick={() => toggleSort("lastLogin")}
+                    className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+                  >
+                    Last Login <SortIcon col="lastLogin" />
+                  </button>
+                </th>
                 <th className="text-right px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {users.map((u) => (
+              {sortedUsers.map((u) => (
                 <tr key={u.id} className="hover:bg-muted/30">
                   <td className="px-4 py-3 font-medium whitespace-nowrap">
                     <span>{u.fullName}</span>
