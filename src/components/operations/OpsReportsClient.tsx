@@ -185,6 +185,7 @@ export function OpsReportsClient({
   const [selectedTeamId, setSelectedTeamId] = useState<string>("all");
   const [selectedCompany, setSelectedCompany] = useState<string>("all");
   const [policyModeFilter, setPolicyModeFilter] = useState<"all" | "conventional" | "takaful">("all");
+  const [stageFilter, setStageFilter] = useState<"all" | "won" | "open">("all");
   const [businessPage, setBusinessPage] = useState<number>(1);
   const [businessPageSize, setBusinessPageSize] = useState<number>(50);
   const businessScrollRef = useRef<HTMLDivElement>(null);
@@ -255,10 +256,12 @@ export function OpsReportsClient({
       if (selectedUserId !== "all" && dl.assignedDoId !== selectedUserId) return false;
       if (selectedTeamId !== "all" && dl.teamId !== selectedTeamId) return false;
       if (selectedCompany !== "all" && dl.insurerName !== selectedCompany) return false;
+      if (stageFilter === "won" && !dl.isWon) return false;
+      if (stageFilter === "open" && dl.isWon) return false;
       return inSelectedPeriod(dealEffectiveDate(dl));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deals, selectedUserId, selectedTeamId, selectedCompany, periodMode, yearNum, monthNum, fromDate, toDate]);
+  }, [deals, selectedUserId, selectedTeamId, selectedCompany, stageFilter, periodMode, yearNum, monthNum, fromDate, toDate]);
 
   // Conventional vs Takaful bifurcation summary across the selected period/user/team
   const modeBifurcation = useMemo(() => {
@@ -298,8 +301,15 @@ export function OpsReportsClient({
       const rec = d(dl.amountReceived);
       const diff = net.minus(rec);
       const inc = sheetIncome(dl);
+      const effIso = dealEffectiveDate(dl);
+      const effM = effIso.match(/^(\d{4})-(\d{2})/);
+      const dealMonth = effM
+        ? `${MONTH_NAMES[Number(effM[2]) - 1] ?? effM[2]} ${effM[1]}`
+        : "—";
       return {
         srNo: idx + 1,
+        dealMonth,
+        stage: dl.isWon ? "Won" : "In Progress",
         creationDate: fmtDate(dl.createdAt),
         description: dl.notes || "—",
         dealId: dl.dealNumber,
@@ -651,6 +661,8 @@ export function OpsReportsClient({
         filename: `ops-business-summary-${year}-${month}`,
         columns: [
           { header: "Sr. No.", key: "srNo", width: 8 },
+          { header: "Month", key: "dealMonth", width: 16 },
+          { header: "Stage", key: "stage", width: 14 },
           { header: "Deal Creation Date", key: "creationDate", width: 15 },
           { header: "Description / Remarks", key: "description", width: 22 },
           { header: "Deal ID", key: "dealId", width: 14 },
@@ -922,6 +934,20 @@ export function OpsReportsClient({
               <SelectItem value="all">All (Conv. &amp; Takaful)</SelectItem>
               <SelectItem value="conventional">Conventional Only</SelectItem>
               <SelectItem value="takaful">Takaful Only</SelectItem>
+            </SelectContent>
+          </Select>
+
+          <Select
+            value={stageFilter}
+            onValueChange={(v) => setStageFilter(v as "all" | "won" | "open")}
+          >
+            <SelectTrigger className="h-9 w-[145px] text-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Stages</SelectItem>
+              <SelectItem value="won">Won Only</SelectItem>
+              <SelectItem value="open">Open / In Progress</SelectItem>
             </SelectContent>
           </Select>
         </CardContent>

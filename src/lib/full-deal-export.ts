@@ -57,6 +57,7 @@ export interface FullDealExportInput {
 
 export const FULL_DEAL_EXPORT_COLUMNS: FullDealExportColumn[] = [
   { header: "Deal #", key: "dealNumber", width: 16 },
+  { header: "Month", key: "dealMonth", width: 16 },
   { header: "Deal Type", key: "dealType", width: 14 },
   { header: "Conventional / Takaful", key: "policyMode", width: 20 },
   { header: "Policy Type", key: "policyType", width: 14 },
@@ -116,11 +117,22 @@ function isoDate(v: string | null | undefined): string {
   return String(v).slice(0, 10);
 }
 
+function formatDealMonth(v: string | null | undefined): string {
+  if (!v) return "—";
+  const iso = String(v).slice(0, 10);
+  const m = iso.match(/^(\d{4})-(\d{2})/);
+  if (!m) return "—";
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, 1);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleString("en-US", { month: "long", year: "numeric" });
+}
+
 export function mapDealToFullExportRow(
   d: FullDealExportInput,
 ): Record<string, string | number | null | undefined> {
   return {
     dealNumber: d.dealNumber,
+    dealMonth: formatDealMonth(d.paymentReceiveDate || d.wonDate || d.dealDate || d.createdAt),
     dealType: d.dealType === "renewal" ? "Renewal" : "Fresh",
     policyMode: d.policyMode === "takaful" ? "Takaful" : "Conventional",
     policyType: d.policyType === "bulk" ? "Bulk Policy" : "Single Policy",

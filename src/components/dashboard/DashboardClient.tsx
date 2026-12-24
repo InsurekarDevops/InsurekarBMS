@@ -725,6 +725,7 @@ export function DashboardClient({
             dateKey="createdAt"
             columns={[
               { header: "Deal #", key: "dealNumber", width: 16 },
+              { header: "Month", key: "dealMonth", width: 16 },
               { header: "Deal Type", key: "dealType", width: 12 },
               { header: "Insurance Company", key: "insuranceCompanyName", width: 24 },
               { header: "Stage", key: "stageName", width: 18 },
@@ -738,8 +739,17 @@ export function DashboardClient({
               { header: "Created At", key: "createdAt", width: 14 },
             ]}
             rows={filteredDeals.flatMap((d) => {
+              const monthSrc = String(d.paymentReceiveDate || d.createdAt || "").slice(0, 10);
+              const monthMatch = monthSrc.match(/^(\d{4})-(\d{2})/);
+              const dealMonth = monthMatch
+                ? new Date(Number(monthMatch[1]), Number(monthMatch[2]) - 1, 1).toLocaleString(
+                    "en-US",
+                    { month: "long", year: "numeric" },
+                  )
+                : "—";
               const baseRow = {
                 dealNumber: d.dealNumber,
+                dealMonth,
                 dealType: d.dealType === "renewal" ? "Renewal" : "Fresh",
                 insuranceCompanyName: d.insuranceCompanyName || "—",
                 stageName: stages.find((s) => s.id === d.stageId)?.name ?? "—",
