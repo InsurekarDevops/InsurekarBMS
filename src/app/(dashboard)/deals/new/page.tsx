@@ -4,10 +4,12 @@ import {
   appSettings,
   clients,
   dealStages,
+  deals,
   insuranceCompanies,
   insuranceTypes,
   leadSources,
   profiles,
+  travelExcessPayments,
 } from "@/db/schema";
 import { getServerVisibilityScope } from "@/lib/rbac";
 import { NewDealClient } from "@/components/deals/NewDealClient";
@@ -43,6 +45,7 @@ export default async function NewDealPage() {
     staffRows,
     baseSetting,
     matrixSetting,
+    openExcessRows,
   ] = await Promise.all([
     db.select().from(clients).where(clientWhere).orderBy(asc(clients.companyName)),
     db
@@ -89,6 +92,22 @@ export default async function NewDealPage() {
     db.query.appSettings.findFirst({
       where: eq(appSettings.key, "company_commission_matrix"),
     }),
+    db
+      .select({
+        id: travelExcessPayments.id,
+        clientId: travelExcessPayments.clientId,
+        dealNumber: deals.dealNumber,
+        excessAmount: travelExcessPayments.excessAmount,
+        notes: travelExcessPayments.notes,
+      })
+      .from(travelExcessPayments)
+      .innerJoin(deals, eq(travelExcessPayments.dealId, deals.id))
+      .where(
+        and(
+          eq(travelExcessPayments.disposition, "carry_forward"),
+          isNull(travelExcessPayments.consumedByDealId),
+        ),
+      ),
   ]);
 
   let commissionMatrix: Record<string, Record<string, string>> = {};
@@ -106,6 +125,15 @@ export default async function NewDealPage() {
       currentUserId={scope.profileId}
       defaultBasePercentage={baseSetting?.value ?? "13"}
       commissionMatrix={commissionMatrix}
+      openExcessCredits={openExcessRows
+        .filter((r) => Boolean(r.clientId))
+        .map((r) => ({
+          id: r.id,
+          clientId: r.clientId as string,
+          dealNumber: r.dealNumber,
+          excessAmount: String(r.excessAmount),
+          notes: r.notes,
+        }))}
       clientOptions={clientRows.map((c) => ({
         value: c.id,
         label: c.companyName || c.fullName || "Unnamed Client",

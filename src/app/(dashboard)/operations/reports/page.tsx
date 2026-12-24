@@ -158,8 +158,10 @@ export default async function OperationsReportsPage() {
       .select({
         id: travelExcessPayments.id,
         dealId: travelExcessPayments.dealId,
+        clientId: travelExcessPayments.clientId,
         excessAmount: travelExcessPayments.excessAmount,
         disposition: travelExcessPayments.disposition,
+        consumedByDealId: travelExcessPayments.consumedByDealId,
         notes: travelExcessPayments.notes,
         createdAt: travelExcessPayments.createdAt,
       })
@@ -351,15 +353,24 @@ export default async function OperationsReportsPage() {
       }))}
       excessPayments={excessRows.map((x) => {
         const dl = dealRows.find((d) => d.id === x.dealId);
+        const cId = x.clientId ?? dl?.clientId ?? null;
+        const status =
+          x.disposition === "add_to_loading"
+            ? "Added to Loading"
+            : x.consumedByDealId
+              ? "Adjusted"
+              : "Available";
         return {
           id: x.id,
           dealNumber: dl?.dealNumber ?? "—",
+          clientName: cId ? (clientMap.get(cId) ?? "—") : "—",
           doName: dl?.assignedDoId ? (profileMap.get(dl.assignedDoId) ?? "—") : "—",
           excessAmount: String(x.excessAmount),
           disposition:
             x.disposition === "add_to_loading"
               ? "Add in Loading"
               : "Carry forward in next posting",
+          status,
           notes: x.notes || "—",
           date: toDateInput(x.createdAt) || todayIso,
         };

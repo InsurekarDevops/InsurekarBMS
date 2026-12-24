@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import Decimal from "decimal.js";
 import { z } from "zod";
 import { db } from "@/db";
@@ -36,7 +36,7 @@ export async function recordTravelExcessAction(
     const scopeWhere = buildDealScopeWhere(scope);
     const visibleDeal = await db.query.deals.findFirst({
       where: scopeWhere ? and(eq(deals.id, parsed.dealId), scopeWhere) : eq(deals.id, parsed.dealId),
-      columns: { id: true },
+      columns: { id: true, clientId: true },
     });
     if (!visibleDeal) {
       throw new Error("Forbidden: Deal not found or access denied.");
@@ -46,6 +46,7 @@ export async function recordTravelExcessAction(
     await db.transaction(async (tx) => {
       await tx.insert(travelExcessPayments).values({
         dealId: parsed.dealId,
+        clientId: visibleDeal.clientId ?? null,
         postingId: parsed.postingId || null,
         excessAmount: excessDec.toFixed(2),
         disposition: parsed.disposition,
@@ -69,7 +70,64 @@ export async function recordTravelExcessAction(
     });
 
     revalidatePath(`/deals/${parsed.dealId}`);
+    if (visibleDeal.clientId) {
+      revalidatePath(`/clients/${visibleDeal.clientId}`);
+    }
     revalidatePath("/operations/reports");
     return { recorded: true, disposition: parsed.disposition };
+  });
+}
+
+const ConsumeTravelExcessSchema = z.object({
+  excessId: z.string().uuid("Validation: Invalid excess credit ID."),
+  targetDealId: z.string().uuid("Validation: Invalid target deal ID."),
+});
+
+export async function consumeTravelExcessCreditAction(
+  input: z.infer<typeof ConsumeTravelExcessSchema>,
+) {
+  return safeActionHandler(async () => {
+    const scope = await getServerVisibilityScope();
+    const parsed = ConsumeTravelExcessSchema.parse(input);
+    const scopeWhere = buildDealScopeWhere(scope);
+    const targetDeal = await db.query.deals.findFirst({
+      where: scopeWhere
+        ? and(eq(deals.id, parsed.targetDealId), scopeWhere)
+        : eq(deals.id, parsed.targetDealId),
+      columns: { id: true, clientId: true },
+    });
+    if (!targetDeal) {
+      throw new Error("Forbidden: Target deal not found or access denied.");
+    }
+
+    const updated = await db
+      .update(travelExcessPayments)
+      .set({
+        consumedByDealId: parsed.targetDealId,
+        consumedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(travelExcessPayments.id, parsed.excessId),
+          eq(travelExcessPayments.disposition, "carry_forward"),
+          isNull(travelExcessPayments.consumedByDealId),
+        ),
+      )
+      .returning({
+        id: travelExcessPayments.id,
+        excessAmount: travelExcessPayments.excessAmount,
+        clientId: travelExcessPayments.clientId,
+      });
+
+    if (updated.length === 0) {
+      throw new Error("This carry-forward credit has already been applied or is unavailable.");
+    }
+
+    revalidatePath(`/deals/${parsed.targetDealId}`);
+    if (targetDeal.clientId) {
+      revalidatePath(`/clients/${targetDeal.clientId}`);
+    }
+    revalidatePath("/operations/reports");
+    return { consumed: true, id: updated[0].id };
   });
 }

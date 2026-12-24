@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { Plus, Trash2, AlertCircle, Upload } from "lucide-react";
+import { recordTravelExcessAction } from "@/actions/travel-excess.actions";
 import { parseTravelWorkbook } from "@/lib/travel-import";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -42,6 +43,13 @@ export type { TravelTransferMode };
 export type TravelPolicyRow = TravelImportRow;
 export type TravelTransferRow = TravelImportTransfer & { proofFile?: File | null };
 
+export interface OpenClientExcessCredit {
+  id: string;
+  dealNumber: string;
+  excessAmount: string;
+  notes: string | null;
+}
+
 interface TravelBulkPoliciesProps {
   policies: TravelPolicyRow[];
   onPoliciesChange: (policies: TravelPolicyRow[]) => void;
@@ -50,6 +58,16 @@ interface TravelBulkPoliciesProps {
   duplicateErrors: Record<number, string>;
   onCheckDuplicate: (index: number, policyNumber: string) => Promise<void>;
   disabled?: boolean;
+  dealId?: string;
+  postingId?: string | null;
+  openClientCredits?: OpenClientExcessCredit[];
+  appliedCreditIds?: string[];
+  onApplyCredit?: (credit: OpenClientExcessCredit) => void;
+  onExcessConfirmed?: (excess: {
+    excessAmount: string;
+    disposition: "carry_forward" | "add_to_loading";
+    notes: string;
+  }) => void;
 }
 
 export function emptyTravelRow(): TravelPolicyRow {
@@ -121,6 +139,12 @@ export function TravelBulkPolicies({
   duplicateErrors,
   onCheckDuplicate,
   disabled = false,
+  dealId,
+  postingId,
+  openClientCredits = [],
+  appliedCreditIds = [],
+  onApplyCredit,
+  onExcessConfirmed,
 }: TravelBulkPoliciesProps) {
   const handleAddPolicy = () => {
     onPoliciesChange([...policies, emptyTravelRow()]);
@@ -280,6 +304,54 @@ export function TravelBulkPolicies({
 
   return (
     <div className="space-y-4">
+      {openClientCredits.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50/80 dark:border-amber-800 dark:bg-amber-950/40 p-3.5 space-y-2">
+          <div className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+            Carry-Forward Credit Available for this Client
+          </div>
+          <div className="space-y-1.5">
+            {openClientCredits.map((credit) => {
+              const isApplied = appliedCreditIds.includes(credit.id);
+              return (
+                <div
+                  key={credit.id}
+                  className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <span className="text-amber-900 dark:text-amber-100">
+                    <span className="font-semibold tabular-nums">
+                      Rs {Number(credit.excessAmount).toLocaleString("en-PK")}
+                    </span>{" "}
+                    remaining from <span className="font-semibold">{credit.dealNumber}</span>
+                    {credit.notes ? ` — ${credit.notes}` : ""}
+                  </span>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={isApplied ? "secondary" : "outline"}
+                    disabled={disabled || isApplied}
+                    className="h-7 text-xs"
+                    onClick={() => {
+                      const creditRow: TravelTransferRow = {
+                        ...emptyTransferRow(),
+                        transferMode: "online",
+                        amount: credit.excessAmount,
+                        remarks: `Carry-Forward Credit from ${credit.dealNumber}`,
+                      };
+                      onTransfersChange([...transfers, creditRow]);
+                      onApplyCredit?.(credit);
+                      toast.success(
+                        `Applied Rs ${Number(credit.excessAmount).toLocaleString("en-PK")} credit from ${credit.dealNumber}.`,
+                      );
+                    }}
+                  >
+                    {isApplied ? "Credit Applied" : "Apply Credit"}
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -917,7 +989,27 @@ export function TravelBulkPolicies({
             </Button>
             <Button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                const payload = {
+                  excessAmount: totals.difference.toFixed(2),
+                  disposition: excessDisposition,
+                  notes: excessNotes.trim(),
+                };
+                if (dealId) {
+                  const res = await recordTravelExcessAction({
+                    dealId,
+                    postingId: postingId ?? null,
+                    excessAmount: payload.excessAmount,
+                    disposition: payload.disposition,
+                    notes: payload.notes || null,
+                  });
+                  if (res.error) {
+                    toast.error(res.error);
+                    return;
+                  }
+                } else {
+                  onExcessConfirmed?.(payload);
+                }
                 toast.success(
                   excessDisposition === "carry_forward"
                     ? `Excess Rs ${totals.difference.toLocaleString("en-PK")} marked to Carry forward in next posting.`

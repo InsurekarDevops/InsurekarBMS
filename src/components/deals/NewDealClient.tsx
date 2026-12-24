@@ -24,6 +24,10 @@ import {
   updateDealPaymentProofAction,
 } from "@/actions/deals.actions";
 import {
+  consumeTravelExcessCreditAction,
+  recordTravelExcessAction,
+} from "@/actions/travel-excess.actions";
+import {
   PaymentScheduleBuilder,
   type CustomInstallment,
 } from "@/components/deals/PaymentScheduleBuilder";
@@ -50,6 +54,13 @@ interface NewDealClientProps {
   currentUserId: string;
   defaultBasePercentage: string;
   commissionMatrix?: Record<string, Record<string, string>>;
+  openExcessCredits?: Array<{
+    id: string;
+    clientId: string;
+    dealNumber: string;
+    excessAmount: string;
+    notes: string | null;
+  }>;
   clientOptions: SearchableOption[];
   companyOptions: SearchableOption[];
   typeOptions: SearchableOption[];
@@ -65,6 +76,7 @@ export function NewDealClient({
   currentUserId,
   defaultBasePercentage,
   commissionMatrix = {},
+  openExcessCredits = [],
   clientOptions,
   companyOptions,
   typeOptions,
@@ -108,6 +120,12 @@ export function NewDealClient({
   const [policyType, setPolicyType] = useState<"single" | "bulk">("single");
   const [travelPolicies, setTravelPolicies] = useState<TravelPolicyRow[]>([emptyTravelRow()]);
   const [travelTransfers, setTravelTransfers] = useState<TravelTransferRow[]>([emptyTransferRow()]);
+  const [pendingTravelExcess, setPendingTravelExcess] = useState<{
+    excessAmount: string;
+    disposition: "carry_forward" | "add_to_loading";
+    notes: string;
+  } | null>(null);
+  const [appliedCreditIds, setAppliedCreditIds] = useState<string[]>([]);
   const [bulkRows, setBulkRows] = useState<
     Array<{
       coverNote: string;
@@ -536,6 +554,29 @@ export function NewDealClient({
       }
     }
 
+    if (createdDealId && isTravelProduct) {
+      if (pendingTravelExcess) {
+        const exRes = await recordTravelExcessAction({
+          dealId: createdDealId,
+          excessAmount: pendingTravelExcess.excessAmount,
+          disposition: pendingTravelExcess.disposition,
+          notes: pendingTravelExcess.notes || null,
+        });
+        if (exRes.error) {
+          toast.warning(`Deal created, but excess record failed: ${exRes.error}`);
+        }
+      }
+      for (const creditId of appliedCreditIds) {
+        const cRes = await consumeTravelExcessCreditAction({
+          excessId: creditId,
+          targetDealId: createdDealId,
+        });
+        if (cRes.error) {
+          toast.warning(`Carry-forward credit update warning: ${cRes.error}`);
+        }
+      }
+    }
+
     setBusy(false);
     toast.success(`Deal ${res.data?.dealNumber ?? ""} created successfully.`);
     if (createdDealId) {
@@ -823,6 +864,14 @@ export function NewDealClient({
               duplicateErrors={duplicateErrors}
               onCheckDuplicate={handleCheckDuplicate}
               disabled={busy}
+              openClientCredits={openExcessCredits.filter((c) => c.clientId === clientId)}
+              appliedCreditIds={appliedCreditIds}
+              onApplyCredit={(credit) =>
+                setAppliedCreditIds((prev) =>
+                  prev.includes(credit.id) ? prev : [...prev, credit.id],
+                )
+              }
+              onExcessConfirmed={setPendingTravelExcess}
             />
           )}
 

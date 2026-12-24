@@ -258,10 +258,13 @@ export const travelCommissionSettings = pgTable("travel_commission_settings", {
 export const travelExcessPayments = pgTable("travel_excess_payments", {
   id: uuid("id").primaryKey().defaultRandom(),
   dealId: uuid("deal_id").notNull(),
+  clientId: uuid("client_id"),
   postingId: uuid("posting_id"),
   excessAmount: numeric("excess_amount", { precision: 14, scale: 2 }).notNull().default("0"),
   disposition: text("disposition").notNull(), // 'carry_forward' | 'add_to_loading'
   notes: text("notes"),
+  consumedByDealId: uuid("consumed_by_deal_id"),
+  consumedAt: timestamp("consumed_at", { withTimezone: true }),
   createdBy: uuid("created_by").references(() => profiles.id),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 });

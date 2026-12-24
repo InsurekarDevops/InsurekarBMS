@@ -97,9 +97,11 @@ export interface OpsReportExpense {
 export interface OpsReportExcessPayment {
   id: string;
   dealNumber: string;
+  clientName?: string;
   doName: string;
   excessAmount: string;
   disposition: string;
+  status?: string;
   notes: string;
   date: string;
 }
@@ -452,6 +454,29 @@ export function OpsReportsClient({
         annualAchieved: annualAchieved.toNumber(),
         annualDeficit: annualDeficit.toNumber(),
       };
+    }).sort((a, b) => {
+      const rank = (r: {
+        monthlyTarget: number;
+        annualTarget: number;
+        grossPremium: number;
+        taggedPremium: number;
+        annualAchieved: number;
+      }) => {
+        if (r.monthlyTarget > 0 || r.annualTarget > 0) return 0; // Tier 1: Assigned targets
+        if (r.grossPremium > 0 || r.taggedPremium > 0 || r.annualAchieved > 0) return 1; // Tier 2: Has deals
+        return 2; // Tier 3: No deals or targets
+      };
+      const rankDiff = rank(a) - rank(b);
+      if (rankDiff !== 0) return rankDiff;
+      if (rank(a) === 0) {
+        if (b.achievedPct !== a.achievedPct) return b.achievedPct - a.achievedPct;
+        if (b.taggedPremium !== a.taggedPremium) return b.taggedPremium - a.taggedPremium;
+        if (b.annualTarget !== a.annualTarget) return b.annualTarget - a.annualTarget;
+      } else if (rank(a) === 1) {
+        if (b.taggedPremium !== a.taggedPremium) return b.taggedPremium - a.taggedPremium;
+        if (b.grossPremium !== a.grossPremium) return b.grossPremium - a.grossPremium;
+      }
+      return a.employeeName.localeCompare(b.employeeName);
     });
   }, [employees, filteredDeals, deals, targets, selectedUserId, selectedTeamId, yearNum, monthNum, periodMode]);
 
@@ -748,9 +773,11 @@ export function OpsReportsClient({
         columns: [
           { header: "Date", key: "date", width: 14 },
           { header: "Deal #", key: "dealNumber", width: 16 },
+          { header: "Client", key: "clientName", width: 24 },
           { header: "Sales Agent / DO", key: "doName", width: 20 },
           { header: "Excess Amount (PKR)", key: "excessAmount", width: 18 },
           { header: "Handling", key: "disposition", width: 26 },
+          { header: "Status", key: "status", width: 16 },
           { header: "Notes", key: "notes", width: 28 },
         ],
         rows: filteredExcessPayments,
@@ -1372,9 +1399,11 @@ export function OpsReportsClient({
                   <tr>
                     <th className="p-3 text-left">Date</th>
                     <th className="p-3 text-left">Deal #</th>
+                    <th className="p-3 text-left">Client</th>
                     <th className="p-3 text-left">Sales Agent / DO</th>
                     <th className="p-3 text-right">Excess Amount</th>
                     <th className="p-3 text-left">Handling</th>
+                    <th className="p-3 text-left">Status</th>
                     <th className="p-3 text-left">Notes</th>
                   </tr>
                 </thead>
@@ -1383,17 +1412,31 @@ export function OpsReportsClient({
                     <tr key={x.id} className="hover:bg-muted/30">
                       <td className="p-3 whitespace-nowrap">{fmtDate(x.date)}</td>
                       <td className="p-3 font-mono font-medium">{x.dealNumber}</td>
+                      <td className="p-3 font-medium">{x.clientName || "—"}</td>
                       <td className="p-3">{x.doName}</td>
                       <td className="p-3 text-right tabular-nums font-semibold">
                         {fmtPKR(Number(x.excessAmount))}
                       </td>
                       <td className="p-3">{x.disposition}</td>
+                      <td className="p-3">
+                        <span
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${
+                            x.status === "Available"
+                              ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+                              : x.status === "Adjusted"
+                                ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
+                                : "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300"
+                          }`}
+                        >
+                          {x.status || "—"}
+                        </span>
+                      </td>
                       <td className="p-3 text-muted-foreground">{x.notes}</td>
                     </tr>
                   ))}
                   {filteredExcessPayments.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-muted-foreground">
+                      <td colSpan={8} className="p-8 text-center text-muted-foreground">
                         No travel excess payments match the selected filters.
                       </td>
                     </tr>

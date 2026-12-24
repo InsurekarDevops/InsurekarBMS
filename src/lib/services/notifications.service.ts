@@ -1,7 +1,7 @@
 import "server-only";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { notifications, teams, userRoles } from "@/db/schema";
+import { appSettings, notifications, teams, userRoles } from "@/db/schema";
 import { NOTIFICATION_TYPE_META, todayInKarachi, type NotificationType } from "@/lib/notifications";
 
 /**
@@ -31,16 +31,64 @@ function truncate(value: string, max: number): string {
   return trimmed.length <= max ? trimmed : `${trimmed.slice(0, max - 1)}…`;
 }
 
+const TYPE_TO_PREF_KEY: Partial<Record<NotificationType, string>> = {
+  renewal_reminder: "emailRenewals",
+  renewal_due: "emailRenewals",
+  deal_assigned: "emailStageChanges",
+  task_assigned: "emailTaskAssigned",
+  ticket_assigned: "emailTicketUpdates",
+  sla_delay: "emailTicketUpdates",
+};
+
 export async function pushNotifications(
   seeds: NotificationSeed[],
   executor: DbExecutor = db,
 ): Promise<number> {
   if (seeds.length === 0) return 0;
+
+  // Respect per-user notification preferences stored in app_settings (`user_prefs:<profileId>`).
+  // Users default to receiving all notifications unless they explicitly toggle a category off.
+  const prefKeys = Array.from(
+    new Set(
+      seeds
+        .filter((s) => Boolean(TYPE_TO_PREF_KEY[s.type]))
+        .map((s) => `user_prefs:${s.userId}`),
+    ),
+  );
+
+  const disabledByUser = new Map<string, Record<string, boolean>>();
+  if (prefKeys.length > 0) {
+    const rows = await executor
+      .select({ key: appSettings.key, value: appSettings.value })
+      .from(appSettings)
+      .where(inArray(appSettings.key, prefKeys));
+    for (const r of rows) {
+      try {
+        const parsed = JSON.parse(r.value) as Record<string, boolean>;
+        if (parsed && typeof parsed === "object") {
+          disabledByUser.set(r.key, parsed);
+        }
+      } catch {
+        // Ignore malformed preference JSON and fall back to defaults (enabled).
+      }
+    }
+  }
+
+  const allowedSeeds = seeds.filter((seed) => {
+    const prefKey = TYPE_TO_PREF_KEY[seed.type];
+    if (!prefKey) return true;
+    const prefs = disabledByUser.get(`user_prefs:${seed.userId}`);
+    if (!prefs) return true;
+    return prefs[prefKey] !== false;
+  });
+
+  if (allowedSeeds.length === 0) return 0;
+
   const today = todayInKarachi();
   await executor
     .insert(notifications)
     .values(
-      seeds.map((seed) => ({
+      allowedSeeds.map((seed) => ({
         userId: seed.userId,
         type: seed.type,
         title: seed.title,
@@ -54,7 +102,7 @@ export async function pushNotifications(
     )
     // Backfills and retries must not duplicate an existing bell item.
     .onConflictDoNothing();
-  return seeds.length;
+  return allowedSeeds.length;
 }
 
 /** Single-recipient convenience wrapper for cross-module event hooks. */

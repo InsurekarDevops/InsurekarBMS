@@ -12,6 +12,7 @@ import {
   insuranceTypes,
   profiles,
   tickets,
+  travelExcessPayments,
 } from "@/db/schema";
 import { buildClientScopeWhere } from "@/db/queries/clients.queries";
 import { buildDealScopeWhere, getDealPlanRatios } from "@/db/queries/deals.queries";
@@ -41,7 +42,7 @@ export default async function ClientDetailPage({
     notFound();
   }
 
-  const [clientDeals, clientTickets, stages, companies, types, staffRows] = await Promise.all([
+  const [clientDeals, clientTickets, stages, companies, types, staffRows, openCredits] = await Promise.all([
     db
       .select({
         id: deals.id,
@@ -85,6 +86,24 @@ export default async function ClientDetailPage({
     db
       .select({ id: profiles.id, fullName: profiles.fullName, email: profiles.email })
       .from(profiles),
+    db
+      .select({
+        id: travelExcessPayments.id,
+        dealId: travelExcessPayments.dealId,
+        dealNumber: deals.dealNumber,
+        excessAmount: travelExcessPayments.excessAmount,
+        notes: travelExcessPayments.notes,
+      })
+      .from(travelExcessPayments)
+      .innerJoin(deals, eq(travelExcessPayments.dealId, deals.id))
+      .where(
+        and(
+          eq(travelExcessPayments.clientId, client.id),
+          eq(travelExcessPayments.disposition, "carry_forward"),
+          isNull(travelExcessPayments.consumedByDealId),
+        ),
+      )
+      .orderBy(desc(travelExcessPayments.createdAt)),
   ]);
 
   const stageMap = new Map(stages.map((s) => [s.id, s]));
@@ -153,6 +172,34 @@ export default async function ClientDetailPage({
           }}
         />
       </div>
+
+      {openCredits.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50/80 dark:border-amber-800 dark:bg-amber-950/40 p-4 space-y-1.5">
+          <div className="text-sm font-semibold text-amber-900 dark:text-amber-200">
+            Carry-Forward Credit Available:{" "}
+            {fmtPKR(
+              openCredits.reduce((sum, c) => sum + Number(c.excessAmount || 0), 0),
+            )}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-amber-900/90 dark:text-amber-100">
+            {openCredits.map((c) => (
+              <span key={c.id}>
+                <span className="font-semibold tabular-nums">
+                  {fmtPKR(Number(c.excessAmount || 0))}
+                </span>{" "}
+                remaining from{" "}
+                <Link
+                  href={`/deals/${c.dealId}`}
+                  className="font-semibold underline hover:text-amber-700"
+                >
+                  {c.dealNumber}
+                </Link>
+                {c.notes ? ` (${c.notes})` : ""}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* KPI Summary */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
