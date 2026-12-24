@@ -193,3 +193,69 @@ export function latestPaidDate(rows: readonly InstallmentPaymentInput[]): string
   }
   return latest;
 }
+
+export interface SubLeadInstallmentInput extends InstallmentPaymentInput {
+  id?: string;
+  installmentNumber?: number | null;
+  taggedMonth?: number | null;
+  taggedYear?: number | null;
+}
+
+export interface ProjectedInstallmentSlice<T extends SubLeadInstallmentInput> {
+  installment: T;
+  installmentNumber: number;
+  totalInstallments: number;
+  label: string;
+  collected: Decimal;
+  ratio: Decimal;
+  taggedYear: number | null;
+  taggedMonth: number | null;
+  effectiveDateIso: string | null;
+}
+
+/**
+ * Projects an installment plan into per-paid-installment "sub-lead" slices.
+ * Only paid/partial installments (`installmentCollected > 0`) are emitted;
+ * unpaid installments are excluded so unpaid amounts are never tagged.
+ */
+export function projectPaidInstallmentSlices<T extends SubLeadInstallmentInput>(
+  rows: readonly T[],
+): ProjectedInstallmentSlice<T>[] {
+  if (rows.length === 0) return [];
+  const dueTotal = planDueTotal(rows);
+  if (dueTotal.lte(0)) return [];
+
+  const totalInstallments = rows.length;
+  const sorted = rows
+    .slice()
+    .sort((a, b) => (a.installmentNumber ?? 0) - (b.installmentNumber ?? 0));
+
+  const slices: ProjectedInstallmentSlice<T>[] = [];
+  sorted.forEach((inst, idx) => {
+    const collected = installmentCollected(inst);
+    if (collected.lte(0)) return;
+    const installmentNumber = inst.installmentNumber ?? idx + 1;
+    const ratio = Decimal.min(1, collected.div(dueTotal));
+    const derived = deriveTaggedPeriod(inst.paidDate);
+    const taggedYear = inst.taggedYear ?? derived.taggedYear;
+    const taggedMonth = inst.taggedMonth ?? derived.taggedMonth;
+    const effectiveDateIso =
+      taggedYear && taggedMonth
+        ? `${taggedYear}-${String(taggedMonth).padStart(2, "0")}-01`
+        : normalizeTaggedDate(inst.paidDate) ?? null;
+
+    slices.push({
+      installment: inst,
+      installmentNumber,
+      totalInstallments,
+      label: `Inst ${installmentNumber}/${totalInstallments}`,
+      collected,
+      ratio,
+      taggedYear,
+      taggedMonth,
+      effectiveDateIso,
+    });
+  });
+
+  return slices;
+}

@@ -113,6 +113,7 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
     db
       .select({
         dealId: dealInstallments.dealId,
+        installmentNumber: dealInstallments.installmentNumber,
         amount: dealInstallments.amount,
         grossPremium: dealInstallments.grossPremium,
         netPremium: dealInstallments.netPremium,

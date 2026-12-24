@@ -39,8 +39,11 @@ import { Download, Eye, Plus } from "lucide-react";
 import { todayInKarachi } from "@/lib/notifications";
 import { FULL_DEAL_EXPORT_COLUMNS, mapDealToFullExportRow } from "@/lib/full-deal-export";
 export interface DealListItem {
+  rowKey?: string;
   id: string;
   dealNumber: string;
+  subLeadLabel?: string | null;
+  subLeadMonth?: string | null;
   dealType: string;
   policyMode?: string | null;
   policyType?: string | null;
@@ -402,7 +405,7 @@ export function DealsClient({
                 {filtered.map((d) => {
                   const isSelected = selectedIds.has(d.id);
                   return (
-                    <TableRow key={d.id} data-state={isSelected ? "selected" : undefined}>
+                    <TableRow key={d.rowKey ?? d.id} data-state={isSelected ? "selected" : undefined}>
                       <TableCell>
                         <Checkbox
                           checked={isSelected}
@@ -414,6 +417,18 @@ export function DealsClient({
                         <Link href={`/deals/${d.id}`} className="text-primary hover:underline">
                           {d.dealNumber}
                         </Link>
+                        {d.subLeadLabel && (
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1">
+                            <span className="inline-flex items-center rounded bg-blue-50 dark:bg-blue-950/50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
+                              Sub-Lead · {d.subLeadLabel}
+                            </span>
+                            {d.subLeadMonth && (
+                              <span className="text-[10px] font-normal text-muted-foreground">
+                                {d.subLeadMonth}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="font-semibold text-foreground max-w-[160px] whitespace-normal break-words">
                         {d.clientName}

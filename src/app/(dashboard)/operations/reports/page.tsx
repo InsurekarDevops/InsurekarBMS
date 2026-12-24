@@ -25,7 +25,7 @@ import { assertOperationsOrAbove } from "@/lib/rbac";
 import { mergePayrollPeriodRows } from "@/lib/payroll";
 import { toDateInput } from "@/lib/format";
 import { todayInKarachi } from "@/lib/notifications";
-import { installmentCollected, planDueTotal } from "@/lib/installments";
+import { projectPaidInstallmentSlices } from "@/lib/installments";
 import { OpsReportsClient } from "@/components/operations/OpsReportsClient";
 
 export const dynamic = "force-dynamic";
@@ -181,6 +181,7 @@ export default async function OperationsReportsPage() {
       .select({
         id: dealInstallments.id,
         dealId: dealInstallments.dealId,
+        installmentNumber: dealInstallments.installmentNumber,
         amount: dealInstallments.amount,
         grossPremium: dealInstallments.grossPremium,
         netPremium: dealInstallments.netPremium,
@@ -262,9 +263,8 @@ export default async function OperationsReportsPage() {
     const dealInsts = instByDeal.get(d.id) ?? [];
     if (dealInsts.length === 0) return [base];
 
-    const dueTotal = planDueTotal(dealInsts);
-    const paidInsts = dealInsts.filter((inst) => installmentCollected(inst).gt(0));
-    if (paidInsts.length === 0 || dueTotal.lte(0)) {
+    const slices = projectPaidInstallmentSlices(dealInsts);
+    if (slices.length === 0) {
       return [
         {
           ...base,
@@ -282,29 +282,24 @@ export default async function OperationsReportsPage() {
       ];
     }
 
-    return paidInsts.map((inst) => {
-      const collected = installmentCollected(inst);
-      const ratio = Decimal.min(1, collected.div(dueTotal));
-      const instDate =
-        inst.taggedYear && inst.taggedMonth
-          ? `${inst.taggedYear}-${String(inst.taggedMonth).padStart(2, "0")}-01`
-          : toDateInput(inst.paidDate) || base.paymentReceiveDate;
-      return {
-        ...base,
-        id: `${d.id}:${inst.id}`,
-        paymentReceiveDate: instDate,
-        taggedPremium: scaleVal(d.taggedPremium, ratio),
-        amountReceived: collected.toFixed(2),
-        commissionBeforeTax: scaleVal(d.commissionBeforeTax, ratio),
-        commissionTax: scaleVal(d.commissionTax, ratio),
-        commissionAfterTax: scaleVal(d.commissionAfterTax, ratio),
-        loading: scaleVal(d.loading, ratio),
-        marketingBeforeTax: scaleVal(d.marketingBeforeTax, ratio),
-        marketingTax: scaleVal(d.marketingTax, ratio),
-        marketingAfterTax: scaleVal(d.marketingAfterTax, ratio),
-        b2bCommission: scaleVal(d.b2bCommission, ratio),
-      };
-    });
+    return slices.map((slice) => ({
+      ...base,
+      id: `${d.id}:${slice.installment.id}`,
+      dealNumber: `${d.dealNumber} (${slice.label})`,
+      paymentReceiveDate: slice.effectiveDateIso || base.paymentReceiveDate,
+      grossPremium: scaleVal(d.grossPremium, slice.ratio),
+      netPremium: scaleVal(d.netPremium, slice.ratio),
+      taggedPremium: scaleVal(d.taggedPremium, slice.ratio),
+      amountReceived: slice.collected.toFixed(2),
+      commissionBeforeTax: scaleVal(d.commissionBeforeTax, slice.ratio),
+      commissionTax: scaleVal(d.commissionTax, slice.ratio),
+      commissionAfterTax: scaleVal(d.commissionAfterTax, slice.ratio),
+      loading: scaleVal(d.loading, slice.ratio),
+      marketingBeforeTax: scaleVal(d.marketingBeforeTax, slice.ratio),
+      marketingTax: scaleVal(d.marketingTax, slice.ratio),
+      marketingAfterTax: scaleVal(d.marketingAfterTax, slice.ratio),
+      b2bCommission: scaleVal(d.b2bCommission, slice.ratio),
+    }));
   });
 
   return (

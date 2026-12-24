@@ -21,6 +21,7 @@ export interface FinancialDealInput {
 
 export interface FinancialInstallmentInput {
   dealId: string;
+  installmentNumber?: number | null;
   /** Premium that falls due for this instalment (preferred by the shared helpers). */
   amount?: string | number | null;
   grossPremium: string | number;

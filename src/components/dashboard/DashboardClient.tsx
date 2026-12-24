@@ -19,7 +19,12 @@ import {
   type FinancialDealInput,
   type FinancialInstallmentInput,
 } from "@/lib/services/financial-metrics.service";
-import { installmentCollected, installmentOutstanding, planCollectedRatio } from "@/lib/installments";
+import {
+  installmentCollected,
+  installmentOutstanding,
+  planCollectedRatio,
+  projectPaidInstallmentSlices,
+} from "@/lib/installments";
 import {
   DashboardCharts,
   type InsurerChartPoint,
@@ -732,24 +737,40 @@ export function DashboardClient({
               { header: "Renewal Date", key: "renewalDate", width: 16 },
               { header: "Created At", key: "createdAt", width: 14 },
             ]}
-            rows={filteredDeals.map((d) => ({
-              dealNumber: d.dealNumber,
-              dealType: d.dealType === "renewal" ? "Renewal" : "Fresh",
-              insuranceCompanyName: d.insuranceCompanyName || "—",
-              stageName: stages.find((s) => s.id === d.stageId)?.name ?? "—",
-              doName: staffOptions.find((u) => u.value === d.assignedDoId)?.label ?? "—",
-              grossPremium: Number(d.grossPremium || 0),
-              netPremium: Number(d.netPremium || 0),
-              taggedPremium:
-                Number(d.taggedPremium || 0) *
-                planCollectedRatio(periodInstallmentsMap.get(d.id) ?? []).toNumber(),
-              totalIncome:
-                Number(d.totalIncome || 0) *
-                planCollectedRatio(periodInstallmentsMap.get(d.id) ?? []).toNumber(),
-              policyEndDate: d.policyEndDate ? String(d.policyEndDate).slice(0, 10) : "—",
-              renewalDate: d.renewalDate ? String(d.renewalDate).slice(0, 10) : "—",
-              createdAt: String(d.createdAt).slice(0, 10),
-            }))}
+            rows={filteredDeals.flatMap((d) => {
+              const baseRow = {
+                dealNumber: d.dealNumber,
+                dealType: d.dealType === "renewal" ? "Renewal" : "Fresh",
+                insuranceCompanyName: d.insuranceCompanyName || "—",
+                stageName: stages.find((s) => s.id === d.stageId)?.name ?? "—",
+                doName: staffOptions.find((u) => u.value === d.assignedDoId)?.label ?? "—",
+                grossPremium: Number(d.grossPremium || 0),
+                netPremium: Number(d.netPremium || 0),
+                taggedPremium: Number(d.taggedPremium || 0),
+                totalIncome: Number(d.totalIncome || 0),
+                policyEndDate: d.policyEndDate ? String(d.policyEndDate).slice(0, 10) : "—",
+                renewalDate: d.renewalDate ? String(d.renewalDate).slice(0, 10) : "—",
+                createdAt: String(d.createdAt).slice(0, 10),
+              };
+              const periodInsts = periodInstallmentsMap.get(d.id) ?? [];
+              if (periodInsts.length === 0) return [baseRow];
+              const slices = projectPaidInstallmentSlices(periodInsts);
+              if (slices.length === 0) {
+                return [{ ...baseRow, taggedPremium: 0, totalIncome: 0 }];
+              }
+              return slices.map((slice) => {
+                const r = slice.ratio.toNumber();
+                return {
+                  ...baseRow,
+                  dealNumber: `${d.dealNumber} (${slice.label})`,
+                  grossPremium: Number((Number(d.grossPremium || 0) * r).toFixed(2)),
+                  netPremium: Number((Number(d.netPremium || 0) * r).toFixed(2)),
+                  taggedPremium: Number((Number(d.taggedPremium || 0) * r).toFixed(2)),
+                  totalIncome: Number((Number(d.totalIncome || 0) * r).toFixed(2)),
+                  createdAt: slice.effectiveDateIso ?? baseRow.createdAt,
+                };
+              });
+            })}
           />
           <Button
             variant="outline"

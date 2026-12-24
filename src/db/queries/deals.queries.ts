@@ -26,7 +26,7 @@ import {
   profiles,
   teams,
 } from "@/db/schema";
-import { planCollectedRatio } from "@/lib/installments";
+import { planCollectedRatio, projectPaidInstallmentSlices } from "@/lib/installments";
 import type { ServerVisibilityScope } from "@/lib/rbac";
 import type { DealListFilters, DealSortKey, SortDirection } from "@/lib/table-filters";
 
@@ -259,69 +259,132 @@ export async function getPaginatedDeals(
   const hasMore = rows.length > limit;
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const lastRow = pageRows.at(-1);
-  const ratios = await getDealPlanRatios(pageRows.map((d) => d.id));
+  const pageDealIds = pageRows.map((d) => d.id);
+  const [ratios, pageInstallments] = await Promise.all([
+    getDealPlanRatios(pageDealIds),
+    pageDealIds.length > 0
+      ? db
+          .select({
+            id: dealInstallments.id,
+            dealId: dealInstallments.dealId,
+            installmentNumber: dealInstallments.installmentNumber,
+            amount: dealInstallments.amount,
+            grossPremium: dealInstallments.grossPremium,
+            netPremium: dealInstallments.netPremium,
+            paidAmount: dealInstallments.paidAmount,
+            paymentStatus: dealInstallments.paymentStatus,
+            paidDate: dealInstallments.paidDate,
+            taggedMonth: dealInstallments.taggedMonth,
+            taggedYear: dealInstallments.taggedYear,
+          })
+          .from(dealInstallments)
+          .where(inArray(dealInstallments.dealId, pageDealIds))
+      : Promise.resolve([]),
+  ]);
+
+  const instByDeal = new Map<string, (typeof pageInstallments)[number][]>();
+  for (const inst of pageInstallments) {
+    const list = instByDeal.get(inst.dealId) ?? [];
+    list.push(inst);
+    instByDeal.set(inst.dealId, list);
+  }
+  const MONTH_LABELS = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  ];
 
   return {
-    items: pageRows.map((d) => ({
-      id: d.id,
-      dealNumber: d.dealNumber,
-      dealType: d.dealType,
-      policyMode: d.policyMode,
-      policyType: d.policyType,
-      policyNumber: d.policyNumber,
-      coverNoteNumber: d.coverNoteNumber,
-      clientId: d.clientId,
-      clientName: d.clientCompanyName || d.clientFullName || "—",
-      stageId: d.stageId,
-      stageName: d.stageName ?? "—",
-      sourceName: d.sourceName ?? "—",
-      companyId: d.companyId,
-      companyName: d.companyName ?? "—",
-      insuranceTypeId: d.insuranceTypeId,
-      insuranceTypeName: d.insuranceTypeName ?? "—",
-      assignedDoId: d.assignedDoId,
-      doName: d.doFullName || d.doEmail || "—",
-      teamName: d.teamName ?? "—",
-      city: d.city,
-      dealDate: d.dealDate ? String(d.dealDate) : null,
-      wonDate: d.wonDate ? String(d.wonDate) : null,
-      policyStartDate: d.policyStartDate ? String(d.policyStartDate) : null,
-      policyEndDate: d.policyEndDate ? String(d.policyEndDate) : null,
-      renewalDate: d.renewalDate ? String(d.renewalDate) : null,
-      grossPremium: d.grossPremium,
-      netPremium: d.netPremium,
-      underwrittenPremium: d.underwrittenPremium,
-      loading: d.loading,
-      basePercentage: d.basePercentage,
-      taggedPremiumPercentage: d.taggedPremiumPercentage,
-      taggedPremium: new Decimal(d.taggedPremium ?? 0)
-        .times(ratios.get(d.id) ?? new Decimal(1))
-        .toFixed(2),
-      commissionPercentage: d.commissionPercentage,
-      commissionBeforeTax: d.commissionBeforeTax,
-      commissionTax: d.commissionTax,
-      commissionAfterTax: d.commissionAfterTax,
-      marketingBudgetPercentage: d.marketingBudgetPercentage,
-      marketingBeforeTax: d.marketingBeforeTax,
-      marketingTax: d.marketingTax,
-      marketingAfterTax: d.marketingAfterTax,
-      b2bCommissionType: d.b2bCommissionType,
-      b2bCommission: d.b2bCommission,
-      b2bTakerName: d.b2bTakerName,
-      totalIncome: new Decimal(d.totalIncome ?? 0)
-        .times(ratios.get(d.id) ?? new Decimal(1))
-        .toFixed(2),
-      incomePercentage: d.incomePercentage,
-      paymentDestination: d.paymentDestination,
-      paymentSchedule: d.paymentSchedule,
-      paymentMode: d.paymentMode,
-      paymentReceiveDate: d.paymentReceiveDate ? String(d.paymentReceiveDate) : null,
-      transactionReference: d.transactionReference,
-      paymentRemarks: d.paymentRemarks,
-      lostReason: d.lostReason,
-      notes: d.notes,
-      createdAt: d.createdAt.toISOString(),
-    })),
+    items: pageRows.flatMap((d) => {
+      const base = {
+        rowKey: d.id,
+        id: d.id,
+        dealNumber: d.dealNumber,
+        subLeadLabel: null as string | null,
+        subLeadMonth: null as string | null,
+        dealType: d.dealType,
+        policyMode: d.policyMode,
+        policyType: d.policyType,
+        policyNumber: d.policyNumber,
+        coverNoteNumber: d.coverNoteNumber,
+        clientId: d.clientId,
+        clientName: d.clientCompanyName || d.clientFullName || "—",
+        stageId: d.stageId,
+        stageName: d.stageName ?? "—",
+        sourceName: d.sourceName ?? "—",
+        companyId: d.companyId,
+        companyName: d.companyName ?? "—",
+        insuranceTypeId: d.insuranceTypeId,
+        insuranceTypeName: d.insuranceTypeName ?? "—",
+        assignedDoId: d.assignedDoId,
+        doName: d.doFullName || d.doEmail || "—",
+        teamName: d.teamName ?? "—",
+        city: d.city,
+        dealDate: d.dealDate ? String(d.dealDate) : null,
+        wonDate: d.wonDate ? String(d.wonDate) : null,
+        policyStartDate: d.policyStartDate ? String(d.policyStartDate) : null,
+        policyEndDate: d.policyEndDate ? String(d.policyEndDate) : null,
+        renewalDate: d.renewalDate ? String(d.renewalDate) : null,
+        grossPremium: d.grossPremium,
+        netPremium: d.netPremium,
+        underwrittenPremium: d.underwrittenPremium,
+        loading: d.loading,
+        basePercentage: d.basePercentage,
+        taggedPremiumPercentage: d.taggedPremiumPercentage,
+        taggedPremium: new Decimal(d.taggedPremium ?? 0)
+          .times(ratios.get(d.id) ?? new Decimal(1))
+          .toFixed(2),
+        commissionPercentage: d.commissionPercentage,
+        commissionBeforeTax: d.commissionBeforeTax,
+        commissionTax: d.commissionTax,
+        commissionAfterTax: d.commissionAfterTax,
+        marketingBudgetPercentage: d.marketingBudgetPercentage,
+        marketingBeforeTax: d.marketingBeforeTax,
+        marketingTax: d.marketingTax,
+        marketingAfterTax: d.marketingAfterTax,
+        b2bCommissionType: d.b2bCommissionType,
+        b2bCommission: d.b2bCommission,
+        b2bTakerName: d.b2bTakerName,
+        totalIncome: new Decimal(d.totalIncome ?? 0)
+          .times(ratios.get(d.id) ?? new Decimal(1))
+          .toFixed(2),
+        incomePercentage: d.incomePercentage,
+        paymentDestination: d.paymentDestination,
+        paymentSchedule: d.paymentSchedule,
+        paymentMode: d.paymentMode,
+        paymentReceiveDate: d.paymentReceiveDate ? String(d.paymentReceiveDate) : null,
+        transactionReference: d.transactionReference,
+        paymentRemarks: d.paymentRemarks,
+        lostReason: d.lostReason,
+        notes: d.notes,
+        createdAt: d.createdAt.toISOString(),
+      };
+
+      const dealInsts = instByDeal.get(d.id) ?? [];
+      if (dealInsts.length === 0) return [base];
+
+      const slices = projectPaidInstallmentSlices(dealInsts);
+      if (slices.length === 0) {
+        return [{ ...base, taggedPremium: "0.00", totalIncome: "0.00" }];
+      }
+
+      return slices.map((slice) => ({
+        ...base,
+        rowKey: `${d.id}:${slice.installment.id}`,
+        subLeadLabel: slice.label,
+        subLeadMonth:
+          slice.taggedMonth && slice.taggedYear
+            ? `${MONTH_LABELS[slice.taggedMonth - 1]} ${slice.taggedYear}`
+            : null,
+        grossPremium: new Decimal(d.grossPremium ?? 0).times(slice.ratio).toFixed(2),
+        netPremium: new Decimal(d.netPremium ?? 0).times(slice.ratio).toFixed(2),
+        taggedPremium: new Decimal(d.taggedPremium ?? 0).times(slice.ratio).toFixed(2),
+        totalIncome: new Decimal(d.totalIncome ?? 0).times(slice.ratio).toFixed(2),
+        paymentReceiveDate: slice.effectiveDateIso ?? base.paymentReceiveDate,
+        createdAt: slice.effectiveDateIso
+          ? new Date(`${slice.effectiveDateIso}T00:00:00.000Z`).toISOString()
+          : base.createdAt,
+      }));
+    }),
     totalCount: Number(totalResult[0]?.total ?? 0),
     nextCursor:
       hasMore && lastRow ? { createdAt: lastRow.createdAt.toISOString(), id: lastRow.id } : null,
