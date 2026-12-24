@@ -13,8 +13,9 @@ export async function GET(request: Request) {
   }
 
   const cutoff = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
+  const cutoffIso = cutoff.toISOString();
   await Promise.all([
-    db.execute(sql`DELETE FROM public.activity_log WHERE created_at < ${cutoff}`),
+    db.execute(sql`DELETE FROM public.activity_log WHERE created_at < ${cutoffIso}::timestamptz`),
     db.delete(permissionAuditLog).where(lt(permissionAuditLog.createdAt, cutoff)),
   ]);
 

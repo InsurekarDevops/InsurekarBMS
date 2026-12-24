@@ -42,9 +42,10 @@ export default async function ActivityLogPage() {
 
   // Automatically purge logs older than 45 days (rolling retention)
   const fortyFiveDaysAgo = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
+  const cutoffIso = fortyFiveDaysAgo.toISOString();
   await Promise.all([
     db.delete(permissionAuditLog).where(lt(permissionAuditLog.createdAt, fortyFiveDaysAgo)),
-    db.execute(sql`DELETE FROM public.activity_log WHERE created_at < ${fortyFiveDaysAgo}`),
+    db.execute(sql`DELETE FROM public.activity_log WHERE created_at < ${cutoffIso}::timestamptz`),
   ]);
 
   const [
