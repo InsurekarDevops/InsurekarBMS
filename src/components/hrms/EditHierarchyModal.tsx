@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Dialog,
   DialogContent,
@@ -29,6 +30,7 @@ export interface HierarchyEditEmployee {
   designation: string | null;
   staffGrade: string | null;
   lineManagerId: string | null;
+  hierarchyOrder?: number | null;
 }
 
 export function EditHierarchyModal({
@@ -53,7 +55,7 @@ export function EditHierarchyModal({
 
   const handleUpdate = (
     profileId: string,
-    patch: { staffGrade?: string | null; lineManagerId?: string | null },
+    patch: { staffGrade?: string | null; lineManagerId?: string | null; hierarchyOrder?: number | null },
   ) => {
     startTransition(async () => {
       const res = await updateEmployeeHierarchyAndGradeAction({
@@ -107,7 +109,28 @@ export function EditHierarchyModal({
                 </span>
               ) : (
               <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <div className="w-[220px]">
+                <Input
+                  type="number"
+                  min={0}
+                  max={9999}
+                  defaultValue={emp.hierarchyOrder ?? ""}
+                  disabled={isPending}
+                  placeholder="#"
+                  title="Display order under manager (lower shows first)"
+                  aria-label={`Hierarchy order for ${emp.fullName}`}
+                  className="w-[68px] h-9 text-xs tabular-nums"
+                  onBlur={(e) => {
+                    const raw = e.target.value.trim();
+                    const next = raw === "" ? null : Number(raw);
+                    if (next !== null && (!Number.isInteger(next) || next < 0)) return;
+                    if (next === (emp.hierarchyOrder ?? null)) return;
+                    handleUpdate(emp.id, { hierarchyOrder: next });
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                  }}
+                />
+                <div className="w-[210px]">
                   <SearchableSelect
                     options={managerOptions.filter((o) => o.value !== emp.id)}
                     value={emp.lineManagerId ?? ""}

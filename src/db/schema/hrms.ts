@@ -67,6 +67,7 @@ export const employeeProfiles = pgTable("employee_profiles", {
   exitReason: text("exit_reason"),
   clearanceStatus: text("clearance_status").notNull().default("not_required"),
   lineManagerId: uuid("line_manager_id").references(() => profiles.id, { onDelete: "set null" }),
+  hierarchyOrder: integer("hierarchy_order"),
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });

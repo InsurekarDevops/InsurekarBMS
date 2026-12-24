@@ -43,6 +43,7 @@ export default async function HrmsDashboardPage() {
         profileId: employeeProfiles.profileId,
         baseSalary: employeeProfiles.baseSalary,
         lineManagerId: employeeProfiles.lineManagerId,
+        hierarchyOrder: employeeProfiles.hierarchyOrder,
       })
       .from(employeeProfiles),
     db.select({ id: teams.id, name: teams.name, leadId: teams.leadId }).from(teams),
@@ -103,6 +104,7 @@ export default async function HrmsDashboardPage() {
   }
 
   const lineManagerMap = new Map(empMetaRows.map((m) => [m.profileId, m.lineManagerId]));
+  const hierarchyOrderMap = new Map(empMetaRows.map((m) => [m.profileId, m.hierarchyOrder]));
   const branchMap = new Map(branchRows.map((b) => [b.id, b.name]));
   const teamMap = new Map(teamRows.map((t) => [t.id, t.name]));
 
@@ -143,29 +145,19 @@ export default async function HrmsDashboardPage() {
     reportsByManager.set(mgrId, list);
   }
 
-  const CEO_REPORT_ORDER = [
-    "faizan ahmed",
-    "hassan arshad",
-    "muhammad haroon",
-    "amir ali",
-    "muhammad ali",
-    "muaaz",
-    "talha",
-  ];
-  const orderIndex = (name: string) => {
-    const lower = name.toLowerCase();
-    const idx = CEO_REPORT_ORDER.findIndex((needle) => lower.includes(needle));
-    return idx === -1 ? CEO_REPORT_ORDER.length : idx;
+  const sortByOrder = (a: (typeof empRows)[number], b: (typeof empRows)[number]) => {
+    const oa = hierarchyOrderMap.get(a.id);
+    const ob = hierarchyOrderMap.get(b.id);
+    if (oa != null && ob != null && oa !== ob) return oa - ob;
+    if (oa != null && ob == null) return -1;
+    if (oa == null && ob != null) return 1;
+    return (a.fullName || a.email).localeCompare(b.fullName || b.email);
   };
 
-  const ceoReports = (ceo ? (reportsByManager.get(ceo.id) ?? []) : []).slice().sort((a, b) => {
-    const diff = orderIndex(a.fullName || a.email) - orderIndex(b.fullName || b.email);
-    if (diff !== 0) return diff;
-    return (a.fullName || a.email).localeCompare(b.fullName || b.email);
-  });
+  const ceoReports = (ceo ? (reportsByManager.get(ceo.id) ?? []) : []).slice().sort(sortByOrder);
   const orgBranches: Array<{ manager: OrgNode; reports: OrgNode[] }> = ceoReports.map((mgr) => ({
     manager: toOrgNode(mgr),
-    reports: (reportsByManager.get(mgr.id) ?? []).map(toOrgNode),
+    reports: (reportsByManager.get(mgr.id) ?? []).slice().sort(sortByOrder).map(toOrgNode),
   }));
 
   return (
@@ -280,6 +272,7 @@ export default async function HrmsDashboardPage() {
                   designation: e.designation,
                   staffGrade: e.staffGrade,
                   lineManagerId: lineManagerByProfile.get(e.id) ?? null,
+                  hierarchyOrder: hierarchyOrderMap.get(e.id) ?? null,
                 }))}
               />
             )}

@@ -336,6 +336,7 @@ export async function updateEmployeeHierarchyAndGradeAction(input: {
   profileId: string;
   staffGrade?: string | null;
   lineManagerId?: string | null;
+  hierarchyOrder?: number | null;
 }) {
   return safeActionHandler(async () => {
     await assertAdmin();
@@ -347,6 +348,7 @@ export async function updateEmployeeHierarchyAndGradeAction(input: {
           .optional()
           .nullable(),
         lineManagerId: z.string().uuid().optional().nullable(),
+        hierarchyOrder: z.number().int().min(0).max(9999).optional().nullable(),
       })
       .parse(input);
 
@@ -361,20 +363,29 @@ export async function updateEmployeeHierarchyAndGradeAction(input: {
         .where(eq(profiles.id, parsed.profileId));
     }
 
-    if (parsed.lineManagerId !== undefined) {
+    if (parsed.lineManagerId !== undefined || parsed.hierarchyOrder !== undefined) {
       const existing = await db.query.employeeProfiles.findFirst({
         where: eq(employeeProfiles.profileId, parsed.profileId),
         columns: { id: true },
       });
+      const patch: {
+        lineManagerId?: string | null;
+        hierarchyOrder?: number | null;
+        updatedAt: Date;
+      } = { updatedAt: new Date() };
+      if (parsed.lineManagerId !== undefined) patch.lineManagerId = parsed.lineManagerId;
+      if (parsed.hierarchyOrder !== undefined) patch.hierarchyOrder = parsed.hierarchyOrder;
+
       if (existing) {
         await db
           .update(employeeProfiles)
-          .set({ lineManagerId: parsed.lineManagerId, updatedAt: new Date() })
+          .set(patch)
           .where(eq(employeeProfiles.id, existing.id));
       } else {
         await db.insert(employeeProfiles).values({
           profileId: parsed.profileId,
-          lineManagerId: parsed.lineManagerId,
+          lineManagerId: parsed.lineManagerId ?? null,
+          hierarchyOrder: parsed.hierarchyOrder ?? null,
         });
       }
     }
