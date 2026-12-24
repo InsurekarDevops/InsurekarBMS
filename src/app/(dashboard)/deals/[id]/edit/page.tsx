@@ -1,0 +1,167 @@
+import { notFound, redirect } from "next/navigation";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  appSettings,
+  clients,
+  dealStages,
+  deals,
+  insuranceCompanies,
+  insuranceTypes,
+  leadSources,
+  profiles,
+} from "@/db/schema";
+import { buildDealScopeWhere } from "@/db/queries/deals.queries";
+import { getServerVisibilityScope } from "@/lib/rbac";
+import { toDateInput } from "@/lib/format";
+import { NewDealClient } from "@/components/deals/NewDealClient";
+
+export const dynamic = "force-dynamic";
+
+export default async function EditDealPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
+  const { id } = await params;
+  const scope = await getServerVisibilityScope();
+  const scopeWhere = buildDealScopeWhere(scope);
+
+  const deal = await db.query.deals.findFirst({
+    where: scopeWhere ? and(eq(deals.id, id), scopeWhere) : eq(deals.id, id),
+  });
+  if (!deal) {
+    notFound();
+  }
+
+  if (deal.stageId && scope.role !== "admin" && scope.role !== "management") {
+    const st = await db.query.dealStages.findFirst({
+      where: eq(dealStages.id, deal.stageId),
+      columns: { isWon: true },
+    });
+    if (st?.isWon) {
+      redirect(`/deals/${deal.id}`);
+    }
+  }
+
+  const [
+    clientRows,
+    companyRows,
+    typeRows,
+    stageRows,
+    sourceRows,
+    staffRows,
+    baseSetting,
+    matrixSetting,
+  ] = await Promise.all([
+    db.select().from(clients).where(isNull(clients.deletedAt)).orderBy(asc(clients.companyName)),
+    db
+      .select()
+      .from(insuranceCompanies)
+      .where(eq(insuranceCompanies.active, true))
+      .orderBy(asc(insuranceCompanies.name)),
+    db
+      .select()
+      .from(insuranceTypes)
+      .where(eq(insuranceTypes.active, true))
+      .orderBy(asc(insuranceTypes.name)),
+    db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
+    db
+      .select()
+      .from(leadSources)
+      .where(eq(leadSources.active, true))
+      .orderBy(asc(leadSources.name)),
+    scope.all
+      ? db.select().from(profiles).orderBy(asc(profiles.fullName))
+      : scope.role === "team_lead"
+        ? db
+            .select()
+            .from(profiles)
+            .where(
+              scope.ledTeamIds.length > 0
+                ? or(inArray(profiles.teamId, scope.ledTeamIds), eq(profiles.id, scope.profileId))
+                : eq(profiles.id, scope.profileId),
+            )
+            .orderBy(asc(profiles.fullName))
+        : db.select().from(profiles).where(eq(profiles.id, scope.profileId)),
+    db.query.appSettings.findFirst({
+      where: eq(appSettings.key, "tagged_premium_base_percentage"),
+    }),
+    db.query.appSettings.findFirst({
+      where: eq(appSettings.key, "commission_matrix"),
+    }),
+  ]);
+
+  const defaultBasePercentage =
+    typeof baseSetting?.value === "number" || typeof baseSetting?.value === "string"
+      ? String(baseSetting.value)
+      : "25";
+
+  const commissionMatrix =
+    matrixSetting?.value && typeof matrixSetting.value === "object"
+      ? (matrixSetting.value as Record<string, Record<string, string>>)
+      : {};
+
+  return (
+    <NewDealClient
+      role={scope.role}
+      currentUserId={scope.profileId}
+      defaultBasePercentage={defaultBasePercentage}
+      commissionMatrix={commissionMatrix}
+      editDeal={{
+        id: deal.id,
+        dealNumber: deal.dealNumber,
+        dealType: deal.dealType === "renewal" ? "renewal" : "fresh",
+        clientId: deal.clientId ?? "",
+        stageId: deal.stageId ?? "",
+        companyId: deal.insuranceCompanyId ?? "",
+        typeId: deal.insuranceTypeId ?? "",
+        sourceId: deal.sourceId ?? "",
+        assignedDoId: deal.assignedDoId ?? scope.profileId,
+        policyMode: deal.policyMode === "takaful" ? "takaful" : "conventional",
+        policyType: deal.policyType === "bulk" ? "bulk" : "single",
+        policyNumber: deal.policyNumber ?? "",
+        coverNoteNumber: deal.coverNoteNumber ?? "",
+        dealDate: toDateInput(deal.dealDate),
+        policyStartDate: toDateInput(deal.policyStartDate),
+        policyEndDate: toDateInput(deal.policyEndDate),
+        renewalDate: toDateInput(deal.renewalDate),
+        paymentSchedule: deal.paymentSchedule || "Annually",
+        grossPremium: String(deal.grossPremium ?? "0"),
+        netPremium: String(deal.netPremium ?? "0"),
+        underwrittenPremium: deal.underwrittenPremium ? String(deal.underwrittenPremium) : "",
+        commissionPercentage: String(deal.commissionPercentage ?? "0"),
+        marketingBudgetPercentage: String(deal.marketingBudgetPercentage ?? "0"),
+        loading: String(deal.loading ?? "0"),
+        b2bCommissionType: deal.b2bCommissionType === "percentage" ? "percentage" : "fixed",
+        b2bCommission: String(deal.b2bCommission ?? "0"),
+        b2bTakerName: deal.b2bTakerName ?? "",
+        paymentDestination:
+          deal.paymentDestination === "insurance_company" ? "insurance_company" : "company",
+        paymentMode: deal.paymentMode ?? "",
+        paymentReceiveDate: toDateInput(deal.paymentReceiveDate),
+        transactionReference: deal.transactionReference ?? "",
+        paymentRemarks: deal.paymentRemarks ?? "",
+        lostReason: deal.lostReason ?? "",
+        city: deal.city ?? "",
+        notes: deal.notes ?? "",
+      }}
+      clientOptions={clientRows.map((c) => ({
+        value: c.id,
+        label: c.companyName || c.fullName || c.email || "Unnamed Client",
+        subtitle: [c.clientType, c.city].filter(Boolean).join(" · "),
+      }))}
+      companyOptions={companyRows.map((c) => ({ value: c.id, label: c.name }))}
+      typeOptions={typeRows.map((t) => ({ value: t.id, label: t.name }))}
+      stageOptions={stageRows.map((s) => ({ value: s.id, label: s.name }))}
+      lostStageIds={stageRows.filter((s) => s.isLost).map((s) => s.id)}
+      wonStageIds={stageRows.filter((s) => s.isWon).map((s) => s.id)}
+      sourceOptions={sourceRows.map((s) => ({ value: s.id, label: s.name }))}
+      doOptions={staffRows.map((p) => ({
+        value: p.id,
+        label: p.fullName || p.email,
+        subtitle: p.designation || p.email,
+      }))}
+    />
+  );
+}

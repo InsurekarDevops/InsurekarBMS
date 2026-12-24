@@ -21,6 +21,7 @@ import {
   attachInstallmentReceiptAction,
   checkPolicyNumberAction,
   createDealAction,
+  updateDealDetailsAction,
   updateDealPaymentProofAction,
 } from "@/actions/deals.actions";
 import {
@@ -49,10 +50,49 @@ import { toast } from "sonner";
 import { ArrowLeft, Save } from "lucide-react";
 
 import { todayInKarachi } from "@/lib/notifications";
+export interface EditDealInitialData {
+  id: string;
+  dealNumber: string;
+  dealType: "fresh" | "renewal";
+  clientId: string;
+  stageId: string;
+  companyId: string;
+  typeId: string;
+  sourceId: string;
+  assignedDoId: string;
+  policyMode: "conventional" | "takaful";
+  policyType: "single" | "bulk";
+  policyNumber: string;
+  coverNoteNumber: string;
+  dealDate: string;
+  policyStartDate: string;
+  policyEndDate: string;
+  renewalDate: string;
+  paymentSchedule: string;
+  grossPremium: string;
+  netPremium: string;
+  underwrittenPremium?: string;
+  commissionPercentage: string;
+  marketingBudgetPercentage: string;
+  loading: string;
+  b2bCommissionType?: "fixed" | "percentage";
+  b2bCommission: string;
+  b2bTakerName: string;
+  paymentDestination?: "company" | "insurance_company";
+  paymentMode?: string;
+  paymentReceiveDate?: string;
+  transactionReference?: string;
+  paymentRemarks?: string;
+  lostReason?: string;
+  city: string;
+  notes: string;
+}
+
 interface NewDealClientProps {
   role: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
   currentUserId: string;
   defaultBasePercentage: string;
+  editDeal?: EditDealInitialData;
   commissionMatrix?: Record<string, Record<string, string>>;
   openExcessCredits?: Array<{
     id: string;
@@ -75,6 +115,7 @@ export function NewDealClient({
   role,
   currentUserId,
   defaultBasePercentage,
+  editDeal,
   commissionMatrix = {},
   openExcessCredits = [],
   clientOptions,
@@ -102,22 +143,28 @@ export function NewDealClient({
     netPremium: string;
   } | null>(null);
 
-  const [dealType, setDealType] = useState<"fresh" | "renewal">("fresh");
-  const [clientId, setClientId] = useState("");
-  const [stageId, setStageId] = useState(stageOptions[0]?.value ?? "");
-  const [companyId, setCompanyId] = useState("");
-  const [typeId, setTypeId] = useState("");
-  const [sourceId, setSourceId] = useState("");
-  const [assignedDoId, setAssignedDoId] = useState(currentUserId);
-  const [grossPremium, setGrossPremium] = useState("0");
-  const [netPremium, setNetPremium] = useState("0");
-  const [underwrittenPremium, setUnderwrittenPremium] = useState("");
-  const [commissionPct, setCommissionPct] = useState("0");
-  const [marketingPct, setMarketingPct] = useState("0");
-  const [policyNumber, setPolicyNumber] = useState("");
-  const [coverNoteNumber, setCoverNoteNumber] = useState("");
-  const [policyMode, setPolicyMode] = useState<"conventional" | "takaful">("conventional");
-  const [policyType, setPolicyType] = useState<"single" | "bulk">("single");
+  const [dealType, setDealType] = useState<"fresh" | "renewal">(editDeal?.dealType ?? "fresh");
+  const [clientId, setClientId] = useState(editDeal?.clientId ?? "");
+  const [stageId, setStageId] = useState(editDeal?.stageId ?? stageOptions[0]?.value ?? "");
+  const [companyId, setCompanyId] = useState(editDeal?.companyId ?? "");
+  const [typeId, setTypeId] = useState(editDeal?.typeId ?? "");
+  const [sourceId, setSourceId] = useState(editDeal?.sourceId ?? "");
+  const [assignedDoId, setAssignedDoId] = useState(editDeal?.assignedDoId || currentUserId);
+  const [grossPremium, setGrossPremium] = useState(editDeal?.grossPremium ?? "0");
+  const [netPremium, setNetPremium] = useState(editDeal?.netPremium ?? "0");
+  const [underwrittenPremium, setUnderwrittenPremium] = useState(
+    editDeal?.underwrittenPremium ?? "",
+  );
+  const [commissionPct, setCommissionPct] = useState(editDeal?.commissionPercentage ?? "0");
+  const [marketingPct, setMarketingPct] = useState(editDeal?.marketingBudgetPercentage ?? "0");
+  const [policyNumber, setPolicyNumber] = useState(editDeal?.policyNumber ?? "");
+  const [coverNoteNumber, setCoverNoteNumber] = useState(editDeal?.coverNoteNumber ?? "");
+  const [policyMode, setPolicyMode] = useState<"conventional" | "takaful">(
+    editDeal?.policyMode ?? "conventional",
+  );
+  const [policyType, setPolicyType] = useState<"single" | "bulk">(
+    editDeal?.policyType ?? "single",
+  );
   const [travelPolicies, setTravelPolicies] = useState<TravelPolicyRow[]>([emptyTravelRow()]);
   const [travelTransfers, setTravelTransfers] = useState<TravelTransferRow[]>([emptyTransferRow()]);
   const [pendingTravelExcess, setPendingTravelExcess] = useState<{
@@ -135,27 +182,31 @@ export function NewDealClient({
       remarks: string;
     }>
   >([{ coverNote: "", policyNumber: "", grossPremium: "", netPremium: "", remarks: "" }]);
-  const [dealDate, setDealDate] = useState(() => todayInKarachi());
-  const [policyStartDate, setPolicyStartDate] = useState("");
-  const [policyEndDate, setPolicyEndDate] = useState("");
-  const [renewalDate, setRenewalDate] = useState("");
-  const [paymentSchedule, setPaymentSchedule] = useState("Annually");
-  const [loadingAmount, setLoadingAmount] = useState("0");
+  const [dealDate, setDealDate] = useState(() => editDeal?.dealDate || todayInKarachi());
+  const [policyStartDate, setPolicyStartDate] = useState(editDeal?.policyStartDate ?? "");
+  const [policyEndDate, setPolicyEndDate] = useState(editDeal?.policyEndDate ?? "");
+  const [renewalDate, setRenewalDate] = useState(editDeal?.renewalDate ?? "");
+  const [paymentSchedule, setPaymentSchedule] = useState(editDeal?.paymentSchedule || "Annually");
+  const [loadingAmount, setLoadingAmount] = useState(editDeal?.loading ?? "0");
   const [paymentDestination, setPaymentDestination] = useState<"company" | "insurance_company">(
-    "company",
+    editDeal?.paymentDestination ?? "company",
   );
-  const [paymentMethod, setPaymentMethod] = useState("");
-  const [paymentReceiveDate, setPaymentReceiveDate] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState(editDeal?.paymentMode ?? "");
+  const [paymentReceiveDate, setPaymentReceiveDate] = useState(
+    editDeal?.paymentReceiveDate ?? "",
+  );
   const [taggedMonthInput, setTaggedMonthInput] = useState("");
-  const [transactionRef, setTransactionRef] = useState("");
-  const [paymentRemarks, setPaymentRemarks] = useState("");
-  const [b2bTakerName, setB2bTakerName] = useState("");
-  const [b2bCommissionType, setB2bCommissionType] = useState<"fixed" | "percentage">("fixed");
-  const [b2bCommission, setB2bCommission] = useState("0");
-  const [notes, setNotes] = useState("");
-  const [lostReason, setLostReason] = useState("");
+  const [transactionRef, setTransactionRef] = useState(editDeal?.transactionReference ?? "");
+  const [paymentRemarks, setPaymentRemarks] = useState(editDeal?.paymentRemarks ?? "");
+  const [b2bTakerName, setB2bTakerName] = useState(editDeal?.b2bTakerName ?? "");
+  const [b2bCommissionType, setB2bCommissionType] = useState<"fixed" | "percentage">(
+    editDeal?.b2bCommissionType ?? "fixed",
+  );
+  const [b2bCommission, setB2bCommission] = useState(editDeal?.b2bCommission ?? "0");
+  const [notes, setNotes] = useState(editDeal?.notes ?? "");
+  const [lostReason, setLostReason] = useState(editDeal?.lostReason ?? "");
   const isLostStage = useMemo(() => lostStageIds.includes(stageId), [lostStageIds, stageId]);
-  const [city, setCity] = useState("");
+  const [city, setCity] = useState(editDeal?.city ?? "");
   const [customInstallments, setCustomInstallments] = useState<CustomInstallment[]>([]);
   const [receiptFiles, setReceiptFiles] = useState<File[]>([]);
 
@@ -288,6 +339,45 @@ export function NewDealClient({
       !doOptions.some((option) => option.value === assignedDoId)
     ) {
       fail("Team Leads can only assign a deal to themselves or a member of their team.");
+      return;
+    }
+
+    if (editDeal) {
+      submittingRef.current = true;
+      setBusy(true);
+      try {
+        const res = await updateDealDetailsAction({
+          dealId: editDeal.id,
+          dealType,
+          insuranceCompanyId: companyId || null,
+          insuranceTypeId: typeId || null,
+          sourceId: sourceId || null,
+          assignedDoId: assignedDoId || null,
+          city: city.trim() || null,
+          policyStartDate: policyStartDate || null,
+          policyEndDate: policyEndDate || null,
+          renewalDate: renewalDate || null,
+          dealDate: dealDate || null,
+          grossPremium: normalizeMoneyForSubmit(grossPremium),
+          netPremium: normalizeMoneyForSubmit(netPremium),
+          commissionPercentage: normalizeMoneyForSubmit(effectiveCommissionPct),
+          marketingBudgetPercentage: normalizeMoneyForSubmit(marketingPct),
+          loading: normalizeMoneyForSubmit(loadingAmount),
+          b2bCommission: b2bAmount.toFixed(2),
+          b2bTakerName: b2bTakerName.trim() || null,
+          notes: notes.trim() || null,
+        });
+        if (res.error) {
+          fail(res.error);
+          return;
+        }
+        toast.success(`Deal ${editDeal.dealNumber} updated.`);
+        router.push(`/deals/${editDeal.id}`);
+        router.refresh();
+      } finally {
+        submittingRef.current = false;
+        setBusy(false);
+      }
       return;
     }
 
@@ -599,15 +689,18 @@ export function NewDealClient({
     <div className="px-5 py-4 w-full min-w-0 space-y-5">
       <div>
         <Link
-          href="/deals"
+          href={editDeal ? `/deals/${editDeal.id}` : "/deals"}
           className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground mb-2"
         >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Deals
+          <ArrowLeft className="w-3.5 h-3.5" /> {editDeal ? `Back to ${editDeal.dealNumber}` : "Back to Deals"}
         </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">New Deal</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">
+          {editDeal ? `Edit Deal — ${editDeal.dealNumber}` : "New Deal"}
+        </h1>
         <p className="text-sm text-muted-foreground">
-          Create a new policy deal with idempotent submission protection and immutable base
-          percentage snapshotting.
+          {editDeal
+            ? "Update policy details, attribution, and financial figures using the standard deal layout."
+            : "Create a new policy deal with idempotent submission protection and immutable base percentage snapshotting."}
         </p>
       </div>
 
@@ -1333,7 +1426,7 @@ export function NewDealClient({
             </Link>
             <Button type="submit" disabled={busy}>
               <Save className="w-4 h-4 mr-1.5" />
-              {busy ? "Saving Deal..." : "Create Deal"}
+              {busy ? "Saving Deal..." : editDeal ? "Save Changes" : "Create Deal"}
             </Button>
           </div>
         </form>

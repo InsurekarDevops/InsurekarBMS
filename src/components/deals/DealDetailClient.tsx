@@ -702,8 +702,10 @@ export function DealDetailClient({
             <Download className="w-3.5 h-3.5 mr-1.5" /> Download PDF
           </Button>
           {canEditDeal && (
-            <Button variant="outline" size="sm" onClick={() => setEditOpen(true)}>
-              <Pencil className="w-3.5 h-3.5 mr-1.5" /> Edit Deal
+            <Button variant="outline" size="sm" asChild>
+              <Link href={`/deals/${deal.id}/edit`}>
+                <Pencil className="w-3.5 h-3.5 mr-1.5" /> Edit Deal
+              </Link>
             </Button>
           )}
           {canManage && (

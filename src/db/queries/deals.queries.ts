@@ -110,7 +110,7 @@ export function buildDealFilterWhere(filters: DealListFilters): SQL | undefined 
       month === 12
         ? `${year + 1}-01-01`
         : `${year}-${String(month + 1).padStart(2, "0")}-01`;
-    const dealMonth = sql`coalesce(${deals.dealDate}, (${deals.createdAt} at time zone 'Asia/Karachi')::date)`;
+    const dealMonth = sql`coalesce(${deals.paymentReceiveDate}, ${deals.wonDate}, ${deals.dealDate}, (${deals.createdAt} at time zone 'Asia/Karachi')::date)`;
     parts.push(
       sql`${dealMonth} >= ${`${filters.month}-01`}::date`,
       sql`${dealMonth} < ${nextMonth}::date`,
