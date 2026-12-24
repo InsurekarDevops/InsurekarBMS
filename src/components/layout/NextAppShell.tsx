@@ -133,6 +133,12 @@ const groups: NavGroup[] = [
     icon: UsersRound,
     items: [
       {
+        to: "/hrms",
+        label: "Dashboard",
+        icon: LayoutDashboard,
+        roles: ["admin", "management", "accounts"],
+      },
+      {
         to: "/hrms/employees",
         label: "Employees",
         icon: Users,
@@ -162,6 +168,12 @@ const groups: NavGroup[] = [
         label: "Payroll & Perks",
         icon: HandCoins,
         roles: ["admin", "management", "team_lead", "do", "operation", "accounts"],
+      },
+      {
+        to: "/hrms/payroll-reports",
+        label: "Commission & KPI Reports",
+        icon: TrendingUp,
+        roles: ["admin", "management", "accounts"],
       },
       {
         to: "/hrms/asset-requests",

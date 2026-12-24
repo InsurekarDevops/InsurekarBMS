@@ -52,6 +52,8 @@ export default async function EmployeeProfilePage({ params }: { params: Promise<
         phone: profileRow.phone,
         department: profileRow.department,
         designation: profileRow.designation,
+        gender: profileRow.gender ?? null,
+        staffGrade: profileRow.staffGrade ?? null,
         employmentStatus: profileRow.employmentStatus,
         joiningDate: profileRow.joiningDate ? String(profileRow.joiningDate) : null,
         cnicNumber: profileRow.cnicNumber,

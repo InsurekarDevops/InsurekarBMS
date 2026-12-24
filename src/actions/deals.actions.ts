@@ -663,8 +663,8 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               paymentMode: supplied?.paymentMode || null,
               transactionReference: supplied?.transactionReference || null,
               paymentRemarks: supplied?.paymentRemarks || null,
-              taggedMonth: paidPeriod.taggedMonth,
-              taggedYear: paidPeriod.taggedYear,
+              taggedMonth: supplied?.taggedMonth ?? paidPeriod.taggedMonth,
+              taggedYear: supplied?.taggedYear ?? paidPeriod.taggedYear,
             };
           });
 
@@ -1730,8 +1730,8 @@ export async function saveDealInstallmentsAction(
             ),
             receiptUrl: mergeInstallmentEvidence(row.receiptUrl, prev?.receiptUrl),
             paymentRemarks: mergeInstallmentEvidence(row.paymentRemarks, prev?.paymentRemarks),
-            taggedMonth: paidPeriod.taggedMonth,
-            taggedYear: paidPeriod.taggedYear,
+            taggedMonth: row.taggedMonth ?? paidPeriod.taggedMonth,
+            taggedYear: row.taggedYear ?? paidPeriod.taggedYear,
             createdBy: scope.profileId,
           };
         }),

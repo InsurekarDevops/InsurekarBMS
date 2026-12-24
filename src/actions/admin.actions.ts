@@ -5,7 +5,7 @@ import { and, count, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { clerkClient } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { db } from "@/db";
-import { permissionAuditLog, profiles, teams, userPermissions, userRoles } from "@/db/schema";
+import { employeeProfiles, permissionAuditLog, profiles, teams, userPermissions, userRoles } from "@/db/schema";
 import { assertAdmin, assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 import {
@@ -511,6 +511,18 @@ export async function createUserAction(input: z.infer<typeof CreateUserSchema>) 
           userId: newId,
           role: parsed.role,
         });
+
+        // Auto-create HRMS employee profile with a generated employee code if missing
+        const existingEmp = await tx.query.employeeProfiles.findFirst({
+          where: eq(employeeProfiles.profileId, newId),
+          columns: { id: true },
+        });
+        if (!existingEmp) {
+          await tx.insert(employeeProfiles).values({
+            profileId: newId,
+            employeeCode: `EMP-${newId.slice(0, 8).toUpperCase()}`,
+          });
+        }
       });
     } catch (err) {
       // Do not leave an invited Clerk identity behind for a user we failed to

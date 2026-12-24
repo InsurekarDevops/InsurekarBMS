@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { asc, desc, isNull, lt } from "drizzle-orm";
 import { db } from "@/db";
 import {
+  accountsAuditLog,
   clients,
   dealStageHistory,
   dealStages,
@@ -55,6 +56,7 @@ export default async function ActivityLogPage() {
     roleRows,
     allClients,
     allTasks,
+    accountAuditRows,
   ] = await Promise.all([
     db
       .select()
@@ -98,6 +100,11 @@ export default async function ActivityLogPage() {
       .from(tasks)
       .orderBy(desc(tasks.createdAt))
       .limit(500),
+    db
+      .select()
+      .from(accountsAuditLog)
+      .orderBy(desc(accountsAuditLog.createdAt))
+      .limit(200),
   ]);
 
   const profileMap = new Map(allProfiles.map((p) => [p.id, p]));
@@ -185,7 +192,31 @@ export default async function ActivityLogPage() {
     };
   });
 
-  const logs: ActivityLogRow[] = [...permLogs, ...dealLogs]
+  const accountLogs: ActivityLogRow[] = accountAuditRows.map((a) => {
+    const actor = a.actorId ? profileMap.get(a.actorId) : undefined;
+    const teamId = actor?.teamId ?? null;
+    const oldObj = asRecord(a.oldValue);
+    const newObj = asRecord(a.newValue);
+    const refLabel = text(newObj.dealNumber || oldObj.dealNumber, a.entityType);
+    return {
+      id: `acc-${a.id}`,
+      targetUserId: a.entityId,
+      targetUserName: refLabel,
+      changedBy: a.actorId ?? null,
+      changedByName: actor?.fullName || actor?.email || "System",
+      teamId,
+      teamName: teamId ? (teamMap.get(teamId) ?? "—") : "—",
+      changeType: a.action,
+      details: `${refLabel}: ${a.action.replace(/_/g, " ")}`,
+      module: "Accounts & Payments",
+      action: a.action.replace(/_/g, " "),
+      previousValue: Object.keys(oldObj).length ? JSON.stringify(oldObj) : "—",
+      newValue: Object.keys(newObj).length ? JSON.stringify(newObj) : "—",
+      createdAt: a.createdAt.toISOString(),
+    };
+  });
+
+  const logs: ActivityLogRow[] = [...permLogs, ...dealLogs, ...accountLogs]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 500);
 

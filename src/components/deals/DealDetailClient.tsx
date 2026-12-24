@@ -47,6 +47,7 @@ import {
   addDealStageRemarkAction,
   saveDealInstallmentsAction,
   softDeleteDealAction,
+  editDealPaymentDetailsAction,
   updateDealDetailsAction,
   updateDealStageAction,
 } from "@/actions/deals.actions";
@@ -388,6 +389,42 @@ export function DealDetailClient({
   const [savingPlan, setSavingPlan] = useState(false);
   const [paymentRowIndex, setPaymentRowIndex] = useState<number | null>(null);
   const [expandedInstIdx, setExpandedInstIdx] = useState<number | null>(null);
+  const [editPaymentOpen, setEditPaymentOpen] = useState(false);
+  const [savingPayment, setSavingPayment] = useState(false);
+  const [payForm, setPayForm] = useState({
+    paymentDestination: (deal.paymentDestination === "insurance_company"
+      ? "insurance_company"
+      : "company") as "company" | "insurance_company",
+    paymentMode: deal.paymentMode ?? "",
+    paymentReceiveDate: deal.paymentReceiveDate ?? "",
+    tagMonth: (deal.paymentReceiveDate ?? "").slice(0, 7),
+    transactionReference: deal.transactionReference ?? "",
+    paymentRemarks: deal.paymentRemarks ?? "",
+  });
+
+  const handleSaveAdminPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingPayment) return;
+    setSavingPayment(true);
+    const res = await editDealPaymentDetailsAction({
+      dealId: deal.id,
+      paymentDestination: payForm.paymentDestination,
+      paymentMode: payForm.paymentMode || null,
+      paymentReceiveDate: payForm.paymentReceiveDate || null,
+      taggedYear: payForm.tagMonth ? Number(payForm.tagMonth.slice(0, 4)) : null,
+      taggedMonth: payForm.tagMonth ? Number(payForm.tagMonth.slice(5, 7)) : null,
+      transactionReference: payForm.transactionReference || null,
+      paymentRemarks: payForm.paymentRemarks || null,
+    });
+    setSavingPayment(false);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success("Payment details updated.");
+    setEditPaymentOpen(false);
+    router.refresh();
+  };
   const [proofBusy, setProofBusy] = useState(false);
   const [underwrittenPremium, setUnderwrittenPremium] = useState(deal.underwrittenPremium ?? "");
 
@@ -682,11 +719,118 @@ export function DealDetailClient({
         </div>
       </div>
 
+      {/* Admin-only Edit Payment Details Dialog */}
+      <Dialog open={editPaymentOpen} onOpenChange={setEditPaymentOpen}>
+        <DialogContent className="sm:max-w-[500px]">
+          <DialogHeader>
+            <DialogTitle>Edit Payment Details (Admin)</DialogTitle>
+            <DialogDescription>
+              Updates deal payment details and logs the change to the Activity Log.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleSaveAdminPayment} className="space-y-3">
+            <div className="space-y-1.5">
+              <Label>Payment Destination</Label>
+              <Select
+                value={payForm.paymentDestination}
+                onValueChange={(v) =>
+                  setPayForm((p) => ({
+                    ...p,
+                    paymentDestination: v as "company" | "insurance_company",
+                  }))
+                }
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="company">Paid to Own Account</SelectItem>
+                  <SelectItem value="insurance_company">
+                    Paid directly to Insurance Company
+                  </SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Payment Mode</Label>
+                <Input
+                  value={payForm.paymentMode}
+                  onChange={(e) => setPayForm((p) => ({ ...p, paymentMode: e.target.value }))}
+                  placeholder="Online / IBFT / Cheque / Cash"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Payment Receive Date</Label>
+                <Input
+                  type="date"
+                  value={payForm.paymentReceiveDate}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setPayForm((p) => ({
+                      ...p,
+                      paymentReceiveDate: next,
+                      tagMonth: next && next.length >= 7 ? next.slice(0, 7) : p.tagMonth,
+                    }));
+                  }}
+                />
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label>Tag Month</Label>
+                <Input
+                  type="month"
+                  value={payForm.tagMonth}
+                  onChange={(e) => setPayForm((p) => ({ ...p, tagMonth: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label>Transaction / Cheque Reference</Label>
+                <Input
+                  value={payForm.transactionReference}
+                  onChange={(e) =>
+                    setPayForm((p) => ({ ...p, transactionReference: e.target.value }))
+                  }
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label>Payment Remarks</Label>
+              <Input
+                value={payForm.paymentRemarks}
+                onChange={(e) => setPayForm((p) => ({ ...p, paymentRemarks: e.target.value }))}
+                placeholder="Optional payment remarks..."
+              />
+            </div>
+            <DialogFooter className="pt-2">
+              <Button type="button" variant="outline" onClick={() => setEditPaymentOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={savingPayment}>
+                {savingPayment ? "Saving..." : "Save Payment Details"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       {/* Top 2-Column Info + Premium & Income */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
         <Card className="lg:col-span-2">
-          <CardHeader className="pb-3">
+          <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
             <CardTitle className="text-base font-semibold">Deal Information</CardTitle>
+            {userRole === "admin" && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                onClick={() => setEditPaymentOpen(true)}
+              >
+                <Pencil className="w-3 h-3 mr-1" /> Edit Payment
+              </Button>
+            )}
           </CardHeader>
           <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-1">
@@ -929,7 +1073,18 @@ export function DealDetailClient({
                           value={row.paidDate}
                           onChange={(d) =>
                             setRows((prev) =>
-                              prev.map((item, i) => (i === idx ? { ...item, paidDate: d } : item)),
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? {
+                                      ...item,
+                                      paidDate: d,
+                                      taggedYear:
+                                        d && d.length >= 7 ? Number(d.slice(0, 4)) : item.taggedYear,
+                                      taggedMonth:
+                                        d && d.length >= 7 ? Number(d.slice(5, 7)) : item.taggedMonth,
+                                    }
+                                  : item,
+                              ),
                             )
                           }
                         />

@@ -53,6 +53,8 @@ export interface EmployeeProfileData {
   phone: string | null;
   department: string | null;
   designation: string | null;
+  gender?: string | null;
+  staffGrade?: string | null;
   employmentStatus: string | null;
   joiningDate: string | null;
   cnicNumber: string | null;
@@ -138,6 +140,8 @@ export function EmployeeProfileClient({
     phone: profile.phone ?? "",
     department: profile.department ?? "",
     designation: profile.designation ?? "",
+    gender: profile.gender ?? "",
+    staffGrade: profile.staffGrade ?? "",
     employmentStatus: profile.employmentStatus ?? "active",
     joiningDate: profile.joiningDate ?? "",
     cnicNumber: profile.cnicNumber ?? "",
@@ -236,6 +240,9 @@ export function EmployeeProfileClient({
         phone: form.phone || null,
         department: form.department || null,
         designation: form.designation || null,
+        gender: (form.gender as "male" | "female" | "other") || null,
+        staffGrade:
+          (form.staffGrade as "management" | "middle_management" | "lower_staff") || null,
         employmentStatus: form.employmentStatus || null,
         joiningDate: form.joiningDate || null,
         cnicNumber: form.cnicNumber || null,
@@ -564,6 +571,42 @@ export function EmployeeProfileClient({
               value={form.designation}
               onChange={(e) => setForm({ ...form, designation: e.target.value })}
             />
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Gender</Label>
+            <Select
+              disabled={!canManage}
+              value={form.gender || "none"}
+              onValueChange={(v) => setForm({ ...form, gender: v === "none" ? "" : v })}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Select gender" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Not Set</SelectItem>
+                <SelectItem value="male">Male</SelectItem>
+                <SelectItem value="female">Female</SelectItem>
+                <SelectItem value="other">Other</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label className="text-xs">Staff Grade</Label>
+            <Select
+              disabled={!canManage}
+              value={form.staffGrade || "none"}
+              onValueChange={(v) => setForm({ ...form, staffGrade: v === "none" ? "" : v })}
+            >
+              <SelectTrigger>
+                <SelectValue placeholder="Select grade" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Unassigned</SelectItem>
+                <SelectItem value="management">Management</SelectItem>
+                <SelectItem value="middle_management">Middle Management</SelectItem>
+                <SelectItem value="lower_staff">Lower Staff</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1">
             <Label className="text-xs">Joining Date</Label>

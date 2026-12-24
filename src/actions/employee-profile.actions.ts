@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { db } from "@/db";
 import { employeeDependents, employeeDocuments, employeeProfiles, profiles } from "@/db/schema";
-import { assertManagementOrAdmin } from "@/lib/rbac";
+import { assertAdmin, assertManagementOrAdmin } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024; // 2 MB per file
@@ -329,5 +329,59 @@ export async function deleteEmployeeDependentAction(input: {
     revalidatePath("/hrms/employees");
     revalidatePath(`/hrms/employees/${parsed.profileId}`);
     return { deleted: true };
+  });
+}
+
+export async function updateEmployeeHierarchyAndGradeAction(input: {
+  profileId: string;
+  staffGrade?: string | null;
+  lineManagerId?: string | null;
+}) {
+  return safeActionHandler(async () => {
+    await assertAdmin();
+    const parsed = z
+      .object({
+        profileId: z.string().uuid("Validation: Invalid employee ID"),
+        staffGrade: z
+          .enum(["management", "middle_management", "lower_staff"])
+          .optional()
+          .nullable(),
+        lineManagerId: z.string().uuid().optional().nullable(),
+      })
+      .parse(input);
+
+    if (parsed.lineManagerId && parsed.lineManagerId === parsed.profileId) {
+      throw new Error("Validation: An employee cannot report to themselves.");
+    }
+
+    if (parsed.staffGrade !== undefined) {
+      await db
+        .update(profiles)
+        .set({ staffGrade: parsed.staffGrade, updatedAt: new Date() })
+        .where(eq(profiles.id, parsed.profileId));
+    }
+
+    if (parsed.lineManagerId !== undefined) {
+      const existing = await db.query.employeeProfiles.findFirst({
+        where: eq(employeeProfiles.profileId, parsed.profileId),
+        columns: { id: true },
+      });
+      if (existing) {
+        await db
+          .update(employeeProfiles)
+          .set({ lineManagerId: parsed.lineManagerId, updatedAt: new Date() })
+          .where(eq(employeeProfiles.id, existing.id));
+      } else {
+        await db.insert(employeeProfiles).values({
+          profileId: parsed.profileId,
+          lineManagerId: parsed.lineManagerId,
+        });
+      }
+    }
+
+    revalidatePath("/hrms");
+    revalidatePath("/hrms/employees");
+    revalidatePath(`/users/${parsed.profileId}`);
+    return { updated: true };
   });
 }

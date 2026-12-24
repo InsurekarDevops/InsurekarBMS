@@ -7,11 +7,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtPKR } from "@/lib/format";
 import { Building2, Users, Wallet } from "lucide-react";
+import { HierarchyPdfButton } from "@/components/hrms/HierarchyPdfButton";
+import { EditHierarchyModal } from "@/components/hrms/EditHierarchyModal";
 
 export const dynamic = "force-dynamic";
 
 export default async function HrmsDashboardPage() {
-  await assertManagementOrAdmin();
+  const session = await assertManagementOrAdmin();
 
   const [empRows, empMetaRows, teamRows, branchRows, payrollSummary] = await Promise.all([
     db
@@ -70,50 +72,200 @@ export default async function HrmsDashboardPage() {
 
   const mgmtCount = empRows.filter((e) => e.staffGrade === "management").length;
   const middleCount = empRows.filter((e) => e.staffGrade === "middle_management").length;
-  const lowerCount = totalEmployees - mgmtCount - middleCount;
+  const lowerCount = empRows.filter((e) => e.staffGrade === "lower_staff").length;
+  const unassignedCount = totalEmployees - mgmtCount - middleCount - lowerCount;
 
-  // Build 3-column reporting tree: Chief Executive -> Reports to CEO -> Reports to Manager
-  const ceo =
-    empRows.find((e) => /\bc\.?e\.?o\b|chief executive/i.test(e.designation ?? "")) ??
-    empRows.find((e) => e.staffGrade === "management") ??
-    empRows[0] ??
-    null;
-
-  const leadIds = new Set(teamRows.map((t) => t.leadId).filter((id): id is string => Boolean(id)));
-
-  // Determine each employee's effective manager (lineManagerId, else team lead, else CEO)
-  const reportsByManager = new Map<string, typeof empRows>();
-  const directToCeo: typeof empRows = [];
-
-  for (const emp of empRows) {
-    if (ceo && emp.id === ceo.id) continue;
-    const explicitMgr = lineManagerByProfile.get(emp.id);
-    const teamLead = emp.teamId ? teamById.get(emp.teamId)?.leadId ?? null : null;
-
-    let managerId: string | null = explicitMgr ?? null;
-    if (!managerId && teamLead && teamLead !== emp.id) {
-      managerId = teamLead;
+  // Exact Insurekar 2027 Organisation Structure from HR PDF.
+  // Automatically links each person to their BMS profile (`/users/[id]`) when present,
+  // and renders non-BMS staff as clean read-only cards until added to BMS.
+  const findProfileId = (patterns: string[]): string | null => {
+    for (const pat of patterns) {
+      const lower = pat.toLowerCase();
+      const match = empRows.find(
+        (e) =>
+          (e.fullName || "").toLowerCase().includes(lower) ||
+          (e.email || "").toLowerCase().includes(lower),
+      );
+      if (match) return match.id;
     }
+    return null;
+  };
 
-    if (!managerId || (ceo && managerId === ceo.id) || leadIds.has(emp.id)) {
-      directToCeo.push(emp);
-    } else {
-      const list = reportsByManager.get(managerId) ?? [];
-      list.push(emp);
-      reportsByManager.set(managerId, list);
-    }
+  interface OrgNode {
+    name: string;
+    role: string;
+    station: string;
+    profileId: string | null;
   }
 
-  // Sort managers with direct reports first for a clean top-down visual hierarchy
-  directToCeo.sort((a, b) => {
-    const diff = (reportsByManager.get(b.id)?.length ?? 0) - (reportsByManager.get(a.id)?.length ?? 0);
-    return diff !== 0 ? diff : (a.fullName || a.email).localeCompare(b.fullName || b.email);
-  });
+  const ceoNode: OrgNode = {
+    name: "Muhammad Umar Malik",
+    role: "C.E.O",
+    station: "Head Office LHE",
+    profileId: findProfileId(["Muhammad Umar Malik", "umar"]),
+  };
 
-  const getStationLabel = (emp: (typeof empRows)[number]) =>
-    (emp.branchId ? branchById.get(emp.branchId) : null) ||
-    (emp.teamId ? teamById.get(emp.teamId)?.name : null) ||
-    "Head Office LHE";
+  const orgBranches: Array<{ manager: OrgNode; reports: OrgNode[] }> = [
+    {
+      manager: {
+        name: "Faizan Ahmed",
+        role: "Operations Head",
+        station: "Head Office LHE",
+        profileId: findProfileId(["Faizan Ahmed"]),
+      },
+      reports: [
+        {
+          name: "Nabiha Mehmood",
+          role: "Social Media Manager",
+          station: "WFH",
+          profileId: findProfileId(["Nabiha Mehmood"]),
+        },
+        {
+          name: "Moeez Tariq",
+          role: "Tech Operations",
+          station: "Head Office LHE",
+          profileId: findProfileId(["Moeez Tariq"]),
+        },
+        {
+          name: "Muhammad Umer",
+          role: "Operations Executive",
+          station: "Head Office LHE",
+          profileId: findProfileId(["Muhammad Umer"]),
+        },
+        {
+          name: "Ali Raza",
+          role: "Office Boy/Rider",
+          station: "Head Office LHE",
+          profileId: findProfileId(["Ali Raza"]),
+        },
+        {
+          name: "Zoha",
+          role: "Operations Executive",
+          station: "Shahdara Branch",
+          profileId: findProfileId(["Zoha"]),
+        },
+        {
+          name: "Rizwan Saleem",
+          role: "Software Developer",
+          station: "WFH",
+          profileId: findProfileId(["Rizwan Saleem"]),
+        },
+        {
+          name: "Nouman",
+          role: "Software Developer",
+          station: "WFH + Head office LHE",
+          profileId: findProfileId(["Nouman"]),
+        },
+      ],
+    },
+    {
+      manager: {
+        name: "Hassan Arshad",
+        role: "Vice President Sales",
+        station: "Head Office LHE",
+        profileId: findProfileId(["Hassan Arshad"]),
+      },
+      reports: [],
+    },
+    {
+      manager: {
+        name: "Muhammad Haroon",
+        role: "Corporate Business Manager",
+        station: "Head Office LHE",
+        profileId: findProfileId(["Muhammad Haroon"]),
+      },
+      reports: [
+        {
+          name: "Syed Zain Shah",
+          role: "Sales Executive",
+          station: "Head Office LHE",
+          profileId: findProfileId(["Syed Zain"]),
+        },
+      ],
+    },
+    {
+      manager: {
+        name: "Amir Ali",
+        role: "Senior Corporate Business Manager",
+        station: "Shahdara Branch",
+        profileId: findProfileId(["Amir Ali"]),
+      },
+      reports: [
+        {
+          name: "Wasif Latif",
+          role: "Sales Executive",
+          station: "Shahdara Branch",
+          profileId: findProfileId(["Wasif Latif"]),
+        },
+        {
+          name: "Muhammad Faizan",
+          role: "Corporate Sales Executive",
+          station: "Shahdara Branch",
+          profileId: findProfileId(["Muhammad Faizan"]),
+        },
+        {
+          name: "Malaika Umer",
+          role: "Corporate Sales Executive",
+          station: "Shahdara Branch",
+          profileId: findProfileId(["Malaika Umer"]),
+        },
+        {
+          name: "Qamar",
+          role: "Sales Executive",
+          station: "Sialkot Branch",
+          profileId: findProfileId(["Qamar"]),
+        },
+        {
+          name: "Iqra Umer",
+          role: "Sales Executive",
+          station: "Shahdara Branch",
+          profileId: findProfileId(["Iqra Umar", "Iqra Umer"]),
+        },
+        {
+          name: "Alisha",
+          role: "Sales Executive",
+          station: "Shahdara Branch",
+          profileId: findProfileId(["Alisha"]),
+        },
+      ],
+    },
+    {
+      manager: {
+        name: "Muhammad Ali",
+        role: "Team Lead",
+        station: "Head Office LHE",
+        profileId: findProfileId(["Muhammad Ali Tafique", "Muhammad Ali"]),
+      },
+      reports: [
+        {
+          name: "Iqra Naeem *",
+          role: "Sales Executive",
+          station: "Head Office LHE",
+          profileId: findProfileId(["Iqra Naeem"]),
+        },
+      ],
+    },
+    {
+      manager: {
+        name: "Muaaz Siddique",
+        role: "Regional Sales Manager-Karachi",
+        station: "Karachi Branch",
+        profileId: findProfileId(["Muaaz Siddiqi", "Muaaz Siddique"]),
+      },
+      reports: [],
+    },
+    {
+      manager: {
+        name: "Talha Rehman",
+        role: "Business Development Manager",
+        station: "Head Office LHE",
+        profileId: findProfileId(["Talha Rehman"]),
+      },
+      reports: [],
+    },
+  ];
+
+  const ceo = ceoNode.profileId ? empRows.find((e) => e.id === ceoNode.profileId) ?? null : null;
 
   return (
     <div className="px-5 py-4 w-full min-w-0 space-y-6">
@@ -195,8 +347,12 @@ export default async function HrmsDashboardPage() {
               <span className="font-semibold">{middleCount}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-muted-foreground">Lower Staff / Unassigned</span>
+              <span className="text-muted-foreground">Lower Staff</span>
               <span className="font-semibold">{lowerCount}</span>
+            </div>
+            <div className="flex justify-between text-xs text-muted-foreground">
+              <span>Unassigned</span>
+              <span>{unassignedCount}</span>
             </div>
           </CardContent>
         </Card>
@@ -204,11 +360,56 @@ export default async function HrmsDashboardPage() {
 
       {/* Insurekar Organisation Structure — 3-Column Reporting Hierarchy Chart */}
       <Card>
-        <CardHeader className="border-b pb-3">
-          <CardTitle className="text-base">Insurekar Organisation Structure — Hierarchy Chart</CardTitle>
-          <p className="text-xs text-muted-foreground">
-            Direct reporting lines from the employee roster (Chief Executive → Department / Team Leads → Direct Reports).
-          </p>
+        <CardHeader className="border-b pb-3 flex flex-row items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base">
+              Insurekar Organisation Structure — Hierarchy Chart
+            </CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Direct reporting lines from the employee roster (Chief Executive → Department / Team Leads → Direct Reports).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {session.role === "admin" && (
+              <EditHierarchyModal
+                ceoId={ceo?.id ?? null}
+                employees={empRows.map((e) => ({
+                  id: e.id,
+                  fullName: e.fullName || e.email,
+                  designation: e.designation,
+                  staffGrade: e.staffGrade,
+                  lineManagerId: lineManagerByProfile.get(e.id) ?? null,
+                }))}
+              />
+            )}
+            <HierarchyPdfButton
+              rows={[
+                {
+                  level: "Chief Executive",
+                  employee: ceoNode.name,
+                  designation: ceoNode.role,
+                  reportsTo: "—",
+                  station: ceoNode.station,
+                },
+                ...orgBranches.flatMap((b) => [
+                  {
+                    level: "Reports to CEO",
+                    employee: b.manager.name,
+                    designation: b.manager.role,
+                    reportsTo: ceoNode.name,
+                    station: b.manager.station,
+                  },
+                  ...b.reports.map((sub) => ({
+                    level: "Direct Report",
+                    employee: sub.name,
+                    designation: sub.role,
+                    reportsTo: b.manager.name,
+                    station: sub.station,
+                  })),
+                ]),
+              ]}
+            />
+          </div>
         </CardHeader>
         <CardContent className="p-5 overflow-x-auto">
           <div className="min-w-[820px]">
@@ -223,15 +424,21 @@ export default async function HrmsDashboardPage() {
 
             <div className="grid grid-cols-[220px_28px_1fr] items-start">
               {/* Column 1: CEO Node */}
-              {ceo && (
+              {ceoNode.profileId ? (
                 <Link
-                  href={`/users/${ceo.id}`}
+                  href={`/users/${ceoNode.profileId}`}
                   className="block rounded-md bg-[#0b3a66] text-white px-4 py-3 text-center shadow-xs hover:opacity-95 transition-opacity"
                 >
-                  <div className="font-semibold text-sm">{ceo.fullName || ceo.email}</div>
-                  <div className="text-xs text-sky-100 mt-0.5">{ceo.designation || "C.E.O"}</div>
-                  <div className="text-[11px] text-sky-200 mt-0.5">{getStationLabel(ceo)}</div>
+                  <div className="font-semibold text-sm">{ceoNode.name}</div>
+                  <div className="text-xs text-sky-100 mt-0.5">{ceoNode.role}</div>
+                  <div className="text-[11px] text-sky-200 mt-0.5">{ceoNode.station}</div>
                 </Link>
+              ) : (
+                <div className="rounded-md bg-[#0b3a66] text-white px-4 py-3 text-center shadow-xs">
+                  <div className="font-semibold text-sm">{ceoNode.name}</div>
+                  <div className="text-xs text-sky-100 mt-0.5">{ceoNode.role}</div>
+                  <div className="text-[11px] text-sky-200 mt-0.5">{ceoNode.station}</div>
+                </div>
               )}
 
               {/* Connector Spine from CEO */}
@@ -241,61 +448,77 @@ export default async function HrmsDashboardPage() {
 
               {/* Columns 2 & 3: Direct Reports to CEO + their teams */}
               <div className="border-l-2 border-slate-400/70 space-y-3">
-                {directToCeo.map((mgr) => {
-                  const subReports = reportsByManager.get(mgr.id) ?? [];
+                {orgBranches.map((branch) => {
+                  const { manager, reports } = branch;
+                  const managerCard = (
+                    <>
+                      <div className="font-semibold text-xs text-foreground">{manager.name}</div>
+                      <div className="text-[11px] text-muted-foreground mt-0.5">{manager.role}</div>
+                      <div className="text-[11px] text-muted-foreground">{manager.station}</div>
+                    </>
+                  );
                   return (
                     <div
-                      key={mgr.id}
+                      key={manager.name}
                       className="grid grid-cols-[240px_28px_260px] items-start relative"
                     >
                       {/* Horizontal tick from CEO spine */}
                       <div className="flex items-start">
                         <div className="w-4 border-t-2 border-slate-400/70 mt-6 shrink-0" />
-                        <Link
-                          href={`/users/${mgr.id}`}
-                          className="flex-1 rounded-md border border-slate-200 bg-slate-100/80 dark:bg-slate-800/60 dark:border-slate-700 px-3 py-2.5 text-center hover:border-primary/60 transition-colors"
-                        >
-                          <div className="font-semibold text-xs text-foreground">
-                            {mgr.fullName || mgr.email}
+                        {manager.profileId ? (
+                          <Link
+                            href={`/users/${manager.profileId}`}
+                            className="flex-1 rounded-md border border-slate-200 bg-slate-100/80 dark:bg-slate-800/60 dark:border-slate-700 px-3 py-2.5 text-center hover:border-primary/60 transition-colors"
+                          >
+                            {managerCard}
+                          </Link>
+                        ) : (
+                          <div className="flex-1 rounded-md border border-dashed border-slate-300 bg-slate-100/50 dark:bg-slate-800/40 dark:border-slate-700 px-3 py-2.5 text-center">
+                            {managerCard}
                           </div>
-                          <div className="text-[11px] text-muted-foreground mt-0.5">
-                            {mgr.designation || "Manager"}
-                          </div>
-                          <div className="text-[11px] text-muted-foreground">
-                            {getStationLabel(mgr)}
-                          </div>
-                        </Link>
+                        )}
                       </div>
 
                       {/* Connector to Column 3 */}
                       <div className="pt-6">
-                        {subReports.length > 0 && (
+                        {reports.length > 0 && (
                           <div className="w-full border-t-2 border-slate-400/70" />
                         )}
                       </div>
 
                       {/* Column 3: Manager's Direct Reports */}
-                      {subReports.length > 0 ? (
+                      {reports.length > 0 ? (
                         <div className="border-l-2 border-slate-400/70 space-y-2">
-                          {subReports.map((sub) => (
-                            <div key={sub.id} className="flex items-center">
-                              <div className="w-4 border-t-2 border-slate-400/70 shrink-0" />
-                              <Link
-                                href={`/users/${sub.id}`}
-                                className="flex-1 rounded-md border border-slate-200/80 bg-slate-50 dark:bg-slate-900/50 dark:border-slate-800 px-3 py-2 text-center hover:border-primary/60 transition-colors"
-                              >
-                                <div className="font-medium text-xs text-foreground">
-                                  {sub.fullName || sub.email}
-                                </div>
+                          {reports.map((sub) => {
+                            const subCard = (
+                              <>
+                                <div className="font-medium text-xs text-foreground">{sub.name}</div>
                                 <div className="text-[11px] text-muted-foreground mt-0.5">
-                                  {sub.designation || "Executive"}
+                                  {sub.role}
                                 </div>
                                 <div className="text-[11px] text-muted-foreground">
-                                  {getStationLabel(sub)}
+                                  {sub.station}
                                 </div>
-                              </Link>
-                            </div>
-                          ))}
+                              </>
+                            );
+                            return (
+                              <div key={sub.name} className="flex items-center">
+                                <div className="w-4 border-t-2 border-slate-400/70 shrink-0" />
+                                {sub.profileId ? (
+                                  <Link
+                                    href={`/users/${sub.profileId}`}
+                                    className="flex-1 rounded-md border border-slate-200/80 bg-slate-50 dark:bg-slate-900/50 dark:border-slate-800 px-3 py-2 text-center hover:border-primary/60 transition-colors"
+                                  >
+                                    {subCard}
+                                  </Link>
+                                ) : (
+                                  <div className="flex-1 rounded-md border border-dashed border-slate-300 bg-slate-50/60 dark:bg-slate-900/30 dark:border-slate-800 px-3 py-2 text-center">
+                                    {subCard}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
                         </div>
                       ) : (
                         <div />

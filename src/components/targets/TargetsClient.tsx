@@ -143,6 +143,12 @@ export function TargetsClient({
       ? rows
       : rows.filter((r) => r.userId === selectedUserId);
 
+  const filteredTotalTarget = visibleRows.reduce((s, r) => s + (Number(r.targetAmount) || 0), 0);
+  const filteredTotalAchieved = visibleRows.reduce((s, r) => s + (Number(r.achieved) || 0), 0);
+  const filteredPct =
+    filteredTotalTarget > 0 ? (filteredTotalAchieved / filteredTotalTarget) * 100 : 0;
+  const filteredDeficit = Math.max(0, filteredTotalTarget - filteredTotalAchieved);
+
   const currentYear = selectedMonth.slice(0, 4) || "2026";
   const currentMonthPart = selectedMonth.slice(5, 7) || "01";
   const yearOptions: SearchableOption[] = ["2025", "2026", "2027", "2028"].map((y) => ({
@@ -187,6 +193,41 @@ export function TargetsClient({
           </div>
         </CardContent>
       </Card>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Card>
+          <CardContent className="p-3.5">
+            <p className="text-xs uppercase text-muted-foreground">Filtered Target</p>
+            <p className="text-lg font-semibold tabular-nums mt-0.5">
+              {fmtPKR(filteredTotalTarget)}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3.5">
+            <p className="text-xs uppercase text-muted-foreground">Filtered Achieved</p>
+            <p className="text-lg font-semibold tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+              {fmtPKR(filteredTotalAchieved)}
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3.5">
+            <p className="text-xs uppercase text-muted-foreground">Achievement %</p>
+            <p className="text-lg font-semibold tabular-nums mt-0.5">
+              {filteredPct.toFixed(1)}%
+            </p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3.5">
+            <p className="text-xs uppercase text-rose-600 dark:text-rose-400">Deficit</p>
+            <p className="text-lg font-semibold tabular-nums text-rose-600 dark:text-rose-400 mt-0.5">
+              {fmtPKR(filteredDeficit)}
+            </p>
+          </CardContent>
+        </Card>
+      </div>
 
       <Card>
         <CardContent className="p-0 overflow-x-auto">
