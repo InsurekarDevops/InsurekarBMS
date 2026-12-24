@@ -60,6 +60,8 @@ export interface DashboardDealRow extends FinancialDealInput {
   teamLeadName: string;
   teamId: string | null;
   paymentReceiveDate?: string | null;
+  taggedMonth?: number | null;
+  taggedYear?: number | null;
   createdAt: string;
 }
 
@@ -257,6 +259,46 @@ export function DashboardClient({
     return { type: "all" };
   }, [role, selectedUserId, currentUserId]);
 
+  const matchesSelectedPeriod = useMemo(() => {
+    const isAllDates =
+      selectedYear === "all" &&
+      (periodMode === "quarter" ? selectedQuarter === "all" : selectedMonth === "all");
+
+    return (
+      taggedYear: number | null | undefined,
+      taggedMonth: number | null | undefined,
+      fallbackDateStr: string | null | undefined,
+    ): boolean => {
+      if (isAllDates) return true;
+      let y: number | null = taggedYear ?? null;
+      let m: number | null = taggedMonth ?? null; // 1..12
+      if (!y || !m) {
+        if (!fallbackDateStr) return false;
+        const iso = fallbackDateStr.slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
+          y = y ?? Number(iso.slice(0, 4));
+          m = m ?? Number(iso.slice(5, 7));
+        } else {
+          const dt = new Date(fallbackDateStr);
+          if (Number.isNaN(dt.getTime())) return false;
+          y = y ?? dt.getFullYear();
+          m = m ?? dt.getMonth() + 1;
+        }
+      }
+      if (selectedYear !== "all" && String(y) !== selectedYear) {
+        return false;
+      }
+      if (periodMode === "quarter" && selectedQuarter !== "all") {
+        const q = Math.ceil(m / 3);
+        if (`Q${q}` !== selectedQuarter) return false;
+      } else if (periodMode !== "quarter" && selectedMonth !== "all") {
+        // selectedMonth is 0-indexed ("0" = Jan .. "11" = Dec)
+        if (String(m - 1) !== selectedMonth) return false;
+      }
+      return true;
+    };
+  }, [selectedYear, selectedMonth, periodMode, selectedQuarter]);
+
   const filteredDeals = useMemo(() => {
     const instMap = new Map<string, FinancialInstallmentInput[]>();
     for (const inst of installments) {
@@ -264,22 +306,6 @@ export function DashboardClient({
       list.push(inst);
       instMap.set(inst.dealId, list);
     }
-
-    const matchesDate = (dateStr: string | null | undefined) => {
-      if (!dateStr) return false;
-      const dt = new Date(dateStr);
-      if (Number.isNaN(dt.getTime())) return false;
-      if (selectedYear !== "all" && String(dt.getFullYear()) !== selectedYear) {
-        return false;
-      }
-      if (periodMode === "quarter" && selectedQuarter !== "all") {
-        const q = Math.floor(dt.getMonth() / 3) + 1;
-        if (`Q${q}` !== selectedQuarter) return false;
-      } else if (selectedMonth !== "all" && String(dt.getMonth()) !== selectedMonth) {
-        return false;
-      }
-      return true;
-    };
 
     return deals.filter((d) => {
       if (!matchesProductionScope(d, productionScope)) return false;
@@ -293,15 +319,23 @@ export function DashboardClient({
         return true;
       }
       const dealInsts = instMap.get(d.id) ?? [];
-      // Shared paid definition: partial receipts count too, not only rows
-      // whose status was flipped to `paid`.
-      const paidInsts = dealInsts.filter(
-        (i) => installmentCollected(i).gt(0) && Boolean(i.paidDate),
-      );
-      if (paidInsts.length > 0) {
-        return paidInsts.some((i) => matchesDate(i.paidDate));
+      // For installment deals, only paid/partial installments count, and each
+      // installment is matched to its own tagged month/year (falling back to paidDate).
+      if (dealInsts.length > 0) {
+        const paidInsts = dealInsts.filter((i) => installmentCollected(i).gt(0));
+        if (paidInsts.length > 0) {
+          return paidInsts.some((i) =>
+            matchesSelectedPeriod(i.taggedYear, i.taggedMonth, i.paidDate),
+          );
+        }
+        // Unpaid installment deal: only show in createdAt period (tagged = 0)
+        return matchesSelectedPeriod(null, null, d.createdAt);
       }
-      return matchesDate(d.paymentReceiveDate || d.createdAt);
+      return matchesSelectedPeriod(
+        d.taggedYear,
+        d.taggedMonth,
+        d.paymentReceiveDate || d.createdAt,
+      );
     });
   }, [
     deals,
@@ -312,47 +346,32 @@ export function DashboardClient({
     periodMode,
     selectedQuarter,
     selectedStageId,
+    matchesSelectedPeriod,
   ]);
 
   // When a year/month/quarter filter is active, attribute each paid instalment
-  // ONLY to the period matching its `paidDate` (never tagging the whole deal's
-  // total in a single month). Denominator rows remain so the plan ratio is exact.
+  // ONLY to the period matching its `taggedYear`/`taggedMonth` (or `paidDate`).
+  // Denominator rows remain so the plan ratio is exact (only paid share is tagged).
   const periodInstallmentsMap = useMemo(() => {
     const isAllDates =
       selectedYear === "all" &&
       (periodMode === "quarter" ? selectedQuarter === "all" : selectedMonth === "all");
     if (isAllDates) return installmentsMap;
 
-    const matchesSelected = (dateStr: string | null | undefined) => {
-      if (!dateStr) return false;
-      const iso = dateStr.slice(0, 10);
-      const y = iso.slice(0, 4);
-      const m = Number(iso.slice(5, 7));
-      if (selectedYear !== "all" && y !== selectedYear) return false;
-      if (periodMode === "quarter") {
-        if (selectedQuarter !== "all") {
-          const q = Math.ceil(m / 3);
-          if (String(q) !== selectedQuarter) return false;
-        }
-      } else if (selectedMonth !== "all" && String(m) !== selectedMonth) {
-        return false;
-      }
-      return true;
-    };
-
     const scoped = new Map<string, FinancialInstallmentInput[]>();
     for (const [dealId, rows] of installmentsMap.entries()) {
       scoped.set(
         dealId,
         rows.map((inst) =>
-          matchesSelected(inst.paidDate)
+          installmentCollected(inst).gt(0) &&
+          matchesSelectedPeriod(inst.taggedYear, inst.taggedMonth, inst.paidDate)
             ? inst
             : { ...inst, paidAmount: "0", paymentStatus: "due" },
         ),
       );
     }
     return scoped;
-  }, [installmentsMap, selectedYear, selectedMonth, periodMode, selectedQuarter]);
+  }, [installmentsMap, selectedYear, selectedMonth, periodMode, selectedQuarter, matchesSelectedPeriod]);
 
   const metrics = useMemo(
     () =>

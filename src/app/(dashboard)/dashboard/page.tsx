@@ -91,6 +91,8 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
         renewalDate: deals.renewalDate,
         paymentSchedule: deals.paymentSchedule,
         paymentReceiveDate: deals.paymentReceiveDate,
+        taggedMonth: deals.taggedMonth,
+        taggedYear: deals.taggedYear,
         assignedDoId: deals.assignedDoId,
         assignedDoName: assignedDoProfile.fullName,
         teamLeadId: deals.teamLeadId,
@@ -117,6 +119,8 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
         paidAmount: dealInstallments.paidAmount,
         paymentStatus: dealInstallments.paymentStatus,
         paidDate: dealInstallments.paidDate,
+        taggedMonth: dealInstallments.taggedMonth,
+        taggedYear: dealInstallments.taggedYear,
       })
       .from(dealInstallments)
       .innerJoin(deals, eq(dealInstallments.dealId, deals.id))
@@ -266,6 +270,8 @@ export default async function DashboardPage() {
     isLost: !!d.stageId && lostSet.has(d.stageId),
     paymentSchedule: d.paymentSchedule,
     paymentReceiveDate: toDateInput(d.paymentReceiveDate) || null,
+    taggedMonth: d.taggedMonth ?? null,
+    taggedYear: d.taggedYear ?? null,
     assignedDoId: d.assignedDoId,
     assignedDoName: d.assignedDoName || "—",
     teamLeadId: d.teamLeadId,

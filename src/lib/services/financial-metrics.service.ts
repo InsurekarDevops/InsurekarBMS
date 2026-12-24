@@ -28,6 +28,8 @@ export interface FinancialInstallmentInput {
   paidAmount: string | number;
   paymentStatus: string;
   paidDate?: string | null;
+  taggedMonth?: number | null;
+  taggedYear?: number | null;
 }
 
 export interface FinancialMetricsSummary {

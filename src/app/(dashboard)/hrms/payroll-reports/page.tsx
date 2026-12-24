@@ -1,6 +1,8 @@
 import { asc, eq, isNull } from "drizzle-orm";
+import Decimal from "decimal.js";
 import { db } from "@/db";
 import {
+  dealInstallments,
   dealStages,
   deals,
   performanceReviews,
@@ -10,6 +12,7 @@ import {
 } from "@/db/schema";
 import { assertManagementOrAdmin } from "@/lib/rbac";
 import { todayInKarachi } from "@/lib/notifications";
+import { installmentCollected, planDueTotal } from "@/lib/installments";
 import { PayrollCommissionReportClient } from "@/components/hrms/PayrollCommissionReportClient";
 
 export const dynamic = "force-dynamic";
@@ -21,7 +24,7 @@ export default async function HrmsPayrollReportsPage() {
   const defaultYear = Number(todayIso.slice(0, 4));
   const defaultMonth = Number(todayIso.slice(5, 7));
 
-  const [empRows, dealRows, typeRows, payrollRows, reviewRows] = await Promise.all([
+  const [empRows, dealRows, installmentRows, typeRows, payrollRows, reviewRows] = await Promise.all([
     db
       .select({
         id: profiles.id,
@@ -33,6 +36,7 @@ export default async function HrmsPayrollReportsPage() {
       .orderBy(asc(profiles.fullName)),
     db
       .select({
+        id: deals.id,
         assignedDoId: deals.assignedDoId,
         insuranceTypeId: deals.insuranceTypeId,
         taggedPremium: deals.taggedPremium,
@@ -46,6 +50,19 @@ export default async function HrmsPayrollReportsPage() {
       .from(deals)
       .innerJoin(dealStages, eq(deals.stageId, dealStages.id))
       .where(isNull(deals.deletedAt)),
+    db
+      .select({
+        dealId: dealInstallments.dealId,
+        amount: dealInstallments.amount,
+        grossPremium: dealInstallments.grossPremium,
+        netPremium: dealInstallments.netPremium,
+        paidAmount: dealInstallments.paidAmount,
+        paymentStatus: dealInstallments.paymentStatus,
+        paidDate: dealInstallments.paidDate,
+        taggedMonth: dealInstallments.taggedMonth,
+        taggedYear: dealInstallments.taggedYear,
+      })
+      .from(dealInstallments),
     db.select({ id: insuranceTypes.id, name: insuranceTypes.name }).from(insuranceTypes),
     db
       .select({
@@ -65,12 +82,64 @@ export default async function HrmsPayrollReportsPage() {
 
   const empMap = new Map(empRows.map((e) => [e.id, e]));
   const typeMap = new Map(typeRows.map((t) => [t.id, t.name]));
+  const instByDeal = new Map<string, (typeof installmentRows)[number][]>();
+  for (const inst of installmentRows) {
+    const list = instByDeal.get(inst.dealId) ?? [];
+    list.push(inst);
+    instByDeal.set(inst.dealId, list);
+  }
 
-  const serializedDeals = dealRows.map((d) => {
+  const serializedDeals: Array<{
+    assignedDoId: string | null;
+    doName: string;
+    productName: string;
+    taggedAmount: number;
+    commissionAmount: number;
+    year: number;
+    month: number;
+  }> = [];
+
+  for (const d of dealRows) {
     const emp = d.assignedDoId ? empMap.get(d.assignedDoId) : null;
     const sharePct = Number(emp?.commissionSharePercentage ?? 0);
-    const tagged = Number(d.taggedPremium ?? 0);
-    const comm = sharePct > 0 ? (tagged * sharePct) / 100 : Number(d.commissionAfterTax ?? 0);
+    const fullTagged = new Decimal(d.taggedPremium ?? 0);
+    const fullComm = new Decimal(d.commissionAfterTax ?? 0);
+    const doName = emp ? emp.fullName || emp.email : "Unassigned";
+    const productName = d.insuranceTypeId ? (typeMap.get(d.insuranceTypeId) ?? "Other") : "Other";
+
+    const dealInsts = instByDeal.get(d.id) ?? [];
+    if (dealInsts.length > 0) {
+      const dueTotal = planDueTotal(dealInsts);
+      if (dueTotal.lte(0)) continue;
+      for (const inst of dealInsts) {
+        const collected = installmentCollected(inst);
+        if (collected.lte(0)) continue; // Unpaid installments are never tagged
+        const ratio = Decimal.min(1, collected.div(dueTotal));
+        const tagged = Number(fullTagged.times(ratio).toFixed(2));
+        const comm =
+          sharePct > 0
+            ? Number(((tagged * sharePct) / 100).toFixed(2))
+            : Number(fullComm.times(ratio).toFixed(2));
+        const instFallbackIso = String(
+          inst.paidDate || d.paymentReceiveDate || d.dealDate || d.createdAt.toISOString(),
+        ).slice(0, 10);
+        const y = inst.taggedYear ?? Number(instFallbackIso.slice(0, 4));
+        const m = inst.taggedMonth ?? Number(instFallbackIso.slice(5, 7));
+        serializedDeals.push({
+          assignedDoId: d.assignedDoId,
+          doName,
+          productName,
+          taggedAmount: tagged,
+          commissionAmount: comm,
+          year: y,
+          month: m,
+        });
+      }
+      continue;
+    }
+
+    const tagged = Number(fullTagged.toFixed(2));
+    const comm = sharePct > 0 ? (tagged * sharePct) / 100 : Number(fullComm.toFixed(2));
     const fallbackIso = String(d.paymentReceiveDate || d.dealDate || d.createdAt.toISOString()).slice(
       0,
       10,
@@ -78,16 +147,16 @@ export default async function HrmsPayrollReportsPage() {
     const y = d.taggedYear ?? Number(fallbackIso.slice(0, 4));
     const m = d.taggedMonth ?? Number(fallbackIso.slice(5, 7));
 
-    return {
+    serializedDeals.push({
       assignedDoId: d.assignedDoId,
-      doName: emp ? emp.fullName || emp.email : "Unassigned",
-      productName: d.insuranceTypeId ? (typeMap.get(d.insuranceTypeId) ?? "Other") : "Other",
+      doName,
+      productName,
       taggedAmount: tagged,
       commissionAmount: comm,
       year: y,
       month: m,
-    };
-  });
+    });
+  }
 
   const serializedPayrolls = payrollRows.map((p) => {
     const emp = empMap.get(p.profileId);
