@@ -102,174 +102,71 @@ export default async function HrmsDashboardPage() {
     profileId: string | null;
   }
 
-  const ceoNode: OrgNode = {
-    name: "Muhammad Umar Malik",
-    role: "C.E.O",
-    station: "Head Office LHE",
-    profileId: findProfileId(["Muhammad Umar Malik", "umar"]),
+  const lineManagerMap = new Map(empMetaRows.map((m) => [m.profileId, m.lineManagerId]));
+  const branchMap = new Map(branchRows.map((b) => [b.id, b.name]));
+  const teamMap = new Map(teamRows.map((t) => [t.id, t.name]));
+
+  const toOrgNode = (e: (typeof empRows)[number]): OrgNode => ({
+    name: e.fullName || e.email,
+    role: e.designation || e.department || "Staff",
+    station:
+      (e.branchId ? branchMap.get(e.branchId) : null) ||
+      (e.teamId ? teamMap.get(e.teamId) : null) ||
+      "Head Office LHE",
+    profileId: e.id,
+  });
+
+  const ceoId = findProfileId(["Muhammad Umar Malik", "umar"]);
+  const ceo = (ceoId ? empRows.find((e) => e.id === ceoId) : null) ?? empRows[0] ?? null;
+
+  const ceoNode: OrgNode = ceo
+    ? {
+        name: ceo.fullName || "Muhammad Umar Malik",
+        role: ceo.designation || "C.E.O",
+        station: (ceo.branchId ? branchMap.get(ceo.branchId) : null) || "Head Office LHE",
+        profileId: ceo.id,
+      }
+    : {
+        name: "Muhammad Umar Malik",
+        role: "C.E.O",
+        station: "Head Office LHE",
+        profileId: null,
+      };
+
+  const reportsByManager = new Map<string, (typeof empRows)[number][]>();
+  for (const e of empRows) {
+    if (ceo && e.id === ceo.id) continue;
+    const mgrId = lineManagerMap.get(e.id);
+    if (!mgrId) continue;
+    const list = reportsByManager.get(mgrId) ?? [];
+    list.push(e);
+    reportsByManager.set(mgrId, list);
+  }
+
+  const CEO_REPORT_ORDER = [
+    "faizan ahmed",
+    "hassan arshad",
+    "muhammad haroon",
+    "amir ali",
+    "muhammad ali",
+    "muaaz",
+    "talha",
+  ];
+  const orderIndex = (name: string) => {
+    const lower = name.toLowerCase();
+    const idx = CEO_REPORT_ORDER.findIndex((needle) => lower.includes(needle));
+    return idx === -1 ? CEO_REPORT_ORDER.length : idx;
   };
 
-  const orgBranches: Array<{ manager: OrgNode; reports: OrgNode[] }> = [
-    {
-      manager: {
-        name: "Faizan Ahmed",
-        role: "Operations Head",
-        station: "Head Office LHE",
-        profileId: findProfileId(["Faizan Ahmed"]),
-      },
-      reports: [
-        {
-          name: "Nabiha Mehmood",
-          role: "Social Media Manager",
-          station: "WFH",
-          profileId: findProfileId(["Nabiha Mehmood"]),
-        },
-        {
-          name: "Moeez Tariq",
-          role: "Tech Operations",
-          station: "Head Office LHE",
-          profileId: findProfileId(["Moeez Tariq"]),
-        },
-        {
-          name: "Muhammad Umer",
-          role: "Operations Executive",
-          station: "Head Office LHE",
-          profileId: findProfileId(["Muhammad Umer"]),
-        },
-        {
-          name: "Ali Raza",
-          role: "Office Boy/Rider",
-          station: "Head Office LHE",
-          profileId: findProfileId(["Ali Raza"]),
-        },
-        {
-          name: "Zoha",
-          role: "Operations Executive",
-          station: "Shahdara Branch",
-          profileId: findProfileId(["Zoha"]),
-        },
-        {
-          name: "Rizwan Saleem",
-          role: "Software Developer",
-          station: "WFH",
-          profileId: findProfileId(["Rizwan Saleem"]),
-        },
-        {
-          name: "Nouman",
-          role: "Software Developer",
-          station: "WFH + Head office LHE",
-          profileId: findProfileId(["Nouman"]),
-        },
-      ],
-    },
-    {
-      manager: {
-        name: "Hassan Arshad",
-        role: "Vice President Sales",
-        station: "Head Office LHE",
-        profileId: findProfileId(["Hassan Arshad"]),
-      },
-      reports: [],
-    },
-    {
-      manager: {
-        name: "Muhammad Haroon",
-        role: "Corporate Business Manager",
-        station: "Head Office LHE",
-        profileId: findProfileId(["Muhammad Haroon"]),
-      },
-      reports: [
-        {
-          name: "Syed Zain Shah",
-          role: "Sales Executive",
-          station: "Head Office LHE",
-          profileId: findProfileId(["Syed Zain"]),
-        },
-      ],
-    },
-    {
-      manager: {
-        name: "Amir Ali",
-        role: "Senior Corporate Business Manager",
-        station: "Shahdara Branch",
-        profileId: findProfileId(["Amir Ali"]),
-      },
-      reports: [
-        {
-          name: "Wasif Latif",
-          role: "Sales Executive",
-          station: "Shahdara Branch",
-          profileId: findProfileId(["Wasif Latif"]),
-        },
-        {
-          name: "Muhammad Faizan",
-          role: "Corporate Sales Executive",
-          station: "Shahdara Branch",
-          profileId: findProfileId(["Muhammad Faizan"]),
-        },
-        {
-          name: "Malaika Umer",
-          role: "Corporate Sales Executive",
-          station: "Shahdara Branch",
-          profileId: findProfileId(["Malaika Umer"]),
-        },
-        {
-          name: "Qamar",
-          role: "Sales Executive",
-          station: "Sialkot Branch",
-          profileId: findProfileId(["Qamar"]),
-        },
-        {
-          name: "Iqra Umer",
-          role: "Sales Executive",
-          station: "Shahdara Branch",
-          profileId: findProfileId(["Iqra Umar", "Iqra Umer"]),
-        },
-        {
-          name: "Alisha",
-          role: "Sales Executive",
-          station: "Shahdara Branch",
-          profileId: findProfileId(["Alisha"]),
-        },
-      ],
-    },
-    {
-      manager: {
-        name: "Muhammad Ali",
-        role: "Team Lead",
-        station: "Head Office LHE",
-        profileId: findProfileId(["Muhammad Ali Tafique", "Muhammad Ali"]),
-      },
-      reports: [
-        {
-          name: "Iqra Naeem *",
-          role: "Sales Executive",
-          station: "Head Office LHE",
-          profileId: findProfileId(["Iqra Naeem"]),
-        },
-      ],
-    },
-    {
-      manager: {
-        name: "Muaaz Siddique",
-        role: "Regional Sales Manager-Karachi",
-        station: "Karachi Branch",
-        profileId: findProfileId(["Muaaz Siddiqi", "Muaaz Siddique"]),
-      },
-      reports: [],
-    },
-    {
-      manager: {
-        name: "Talha Rehman",
-        role: "Business Development Manager",
-        station: "Head Office LHE",
-        profileId: findProfileId(["Talha Rehman"]),
-      },
-      reports: [],
-    },
-  ];
-
-  const ceo = ceoNode.profileId ? empRows.find((e) => e.id === ceoNode.profileId) ?? null : null;
+  const ceoReports = (ceo ? (reportsByManager.get(ceo.id) ?? []) : []).slice().sort((a, b) => {
+    const diff = orderIndex(a.fullName || a.email) - orderIndex(b.fullName || b.email);
+    if (diff !== 0) return diff;
+    return (a.fullName || a.email).localeCompare(b.fullName || b.email);
+  });
+  const orgBranches: Array<{ manager: OrgNode; reports: OrgNode[] }> = ceoReports.map((mgr) => ({
+    manager: toOrgNode(mgr),
+    reports: (reportsByManager.get(mgr.id) ?? []).map(toOrgNode),
+  }));
 
   return (
     <div className="px-5 py-4 w-full min-w-0 space-y-6">
