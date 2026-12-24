@@ -9,6 +9,7 @@ import {
   planCollectedRatio,
   planCollectedTotal,
   planOutstandingTotal,
+  resolveInstallmentPaidPeriod,
   resolvePaidAmount,
   mergeInstallmentEvidence,
   latestCollectionEvidence,
@@ -118,6 +119,51 @@ describe("plan-level totals", () => {
     expect(latestPaidDate(annual)).toBe("2026-12-15");
     expect(latestPaidDate(quarterly)).toBe("2026-08-31");
     expect(latestPaidDate([])).toBeNull();
+  });
+});
+
+describe("instalment paid date and tagged period", () => {
+  it("derives tagged month/year from the edited paid date", () => {
+    expect(
+      resolveInstallmentPaidPeriod({
+        paidDate: "2026-06-30",
+        isPaid: true,
+        installmentNumber: 2,
+      }),
+    ).toEqual({ paidDate: "2026-06-30", taggedMonth: 6, taggedYear: 2026 });
+  });
+
+  it("rejects a paid row without a paid date instead of stamping today", () => {
+    expect(() =>
+      resolveInstallmentPaidPeriod({
+        paidDate: null,
+        isPaid: true,
+        installmentNumber: 3,
+      }),
+    ).toThrow("Instalment 3 is marked Paid but has no Paid Date");
+  });
+
+  it("rejects an invalid paid date", () => {
+    expect(() =>
+      resolveInstallmentPaidPeriod({
+        paidDate: "2026-02-30",
+        isPaid: true,
+        installmentNumber: 1,
+      }),
+    ).toThrow("Instalment 1 has an invalid Paid Date");
+  });
+
+  it("does not tag unpaid or partially paid rows", () => {
+    expect(
+      resolveInstallmentPaidPeriod({
+        paidDate: "2026-06-30",
+        isPaid: false,
+        installmentNumber: 1,
+      }),
+    ).toEqual({ paidDate: "2026-06-30", taggedMonth: null, taggedYear: null });
+    expect(
+      resolveInstallmentPaidPeriod({ paidDate: null, isPaid: false, installmentNumber: 1 }),
+    ).toEqual({ paidDate: null, taggedMonth: null, taggedYear: null });
   });
 });
 

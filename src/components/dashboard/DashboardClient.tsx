@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import Decimal from "decimal.js";
@@ -176,6 +176,8 @@ export function DashboardClient({
   const [selectedDoId, setSelectedDoId] = useState<string>("");
   const [periodMode, setPeriodMode] = useState<"month" | "quarter" | "year">("year");
   const [selectedYear, setSelectedYear] = useState<string>("all");
+  const [showAllReminders, setShowAllReminders] = useState(false);
+  const [isRefreshing, startRefresh] = useTransition();
   const [selectedMonth, setSelectedMonth] = useState<string>("all");
   const [selectedQuarter, setSelectedQuarter] = useState<string>("all");
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
@@ -621,20 +623,46 @@ export function DashboardClient({
         : null
       : currentUserId;
 
-    let totalTarget = 0;
+    // Group targets by user+year so users with a single annual row in
+    // `user_targets` are divided evenly by 12 (month) or 4 (quarter), while
+    // users with explicit monthly rows sum only the selected month/quarter.
+    const byUserYear = new Map<string, Array<{ mo: number; amt: number }>>();
     for (const t of userTargets) {
       if (targetUserId && t.userId !== targetUserId) continue;
       const yr = t.periodMonth.slice(0, 4);
       const mo = Number(t.periodMonth.slice(5, 7));
       if (selectedYear !== "all" && yr !== selectedYear) continue;
-      if (periodMode === "month" && selectedMonth !== "all" && mo !== Number(selectedMonth)) {
-        continue;
+      const key = `${t.userId}:${yr}`;
+      const list = byUserYear.get(key) ?? [];
+      list.push({ mo, amt: Number(t.targetAmount) || 0 });
+      byUserYear.set(key, list);
+    }
+
+    let totalTarget = 0;
+    const isSpecificMonth = periodMode !== "quarter" && selectedMonth !== "all";
+    const isSpecificQuarter = periodMode === "quarter" && selectedQuarter !== "all";
+
+    for (const rows of byUserYear.values()) {
+      const yearSum = rows.reduce((s, r) => s + r.amt, 0);
+      if (isSpecificMonth) {
+        if (rows.length > 1) {
+          totalTarget += rows
+            .filter((r) => r.mo === Number(selectedMonth))
+            .reduce((s, r) => s + r.amt, 0);
+        } else {
+          totalTarget += yearSum / 12;
+        }
+      } else if (isSpecificQuarter) {
+        if (rows.length > 1) {
+          totalTarget += rows
+            .filter((r) => Math.floor((r.mo - 1) / 3) + 1 === Number(selectedQuarter))
+            .reduce((s, r) => s + r.amt, 0);
+        } else {
+          totalTarget += yearSum / 4;
+        }
+      } else {
+        totalTarget += yearSum;
       }
-      if (periodMode === "quarter" && selectedQuarter !== "all") {
-        const q = Math.floor((mo - 1) / 3) + 1;
-        if (String(q) !== selectedQuarter) continue;
-      }
-      totalTarget += Number(t.targetAmount) || 0;
     }
 
     const hasTarget = totalTarget > 0;
@@ -704,8 +732,13 @@ export function DashboardClient({
               createdAt: String(d.createdAt).slice(0, 10),
             }))}
           />
-          <Button variant="outline" size="sm" onClick={() => router.refresh()}>
-            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isRefreshing}
+            onClick={() => startRefresh(() => router.refresh())}
+          >
+            <RefreshCw className={`mr-1.5 h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
             Refresh
           </Button>
           {role === "admin" && (
@@ -797,23 +830,36 @@ export function DashboardClient({
             : renewalReminders;
         return (
           <div className="rounded-lg border border-sky-200 bg-sky-50 px-4 py-2.5 text-sm text-sky-900 dark:border-sky-800/60 dark:bg-sky-950/40 dark:text-sky-300">
-            <div className="flex items-center gap-2">
-              <Bell className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
-              <span>
-                <strong>Renewal reminders (next 45 days):</strong>{" "}
-                <Link
-                  href="/renewals"
-                  className="underline hover:text-sky-700 dark:hover:text-sky-200"
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Bell className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                <span>
+                  <strong>Renewal reminders (next 45 days):</strong>{" "}
+                  <Link
+                    href="/renewals"
+                    className="underline hover:text-sky-700 dark:hover:text-sky-200"
+                  >
+                    {visibleReminders.length}{" "}
+                    {visibleReminders.length === 1 ? "policy" : "policies"}
+                  </Link>{" "}
+                  · Lost deals are excluded from all financial totals below
+                </span>
+              </div>
+              {visibleReminders.length > 2 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllReminders((v) => !v)}
+                  className="shrink-0 text-xs font-medium underline hover:text-sky-700 dark:hover:text-sky-200"
                 >
-                  {visibleReminders.length}{" "}
-                  {visibleReminders.length === 1 ? "policy" : "policies"}
-                </Link>{" "}
-                · Lost deals are excluded from all financial totals below
-              </span>
+                  {showAllReminders
+                    ? "Show less"
+                    : `Show ${visibleReminders.length - 2} more`}
+                </button>
+              )}
             </div>
             {visibleReminders.length > 0 && (
               <ul className="mt-2 space-y-1 border-t border-sky-200 pt-2 dark:border-sky-800/60 text-xs">
-                {visibleReminders.slice(0, 6).map((r) => (
+                {(showAllReminders ? visibleReminders : visibleReminders.slice(0, 2)).map((r) => (
                   <li key={r.id} className="flex items-center justify-between gap-3">
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="rounded bg-sky-100 px-1.5 py-0.5 text-xs font-medium text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">

@@ -18,6 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { SearchableSelect, type SearchableOption } from "@/components/shared/SearchableSelect";
 import {
+  attachInstallmentReceiptAction,
   checkPolicyNumberAction,
   createDealAction,
   updateDealPaymentProofAction,
@@ -36,7 +37,10 @@ import {
 } from "@/components/deals/TravelBulkPolicies";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { calculateDealFinancials } from "@/lib/calc";
+import { collectPaymentReceiptUploads, hasPaymentReceiptUpload } from "@/lib/deal-receipts";
 import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
+import { normalizeMoneyForSubmit, sumMoneyStrings } from "@/lib/money";
+import { formatTaggedPeriod } from "@/lib/tagged-period";
 import { toast } from "sonner";
 import { ArrowLeft, Save } from "lucide-react";
 
@@ -124,6 +128,7 @@ export function NewDealClient({
   );
   const [paymentMethod, setPaymentMethod] = useState("");
   const [paymentReceiveDate, setPaymentReceiveDate] = useState("");
+  const [taggedMonthInput, setTaggedMonthInput] = useState("");
   const [transactionRef, setTransactionRef] = useState("");
   const [paymentRemarks, setPaymentRemarks] = useState("");
   const [b2bTakerName, setB2bTakerName] = useState("");
@@ -147,7 +152,8 @@ export function NewDealClient({
   const isWonStage = useMemo(() => wonStageIds.includes(stageId), [wonStageIds, stageId]);
   const isStandardBulk = policyType === "bulk" && !isTravelProduct;
   const isTravelBulk = policyType === "bulk" && isTravelProduct;
-  const isInstallmentPlan = !isTravelProduct && paymentSchedule !== "Annually";
+  const isAnnualPaymentSchedule = paymentSchedule === "Annually";
+  const isInstallmentPlan = !isTravelProduct && !isAnnualPaymentSchedule;
 
   // Travel deals are always entered as a bulk policy sheet.
   useEffect(() => {
@@ -267,6 +273,13 @@ export function NewDealClient({
       return;
     }
 
+    // Only rows with a usable due date are persisted by the server, so their
+    // receipt uploads must be matched against this same filtered list.
+    const submittedInstallments =
+      paymentSchedule !== "Annually" && customInstallments.length > 0
+        ? customInstallments.filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.dueDate))
+        : [];
+
     if (isLostStage && !lostReason.trim()) {
       fail("Lost Reason is required when selecting a Lost stage.");
       return;
@@ -277,7 +290,20 @@ export function NewDealClient({
         fail("A Won deal requires a Gross Premium greater than 0.");
         return;
       }
-      if (receiptFiles.length === 0) {
+      if (
+        isAnnualPaymentSchedule &&
+        !isTravelProduct &&
+        !/^\d{4}-\d{2}-\d{2}$/.test(paymentReceiveDate)
+      ) {
+        fail("Payment Receive Date is required when an Annually scheduled deal is Won.");
+        return;
+      }
+      if (
+        !hasPaymentReceiptUpload({
+          receiptFiles,
+          installments: isInstallmentPlan ? submittedInstallments : [],
+        })
+      ) {
         fail("A Won deal requires at least one payment receipt upload.");
         return;
       }
@@ -329,8 +355,8 @@ export function NewDealClient({
       .map((r) => ({
         coverNoteNumber: r.coverNote.trim() || null,
         policyNumber: r.policyNumber.trim() || null,
-        grossPremium: r.grossPremium || "0",
-        netPremium: r.netPremium || "0",
+        grossPremium: normalizeMoneyForSubmit(r.grossPremium),
+        netPremium: normalizeMoneyForSubmit(r.netPremium),
         remarks: r.remarks.trim() || null,
       }));
 
@@ -340,12 +366,16 @@ export function NewDealClient({
     }
 
     // Bulk totals come from the rows, never from a stale header value.
-    const submittedGross = isStandardBulk
-      ? String(standardBulkRows.reduce((sum, r) => sum + Number(r.grossPremium || 0), 0))
-      : grossPremium;
-    const submittedNet = isStandardBulk
-      ? String(standardBulkRows.reduce((sum, r) => sum + Number(r.netPremium || 0), 0))
-      : netPremium;
+    const submittedGross = normalizeMoneyForSubmit(
+      isStandardBulk
+        ? sumMoneyStrings(standardBulkRows.map((r) => r.grossPremium))
+        : grossPremium,
+    );
+    const submittedNet = normalizeMoneyForSubmit(
+      isStandardBulk
+        ? sumMoneyStrings(standardBulkRows.map((r) => r.netPremium))
+        : netPremium,
+    );
 
     submittingRef.current = true;
     setBusy(true);
@@ -361,8 +391,8 @@ export function NewDealClient({
       city: city.trim() || null,
       grossPremium: submittedGross,
       netPremium: submittedNet,
-      commissionPercentage: effectiveCommissionPct,
-      marketingBudgetPercentage: marketingPct,
+      commissionPercentage: normalizeMoneyForSubmit(effectiveCommissionPct),
+      marketingBudgetPercentage: normalizeMoneyForSubmit(marketingPct),
       policyNumber: policyNumber || null,
       coverNoteNumber: coverNoteNumber || null,
       dealDate: dealDate || null,
@@ -374,13 +404,27 @@ export function NewDealClient({
       paymentSchedule: paymentSchedule as
         "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom",
       customInstallments:
-        paymentSchedule !== "Annually" && customInstallments.length > 0
-          ? customInstallments
-              .filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.dueDate))
-              .map(({ receiptFile: _file, paymentStatus, ...rest }) => ({
+        submittedInstallments.length > 0
+          ? submittedInstallments.map(
+              ({
+                receiptFile: _file,
+                taggedMonth: _taggedMonth,
+                taggedYear: _taggedYear,
+                paymentStatus,
+                ...rest
+              }) => ({
                 ...rest,
+                amount: normalizeMoneyForSubmit(rest.amount),
+                paidAmount: normalizeMoneyForSubmit(rest.paidAmount),
+                grossPremium: normalizeMoneyForSubmit(rest.grossPremium),
+                netPremium: normalizeMoneyForSubmit(rest.netPremium),
+                commissionPercentage: normalizeMoneyForSubmit(rest.commissionPercentage),
+                marketingBudgetPercentage: normalizeMoneyForSubmit(rest.marketingBudgetPercentage),
+                loading: normalizeMoneyForSubmit(rest.loading),
+                b2bCommission: normalizeMoneyForSubmit(rest.b2bCommission),
                 paymentStatus: paymentStatus === "paid" ? ("paid" as const) : ("due" as const),
-              }))
+              }),
+            )
           : undefined,
       travelPolicies: isTravelBulk
         ? travelRows.map((p, idx) => ({
@@ -388,8 +432,8 @@ export function NewDealClient({
             travelAgentName: p.travelAgentName.trim(),
             policyIssueDate: p.policyIssueDate,
             policyNumber: p.policyNumber.trim(),
-            premium: p.premium || "0",
-            commissionPercentage: p.commissionPercentage || "0",
+            premium: normalizeMoneyForSubmit(p.premium),
+            commissionPercentage: normalizeMoneyForSubmit(p.commissionPercentage),
             agentName: p.agentName?.trim() || undefined,
             remarks: p.remarks?.trim() || undefined,
           }))
@@ -399,22 +443,26 @@ export function NewDealClient({
             transferDate: t.transferDate,
             transferMode: t.transferMode as TravelTransferMode,
             transferRef: t.transferRef.trim(),
-            amount: t.amount,
+            amount: normalizeMoneyForSubmit(t.amount),
             remarks: t.remarks.trim() || undefined,
             paymentDestination: t.paymentDestination,
           }))
         : undefined,
       bulkPolicies: isStandardBulk ? standardBulkRows : undefined,
-      loading: loadingAmount || "0",
+      loading: normalizeMoneyForSubmit(loadingAmount),
       paymentDestination,
       paymentMode: paymentMethod || null,
       paymentReceiveDate: paymentReceiveDate || null,
+      taggedMonth: taggedMonthInput ? Number(taggedMonthInput.slice(5, 7)) : null,
+      taggedYear: taggedMonthInput ? Number(taggedMonthInput.slice(0, 4)) : null,
       transactionReference: transactionRef || null,
       paymentRemarks: paymentRemarks || null,
       b2bTakerName: b2bTakerName.trim() || null,
       b2bCommissionType,
       b2bCommission: b2bAmount.toFixed(2),
-      b2bCommissionPercentage: b2bCommissionType === "percentage" ? b2bCommission || "0" : "0",
+      b2bCommissionPercentage: normalizeMoneyForSubmit(
+        b2bCommissionType === "percentage" ? b2bCommission : "0",
+      ),
       lostReason: isLostStage ? lostReason.trim() : null,
       notes: notes || null,
     });
@@ -427,20 +475,27 @@ export function NewDealClient({
     }
 
     const createdDealId = res.data?.dealId;
-    const uploadQueue: Array<{ file: File; docType: string }> = [
-      ...receiptFiles.map((file) => ({ file, docType: "Payment Receipt" })),
-      ...(isInstallmentPlan
-        ? customInstallments
-            .map((c, idx) =>
-              c.receiptFile
-                ? {
-                    file: c.receiptFile,
-                    docType: `${c.label || `Instalment ${idx + 1}`} Receipt`,
-                  }
-                : null,
-            )
-            .filter((item): item is { file: File; docType: string } => Boolean(item))
-        : []),
+    const travelProofUploads = isTravelBulk
+      ? travelTransfers
+          .map((t, idx) =>
+            t.proofFile
+              ? {
+                  file: t.proofFile,
+                  docType: `Travel Transfer ${idx + 1} Proof`,
+                }
+              : null,
+          )
+          .filter(
+            (item): item is { file: File; docType: string; installmentNumber?: number } =>
+              Boolean(item),
+          )
+      : [];
+    const uploadQueue = [
+      ...collectPaymentReceiptUploads({
+        receiptFiles,
+        installments: isInstallmentPlan ? submittedInstallments : [],
+      }),
+      ...travelProofUploads,
     ];
     if (createdDealId && uploadQueue.length > 0) {
       let failed = 0;
@@ -452,15 +507,27 @@ export function NewDealClient({
           entityId: createdDealId,
           docType: item.docType,
         });
-        if (up.error) {
+        if (up.error || !up.key) {
           failed++;
-        } else if (!firstKey) {
-          firstKey = up.key ?? up.document?.storagePath;
+          continue;
+        }
+        if (!firstKey) firstKey = up.key;
+        if (item.installmentNumber !== undefined) {
+          const attached = await attachInstallmentReceiptAction({
+            dealId: createdDealId,
+            installmentNumber: item.installmentNumber,
+            receiptUrl: up.key,
+          });
+          if (attached.error) failed++;
         }
       }
       if (firstKey) {
         // Persist proof on the deal so Won deals are auditable, not just filed.
-        await updateDealPaymentProofAction({ dealId: createdDealId, storagePath: firstKey });
+        const proof = await updateDealPaymentProofAction({
+          dealId: createdDealId,
+          storagePath: firstKey,
+        });
+        if (proof.error) failed++;
       }
       if (failed > 0) {
         toast.warning(
@@ -747,9 +814,9 @@ export function NewDealClient({
               policies={travelPolicies}
               onPoliciesChange={(next) => {
                 setTravelPolicies(next);
-                const total = next.reduce((s, r) => s + (Number(r.premium) || 0), 0);
-                setGrossPremium(String(total));
-                setNetPremium(String(total));
+                const total = sumMoneyStrings(next.map((r) => r.premium));
+                setGrossPremium(total);
+                setNetPremium(total);
               }}
               transfers={travelTransfers}
               onTransfersChange={setTravelTransfers}
@@ -832,11 +899,9 @@ export function NewDealClient({
                               const next = [...bulkRows];
                               next[idx] = { ...row, grossPremium: val };
                               setBulkRows(next);
-                              const sumG = next.reduce(
-                                (s, r) => s + (Number(r.grossPremium) || 0),
-                                0,
+                              setGrossPremium(
+                                sumMoneyStrings(next.map((r) => r.grossPremium)),
                               );
-                              setGrossPremium(String(sumG));
                             }}
                             placeholder="0"
                             className="h-8 text-xs text-right tabular-nums"
@@ -852,11 +917,7 @@ export function NewDealClient({
                               const next = [...bulkRows];
                               next[idx] = { ...row, netPremium: val };
                               setBulkRows(next);
-                              const sumN = next.reduce(
-                                (s, r) => s + (Number(r.netPremium) || 0),
-                                0,
-                              );
-                              setNetPremium(String(sumN));
+                              setNetPremium(sumMoneyStrings(next.map((r) => r.netPremium)));
                             }}
                             placeholder="0"
                             className="h-8 text-xs text-right tabular-nums"
@@ -884,12 +945,10 @@ export function NewDealClient({
                                 const next = bulkRows.filter((_, i) => i !== idx);
                                 setBulkRows(next);
                                 setGrossPremium(
-                                  String(
-                                    next.reduce((s, r) => s + (Number(r.grossPremium) || 0), 0),
-                                  ),
+                                  sumMoneyStrings(next.map((r) => r.grossPremium)),
                                 );
                                 setNetPremium(
-                                  String(next.reduce((s, r) => s + (Number(r.netPremium) || 0), 0)),
+                                  sumMoneyStrings(next.map((r) => r.netPremium)),
                                 );
                               }}
                             >
@@ -1068,16 +1127,14 @@ export function NewDealClient({
               customInstallments={customInstallments}
               onCustomInstallmentsChange={(next) => {
                 setCustomInstallments(next);
-                const sumG = next.reduce(
-                  (s, r) => s + (Number(r.grossPremium ?? r.amount) || 0),
-                  0,
+                const sumG = sumMoneyStrings(
+                  next.map((r) => r.grossPremium ?? r.amount),
                 );
-                const sumN = next.reduce(
-                  (s, r) => s + (Number(r.netPremium ?? r.grossPremium ?? r.amount) || 0),
-                  0,
+                const sumN = sumMoneyStrings(
+                  next.map((r) => r.netPremium ?? r.grossPremium ?? r.amount),
                 );
-                if (sumG > 0) setGrossPremium(String(sumG));
-                if (sumN > 0) setNetPremium(String(sumN));
+                if (new Decimal(sumG).gt(0)) setGrossPremium(sumG);
+                if (new Decimal(sumN).gt(0)) setNetPremium(sumN);
               }}
             />
           )}
@@ -1112,8 +1169,26 @@ export function NewDealClient({
                     id="paymentReceiveDate"
                     type="date"
                     value={paymentReceiveDate}
-                    onChange={(e) => setPaymentReceiveDate(e.target.value)}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setPaymentReceiveDate(next);
+                      if (next && next.length >= 7) {
+                        setTaggedMonthInput(next.slice(0, 7));
+                      }
+                    }}
                   />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="taggedMonthInput">Tag Month</Label>
+                  <Input
+                    id="taggedMonthInput"
+                    type="month"
+                    value={taggedMonthInput}
+                    onChange={(e) => setTaggedMonthInput(e.target.value)}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Deal tags in this month ({taggedMonthInput || formatTaggedPeriod(paymentReceiveDate)})
+                  </p>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="transactionRef">Transaction / Cheque Reference</Label>

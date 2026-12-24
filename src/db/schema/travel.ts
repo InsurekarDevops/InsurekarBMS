@@ -27,6 +27,7 @@ export const travelTransfers = pgTable(
     remarks: text("remarks"),
     /** `company` = paid to company (receivable in Accounts); `insurance_company` = paid directly to insurer. */
     paymentDestination: text("payment_destination").notNull().default("company"),
+    paymentProofUrl: text("payment_proof_url"),
     createdBy: uuid("created_by").references(() => profiles.id, {
       onDelete: "set null",
     }),

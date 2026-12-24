@@ -666,13 +666,24 @@ export async function advanceExpenseStatusAction(input: {
     if (!expense) {
       throw new Error("Not Found: Expense does not exist.");
     }
-    await assertCanManageEmployee(expense.profileId);
+    if (session.role === "accounts") {
+      if (
+        parsed.nextStatus !== "accounts_settled" &&
+        !(parsed.nextStatus === "rejected" && expense.status === "admin_ops_approved")
+      ) {
+        throw new Error(
+          "Forbidden: Accounts can only settle (mark paid) or reject Admin/Management-approved expenses.",
+        );
+      }
+    } else {
+      await assertCanManageEmployee(expense.profileId);
+    }
     if (expense.profileId === session.profileId && session.role !== "admin") {
       throw new Error("Forbidden: You cannot approve your own expense claim.");
     }
 
-    // Approval order is fixed: line manager -> admin/ops -> accounts. A claim
-    // can be rejected at any stage but can never skip or regress.
+    // Approval order is fixed: DO (submitted) -> Team Lead (line_manager_approved)
+    // -> Admin/Management (admin_ops_approved) -> Accounts Paid (accounts_settled).
     const allowedNextStatuses: Record<string, string[]> = {
       submitted: ["line_manager_approved", "rejected"],
       line_manager_approved: ["admin_ops_approved", "rejected"],
@@ -686,12 +697,19 @@ export async function advanceExpenseStatusAction(input: {
     }
 
     if (
-      (parsed.nextStatus === "admin_ops_approved" || parsed.nextStatus === "accounts_settled") &&
-      session.role === "team_lead"
+      parsed.nextStatus === "admin_ops_approved" &&
+      session.role !== "admin" &&
+      session.role !== "management"
     ) {
-      throw new Error(
-        "Forbidden: Only Admin or Management can perform Admin/Ops or Accounts settlement.",
-      );
+      throw new Error("Forbidden: Only Admin or Management can perform Admin/Management approval.");
+    }
+    if (
+      parsed.nextStatus === "accounts_settled" &&
+      session.role !== "admin" &&
+      session.role !== "management" &&
+      session.role !== "accounts"
+    ) {
+      throw new Error("Forbidden: Only Accounts, Management, or Admin can mark expenses paid.");
     }
 
     const patch: Record<string, unknown> = {

@@ -76,6 +76,8 @@ export const deals = pgTable(
       scale: 6,
     }),
     taggedPremium: numeric("tagged_premium", { precision: 14, scale: 2 }),
+    taggedMonth: integer("tagged_month"),
+    taggedYear: integer("tagged_year"),
 
     commissionPercentage: numeric("commission_percentage", {
       precision: 7,

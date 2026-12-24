@@ -181,6 +181,7 @@ export function OpsReportsClient({
   );
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
   const [selectedTeamId, setSelectedTeamId] = useState<string>("all");
+  const [selectedCompany, setSelectedCompany] = useState<string>("all");
   const [policyModeFilter, setPolicyModeFilter] = useState<"all" | "conventional" | "takaful">("all");
   const [businessPage, setBusinessPage] = useState<number>(1);
   const [businessPageSize, setBusinessPageSize] = useState<number>(50);
@@ -218,6 +219,16 @@ export function OpsReportsClient({
     [teams],
   );
 
+  const companyOptions = useMemo<SearchableOption[]>(() => {
+    const names = Array.from(
+      new Set(deals.map((dl) => dl.insurerName).filter((n) => n && n !== "—")),
+    ).sort();
+    return [
+      { value: "all", label: "All Insurance Companies" },
+      ...names.map((n) => ({ value: n, label: n })),
+    ];
+  }, [deals]);
+
   const yearNum = Number(year);
   const monthNum = Number(month);
 
@@ -241,10 +252,11 @@ export function OpsReportsClient({
       if (dl.isLost) return false;
       if (selectedUserId !== "all" && dl.assignedDoId !== selectedUserId) return false;
       if (selectedTeamId !== "all" && dl.teamId !== selectedTeamId) return false;
+      if (selectedCompany !== "all" && dl.insurerName !== selectedCompany) return false;
       return inSelectedPeriod(dealEffectiveDate(dl));
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [deals, selectedUserId, selectedTeamId, periodMode, yearNum, monthNum, fromDate, toDate]);
+  }, [deals, selectedUserId, selectedTeamId, selectedCompany, periodMode, yearNum, monthNum, fromDate, toDate]);
 
   // Conventional vs Takaful bifurcation summary across the selected period/user/team
   const modeBifurcation = useMemo(() => {
@@ -859,6 +871,16 @@ export function OpsReportsClient({
               onValueChange={setSelectedTeamId}
               placeholder="All Teams"
               searchPlaceholder="Search team..."
+            />
+          </div>
+
+          <div className="w-[210px]">
+            <SearchableSelect
+              options={companyOptions}
+              value={selectedCompany}
+              onValueChange={setSelectedCompany}
+              placeholder="All Insurance Companies"
+              searchPlaceholder="Search company..."
             />
           </div>
 

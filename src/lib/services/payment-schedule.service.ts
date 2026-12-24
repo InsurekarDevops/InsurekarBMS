@@ -1,5 +1,8 @@
 import "server-only";
 import Decimal from "decimal.js";
+import { deriveTaggedPeriod } from "@/lib/tagged-period";
+
+export { deriveTaggedPeriod };
 
 export type PaymentScheduleType =
   | "Monthly"
@@ -225,14 +228,3 @@ export function validateTravelTransferMatch(
   };
 }
 
-
-/** Derives tagged month (1-12) and year from a YYYY-MM-DD paidDate string. */
-export function deriveTaggedPeriod(
-  paidDate: string | null | undefined,
-): { taggedMonth: number | null; taggedYear: number | null } {
-  if (!paidDate || !/^\d{4}-\d{2}-\d{2}$/.test(paidDate.trim())) {
-    return { taggedMonth: null, taggedYear: null };
-  }
-  const [y, m] = paidDate.trim().split("-").map(Number);
-  return { taggedMonth: m, taggedYear: y };
-}

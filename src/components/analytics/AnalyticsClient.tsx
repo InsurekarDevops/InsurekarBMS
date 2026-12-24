@@ -193,18 +193,17 @@ export function AnalyticsClient({
   const pkrFmt = useMemo(() => (v: number) => fmtPKR(v), []);
 
   return (
-    <div className="w-full min-w-0 space-y-6 p-6">
+    <div className="w-full min-w-0 space-y-6 px-5 py-4">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Analytics</h1>
         <p className="text-sm text-muted-foreground">
-          Sales, revenue, team, company and renewal analytics across {totalDeals} authorized deals.
+          Sales, team, company and renewal analytics across {totalDeals} authorized deals.
         </p>
       </div>
 
       <Tabs defaultValue="sales" className="space-y-4">
         <TabsList>
           <TabsTrigger value="sales">Sales</TabsTrigger>
-          <TabsTrigger value="revenue">Revenue</TabsTrigger>
           <TabsTrigger value="team">Team Performance</TabsTrigger>
           <TabsTrigger value="company">Company Performance</TabsTrigger>
           <TabsTrigger value="renewals">Renewals</TabsTrigger>
@@ -221,14 +220,6 @@ export function AnalyticsClient({
             data={dealsPerStage}
             valueFormatter={countFmt}
             emptyText="No stage data available."
-          />
-        </TabsContent>
-
-        <TabsContent value="revenue">
-          <HorizontalBarSection
-            title="Revenue by Insurance Company (Gross Premium)"
-            data={revenueByCompany}
-            emptyText="No insurance company revenue data available."
           />
         </TabsContent>
 

@@ -14,28 +14,7 @@ import {
 import { safeActionHandler } from "@/lib/safe-action";
 
 import { todayInKarachi } from "@/lib/notifications";
-const MoneyStringSchema = z
-  .string()
-  .regex(/^\d+(\.\d{1,4})?$/, "Validation: Invalid currency format");
-
-const CreateUnderwritingRequestSchema = z.object({
-  clientId: z.string().uuid("Validation: Invalid client ID"),
-  insuranceClass: z.enum([
-    "motor",
-    "health",
-    "life",
-    "fire",
-    "marine",
-    "engineering",
-    "liability",
-    "guarantee",
-    "misc",
-    "other",
-  ]),
-  product: z.string().trim().min(1, "Validation: Product name required"),
-  estimatedPremium: MoneyStringSchema,
-  agentId: z.string().uuid("Validation: Invalid agent ID").optional(),
-});
+import { CreateUnderwritingRequestSchema } from "@/lib/underwriting-validation";
 
 const UpdateUnderwritingStatusSchema = z.object({
   requestId: z.string().uuid("Validation: Invalid request ID"),
@@ -142,7 +121,7 @@ async function seedUnderwritingRequirements(
  * Create a new underwriting request
  */
 export async function createUnderwritingRequestAction(
-  input: z.infer<typeof CreateUnderwritingRequestSchema>,
+  input: z.input<typeof CreateUnderwritingRequestSchema>,
 ) {
   return safeActionHandler(async () => {
     const session = await requireSession();

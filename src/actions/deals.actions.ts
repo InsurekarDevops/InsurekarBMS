@@ -24,6 +24,7 @@ import {
   accountsAuditLog,
 } from "@/db/schema";
 import {
+  assertAdmin,
   assertManagementOrAdmin,
   assertTeamLeadOrAbove,
   getPermissionLevel,
@@ -36,7 +37,6 @@ import { safeActionHandler } from "@/lib/safe-action";
 import { resolveDealProducer } from "@/lib/deal-assignment";
 import {
   allocateNetPremium,
-  deriveTaggedPeriod,
   generatePaymentSchedule,
   splitEvenly,
   validateCustomInstallmentSum,
@@ -51,8 +51,10 @@ import {
   mergeInstallmentEvidence,
   latestCollectionEvidence,
   planCollectedTotal,
+  resolveInstallmentPaidPeriod,
   resolvePaidAmount,
 } from "@/lib/installments";
+import { normalizeTaggedDate } from "@/lib/tagged-period";
 import { getDealCorrectionField, isCorrectableDealField } from "@/lib/deal-correction";
 import { toDateInput } from "@/lib/format";
 import {
@@ -61,42 +63,34 @@ import {
   validatePolicyNumberBatch,
 } from "@/lib/services/duplicate-detection.service";
 import { notifyUserSafe } from "@/lib/services/notifications.service";
+import { parseAttachmentKey } from "@/lib/services/attachment-access";
 
 import { todayInKarachi } from "@/lib/notifications";
-// Humans type "1,000", "PKR 1 000", "12.5%" etc. Strip presentation characters
-// before validating so a grouped amount is never rejected as invalid currency.
-const MoneyStringSchema = z.preprocess(
-  (value) =>
-    typeof value === "string"
-      ? value
-          .replace(/[,\s]/g, "")
-          .replace(/^(rs\.?|pkr)/i, "")
-          .replace(/[^\d.]/g, "")
-      : value,
-  z.string().regex(/^\d+(\.\d{1,4})?$/, "Validation: Invalid currency format"),
-);
+import { moneyField, optionalMoneyField } from "@/lib/money-validation";
 
 const CustomInstallmentSchema = z.object({
   label: z.string().trim().max(80).optional(),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid date format"),
-  amount: MoneyStringSchema,
+  amount: moneyField("Instalment Amount"),
   paidDate: z
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional()
     .or(z.literal("")),
-  paidAmount: MoneyStringSchema.optional(),
+  paidAmount: optionalMoneyField("Paid Amount"),
   paymentStatus: z.enum(["due", "paid"]).optional(),
-  grossPremium: MoneyStringSchema.optional().or(z.literal("")),
-  netPremium: MoneyStringSchema.optional().or(z.literal("")),
-  commissionPercentage: MoneyStringSchema.optional().or(z.literal("")),
-  marketingBudgetPercentage: MoneyStringSchema.optional().or(z.literal("")),
-  loading: MoneyStringSchema.optional().or(z.literal("")),
-  b2bCommission: MoneyStringSchema.optional().or(z.literal("")),
+  grossPremium: optionalMoneyField("Instalment Gross Premium"),
+  netPremium: optionalMoneyField("Instalment Net Premium"),
+  commissionPercentage: optionalMoneyField("Instalment Commission %"),
+  marketingBudgetPercentage: optionalMoneyField("Instalment Marketing Budget %"),
+  loading: optionalMoneyField("Instalment Loading"),
+  b2bCommission: optionalMoneyField("Instalment B2B Commission"),
   paymentDestination: z.enum(["company", "insurance_company"]).optional(),
   paymentMode: z.string().trim().optional().nullable(),
   transactionReference: z.string().trim().optional().nullable(),
   paymentRemarks: z.string().trim().optional().nullable(),
+  taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
+  taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
 });
 
 const TravelPolicySchema = z.object({
@@ -104,8 +98,8 @@ const TravelPolicySchema = z.object({
   travelAgentName: z.string().trim().min(1, "Validation: Travel agent name required"),
   policyIssueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid date"),
   policyNumber: z.string().trim().min(1, "Validation: Policy number required"),
-  premium: MoneyStringSchema,
-  commissionPercentage: MoneyStringSchema,
+  premium: moneyField("Travel Premium"),
+  commissionPercentage: moneyField("Travel Commission %"),
   agentName: z.string().trim().optional(),
   remarks: z.string().trim().optional(),
 });
@@ -116,7 +110,7 @@ const TravelTransferSchema = z.object({
     message: "Validation: Invalid transfer mode",
   }),
   transferRef: z.string().trim(),
-  amount: MoneyStringSchema,
+  amount: moneyField("Transfer Amount"),
   remarks: z.string().trim().optional(),
   paymentDestination: z
     .enum(["company", "insurance_company"], {
@@ -128,8 +122,8 @@ const TravelTransferSchema = z.object({
 const BulkPolicySchema = z.object({
   coverNoteNumber: z.string().trim().optional().nullable(),
   policyNumber: z.string().trim().optional().nullable(),
-  grossPremium: MoneyStringSchema,
-  netPremium: MoneyStringSchema,
+  grossPremium: moneyField("Bulk Gross Premium"),
+  netPremium: moneyField("Bulk Net Premium"),
   remarks: z.string().trim().optional().nullable(),
 });
 
@@ -147,16 +141,16 @@ const CreateDealSchema = z.object({
   city: z.string().trim().max(120).optional().nullable(),
 
   // Financial fields
-  grossPremium: MoneyStringSchema,
-  netPremium: MoneyStringSchema,
-  commissionPercentage: MoneyStringSchema.default("0"),
-  marketingBudgetPercentage: MoneyStringSchema.default("0"),
-  loading: MoneyStringSchema.default("0"),
+  grossPremium: moneyField("Gross Premium"),
+  netPremium: moneyField("Net Premium"),
+  commissionPercentage: optionalMoneyField("Commission %"),
+  marketingBudgetPercentage: optionalMoneyField("Marketing Budget %"),
+  loading: optionalMoneyField("Loading"),
 
   // B2B Commission fields
-  b2bCommission: MoneyStringSchema.default("0"),
+  b2bCommission: optionalMoneyField("B2B Commission"),
   b2bCommissionType: z.enum(["fixed", "percentage"]).default("fixed"),
-  b2bCommissionPercentage: MoneyStringSchema.default("0"),
+  b2bCommissionPercentage: optionalMoneyField("B2B Commission %"),
   b2bTakerId: z.string().uuid().optional().nullable(),
   b2bTakerName: z.string().trim().optional().nullable(),
 
@@ -199,6 +193,8 @@ const CreateDealSchema = z.object({
     .nullable(),
   transactionReference: z.string().trim().optional().nullable(),
   paymentRemarks: z.string().trim().optional().nullable(),
+  taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
+  taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
 
   // Payment schedule (auto or custom)
   customInstallments: z.array(CustomInstallmentSchema).optional(),
@@ -561,6 +557,8 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             paymentSchedule: parsed.paymentSchedule ?? null,
             paymentYear,
             paymentReceiveDate: parsed.paymentReceiveDate ?? null,
+            taggedMonth: parsed.taggedMonth ?? null,
+            taggedYear: parsed.taggedYear ?? null,
             transactionReference: parsed.transactionReference ?? null,
             paymentRemarks: parsed.paymentRemarks ?? null,
             wonDate: targetStage.isWon
@@ -601,19 +599,43 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             const isAnnualWon =
               parsed.paymentSchedule === "Annually" && Boolean(targetStage.isWon);
             const isPaid = supplied?.paymentStatus === "paid" || isAnnualWon;
-            const paidDateVal = isPaid
-              ? supplied?.paidDate ||
-                (isAnnualWon
-                  ? (parsed.paymentReceiveDate ?? parsed.policyStartDate ?? todayInKarachi())
-                  : todayInKarachi())
-              : null;
+            let paidDateInput: string | null = null;
+            if (isPaid) {
+              if (isAnnualWon) {
+                paidDateInput =
+                  normalizeTaggedDate(parsed.paymentReceiveDate) ??
+                  normalizeTaggedDate(parsed.policyStartDate);
+                if (!paidDateInput) {
+                  if (isTravelBulk) {
+                    // Travel bulk creation does not expose a collection-date field.
+                    paidDateInput = todayInKarachi();
+                  } else {
+                    throw new Error(
+                      "Validation: Payment Receive Date is required when an Annually scheduled deal is Won.",
+                    );
+                  }
+                }
+              } else {
+                paidDateInput = supplied?.paidDate ?? null;
+              }
+            }
+            const paidPeriod = resolveInstallmentPaidPeriod({
+              paidDate: paidDateInput,
+              isPaid,
+              installmentNumber: idx + 1,
+            });
             const paidAmtVal = isPaid
-              ? new Decimal(supplied?.paidAmount || inst.amount || "0").toFixed(2)
+              ? (() => {
+                  const explicitPaid = new Decimal(supplied?.paidAmount || "0");
+                  return (explicitPaid.gt(0) ? explicitPaid : new Decimal(inst.amount || "0")).toFixed(
+                    2,
+                  );
+                })()
               : "0.00";
-            const tagged = isPaid && paidDateVal ? deriveTaggedPeriod(paidDateVal) : null;
-            const rowGrossDec = new Decimal(
-              supplied?.grossPremium || supplied?.amount || inst.amount || "0",
-            );
+            const suppliedGross = new Decimal(supplied?.grossPremium || "0");
+            const rowGrossDec = suppliedGross.gt(0)
+              ? suppliedGross
+              : new Decimal(supplied?.amount || inst.amount || "0");
             const rowCommPctDec = new Decimal(supplied?.commissionPercentage || "0");
             const rowMktPctDec = new Decimal(supplied?.marketingBudgetPercentage || "0");
             return {
@@ -622,8 +644,8 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               label: supplied?.label || inst.label,
               amount: supplied?.amount ? new Decimal(supplied.amount).toFixed(2) : inst.amount,
               grossPremium: rowGrossDec.toFixed(2),
-              netPremium: supplied?.netPremium
-                ? new Decimal(supplied.netPremium).toFixed(2)
+              netPremium: new Decimal(supplied?.netPremium || "0").gt(0)
+                ? new Decimal(supplied?.netPremium || "0").toFixed(2)
                 : (netShares[idx] ?? "0.00"),
               commissionPercentage: rowCommPctDec.toFixed(4),
               commission: rowGrossDec.times(rowCommPctDec).div(100).toFixed(2),
@@ -633,7 +655,7 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
                 ? new Decimal(supplied.b2bCommission).toFixed(2)
                 : "0.00",
               dueDate: supplied?.dueDate || inst.dueDate,
-              paidDate: paidDateVal,
+              paidDate: paidPeriod.paidDate,
               paidAmount: paidAmtVal,
               paymentStatus: (isPaid ? "paid" : "due") as "paid" | "due",
               collectionStatus: (isPaid ? "paid" : "due") as "paid" | "due",
@@ -641,8 +663,8 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               paymentMode: supplied?.paymentMode || null,
               transactionReference: supplied?.transactionReference || null,
               paymentRemarks: supplied?.paymentRemarks || null,
-              taggedMonth: tagged?.taggedMonth ?? null,
-              taggedYear: tagged?.taggedYear ?? null,
+              taggedMonth: paidPeriod.taggedMonth,
+              taggedYear: paidPeriod.taggedYear,
             };
           });
 
@@ -811,6 +833,57 @@ export async function updateDealPaymentProofAction(input: { dealId: string; stor
 }
 
 /**
+ * Links a receipt uploaded during deal creation to its specific schedule row.
+ * The upload key must belong to this deal's private `deals/<dealId>/` folder.
+ */
+export async function attachInstallmentReceiptAction(input: {
+  dealId: string;
+  installmentNumber: number;
+  receiptUrl: string;
+}) {
+  return safeActionHandler(async () => {
+    const scope = await getServerVisibilityScope();
+    const parsed = z
+      .object({
+        dealId: z.string().uuid("Validation: Invalid deal ID"),
+        installmentNumber: z.number().int().min(1).max(60),
+        receiptUrl: z.string().trim().min(1).max(500),
+      })
+      .parse(input);
+
+    const existingDeal = await db.query.deals.findFirst({
+      where: buildDealScopeWhere(scope, parsed.dealId),
+      columns: { id: true },
+    });
+    if (!existingDeal) {
+      throw new Error("Forbidden: Deal not found or access denied.");
+    }
+
+    const attachment = parseAttachmentKey(parsed.receiptUrl);
+    if (!attachment || attachment.folder !== "deals" || attachment.entityId !== parsed.dealId) {
+      throw new Error("Validation: Invalid receipt file for this deal.");
+    }
+
+    const updated = await db
+      .update(dealInstallments)
+      .set({ receiptUrl: parsed.receiptUrl, updatedAt: new Date() })
+      .where(
+        and(
+          eq(dealInstallments.dealId, parsed.dealId),
+          eq(dealInstallments.installmentNumber, parsed.installmentNumber),
+        ),
+      )
+      .returning({ id: dealInstallments.id });
+    if (updated.length === 0) {
+      throw new Error("Not found: Instalment not found on this deal.");
+    }
+
+    revalidatePath(`/deals/${parsed.dealId}`);
+    return { updated: true };
+  });
+}
+
+/**
  * Live duplicate feedback for policy numbers as the user types/blurs a row.
  */
 export async function checkPolicyNumberAction(input: {
@@ -888,6 +961,8 @@ const UpdateDealStageSchema = z.object({
   paymentDestination: z.enum(["company", "insurance_company"]).optional().nullable(),
   transactionReference: z.string().trim().optional().nullable(),
   paymentRemarks: z.string().trim().optional().nullable(),
+  taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
+  taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
   lostReason: z.string().trim().max(500).optional().nullable(),
   grossPremium: z
     .string()
@@ -1239,12 +1314,12 @@ const UpdateDealDetailsSchema = z.object({
   policyEndDate: z.string().optional().nullable(),
   renewalDate: z.string().optional().nullable(),
   dealDate: z.string().optional().nullable(),
-  grossPremium: MoneyStringSchema,
-  netPremium: MoneyStringSchema,
-  commissionPercentage: MoneyStringSchema,
-  marketingBudgetPercentage: MoneyStringSchema.default("0"),
-  loading: MoneyStringSchema.default("0"),
-  b2bCommission: MoneyStringSchema.default("0"),
+  grossPremium: moneyField("Gross Premium"),
+  netPremium: moneyField("Net Premium"),
+  commissionPercentage: moneyField("Commission %"),
+  marketingBudgetPercentage: optionalMoneyField("Marketing Budget %"),
+  loading: optionalMoneyField("Loading"),
+  b2bCommission: optionalMoneyField("B2B Commission"),
   b2bTakerName: z.string().trim().max(200).optional().nullable(),
   paymentDestination: z.enum(["company", "insurance_company"]).optional().nullable(),
   notes: z.string().trim().max(2000).optional().nullable(),
@@ -1511,9 +1586,9 @@ const SaveInstalmentRowSchema = z.object({
   id: z.string().uuid().optional(),
   label: z.string().trim().max(100).optional().nullable(),
   dueDate: z.string().optional().nullable(),
-  amount: MoneyStringSchema,
+  amount: moneyField("Instalment Amount"),
   paidDate: z.string().optional().nullable(),
-  paidAmount: MoneyStringSchema.optional().nullable(),
+  paidAmount: optionalMoneyField("Paid Amount").nullable(),
   paymentStatus: z.enum(["pending", "paid", "partial", "overdue", "due"]).default("due"),
   // Per-instalment collection evidence. The columns already existed but were
   // never written, so every save wiped them: a claim of "paid" had no method,
@@ -1523,6 +1598,7 @@ const SaveInstalmentRowSchema = z.object({
   paymentReference: z.string().trim().max(120).optional().nullable(),
   receiptUrl: z.string().trim().max(500).optional().nullable(),
   paymentRemarks: z.string().trim().max(500).optional().nullable(),
+  // Accepted from older clients but ignored: tags always derive from paidDate.
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
 });
@@ -1535,16 +1611,11 @@ const SaveDealInstallmentsSchema = z.object({
    * only (it is a financial figure); it is split evenly across the periods and
    * stored on the deal as well.
    */
-  underwrittenPremium: z
-    .string()
-    .trim()
-    .regex(/^\d+(\.\d{1,2})?$/, "Validation: Invalid underwritten premium")
-    .optional()
-    .nullable(),
+  underwrittenPremium: optionalMoneyField("Underwritten Premium", { maxDecimals: 2 }),
 });
 
 export async function saveDealInstallmentsAction(
-  input: z.infer<typeof SaveDealInstallmentsSchema>,
+  input: z.input<typeof SaveDealInstallmentsSchema>,
 ) {
   return safeActionHandler(async () => {
     const scope = await getServerVisibilityScope();
@@ -1581,17 +1652,13 @@ export async function saveDealInstallmentsAction(
     // so Admin/Management only. Split evenly across the periods and stored both
     // per instalment and on the deal.
     const canManageUnderwriting = scope.role === "admin" || scope.role === "management";
-    if (
-      parsed.underwrittenPremium != null &&
-      parsed.underwrittenPremium !== "" &&
-      !canManageUnderwriting
-    ) {
-      throw new Error("Forbidden: Only Admin or Management can amend the underwritten premium.");
-    }
     const underwrittenDec =
-      parsed.underwrittenPremium != null && parsed.underwrittenPremium !== ""
+      parsed.underwrittenPremium && new Decimal(parsed.underwrittenPremium).gt(0)
         ? new Decimal(parsed.underwrittenPremium)
         : null;
+    if (underwrittenDec && !canManageUnderwriting) {
+      throw new Error("Forbidden: Only Admin or Management can amend the underwritten premium.");
+    }
     const underwrittenShares =
       underwrittenDec && planAmounts.length > 0
         ? splitEvenly(underwrittenDec.toFixed(2), planAmounts.length)
@@ -1621,9 +1688,11 @@ export async function saveDealInstallmentsAction(
             paymentStatus: row.paymentStatus,
           });
           const isPaid = state === "paid";
-          const effectivePaidDate =
-            row.paidDate || (isPaid ? (prev?.paidDate ?? todayInKarachi()) : null);
-          const derived = deriveTaggedPeriod(effectivePaidDate);
+          const paidPeriod = resolveInstallmentPaidPeriod({
+            paidDate: row.paidDate,
+            isPaid,
+            installmentNumber: idx + 1,
+          });
           return {
             dealId: parsed.dealId,
             installmentNumber: idx + 1,
@@ -1647,7 +1716,7 @@ export async function saveDealInstallmentsAction(
             paymentStatus: state,
             collectionStatus: state,
             dueDate: row.dueDate || null,
-            paidDate: effectivePaidDate,
+            paidDate: paidPeriod.paidDate,
             // `undefined` means "row did not carry the field" (e.g. an older
             // client), whereas "" is the user clearing it.
             paymentMode: mergeInstallmentEvidence(row.paymentMode, prev?.paymentMode),
@@ -1661,8 +1730,8 @@ export async function saveDealInstallmentsAction(
             ),
             receiptUrl: mergeInstallmentEvidence(row.receiptUrl, prev?.receiptUrl),
             paymentRemarks: mergeInstallmentEvidence(row.paymentRemarks, prev?.paymentRemarks),
-            taggedMonth: isPaid ? (row.taggedMonth ?? derived.taggedMonth) : null,
-            taggedYear: isPaid ? (row.taggedYear ?? derived.taggedYear) : null,
+            taggedMonth: paidPeriod.taggedMonth,
+            taggedYear: paidPeriod.taggedYear,
             createdBy: scope.profileId,
           };
         }),
@@ -2028,6 +2097,102 @@ export async function assignDealOwnerAction(input: z.infer<typeof AssignDealOwne
 
     revalidatePath("/leads/unassigned");
     revalidatePath("/deals");
+    return { updated: true };
+  });
+}
+
+const EditDealPaymentSchema = z.object({
+  dealId: z.string().uuid("Validation: Invalid deal ID"),
+  paymentDestination: z.enum(["company", "insurance_company"]),
+  paymentMode: z.string().trim().max(60).optional().nullable(),
+  paymentReceiveDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional()
+    .nullable()
+    .or(z.literal("")),
+  taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
+  taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
+  transactionReference: z.string().trim().max(160).optional().nullable(),
+  paymentRemarks: z.string().trim().max(500).optional().nullable(),
+});
+
+/**
+ * Admin-only edit of deal payment details with full audit logging.
+ */
+export async function editDealPaymentDetailsAction(
+  input: z.infer<typeof EditDealPaymentSchema>,
+) {
+  return safeActionHandler(async () => {
+    const session = await assertAdmin();
+    const parsed = EditDealPaymentSchema.parse(input);
+
+    const existing = await db.query.deals.findFirst({
+      where: and(eq(deals.id, parsed.dealId), isNull(deals.deletedAt)),
+      columns: {
+        id: true,
+        dealNumber: true,
+        paymentDestination: true,
+        paymentMode: true,
+        paymentReceiveDate: true,
+        taggedMonth: true,
+        taggedYear: true,
+        transactionReference: true,
+        paymentRemarks: true,
+      },
+    });
+    if (!existing) throw new Error("Not found: Deal does not exist.");
+
+    const nextReceiveDate = parsed.paymentReceiveDate || null;
+
+    await db.transaction(async (tx) => {
+      await tx
+        .update(deals)
+        .set({
+          paymentDestination: parsed.paymentDestination,
+          paymentMode: parsed.paymentMode || null,
+          paymentReceiveDate: nextReceiveDate,
+          taggedMonth: parsed.taggedMonth ?? null,
+          taggedYear: parsed.taggedYear ?? null,
+          transactionReference: parsed.transactionReference || null,
+          paymentRemarks: parsed.paymentRemarks || null,
+          updatedAt: new Date(),
+        })
+        .where(eq(deals.id, parsed.dealId));
+
+      await tx.insert(accountsAuditLog).values({
+        entityType: "deal_payment",
+        entityId: parsed.dealId,
+        action: "payment_details_edited",
+        actorId: session.profileId,
+        oldValue: {
+          dealNumber: existing.dealNumber,
+          paymentDestination: existing.paymentDestination,
+          paymentMode: existing.paymentMode,
+          paymentReceiveDate: existing.paymentReceiveDate,
+          taggedMonth: existing.taggedMonth,
+          taggedYear: existing.taggedYear,
+          transactionReference: existing.transactionReference,
+          paymentRemarks: existing.paymentRemarks,
+        },
+        newValue: {
+          dealNumber: existing.dealNumber,
+          paymentDestination: parsed.paymentDestination,
+          paymentMode: parsed.paymentMode || null,
+          paymentReceiveDate: nextReceiveDate,
+          taggedMonth: parsed.taggedMonth ?? null,
+          taggedYear: parsed.taggedYear ?? null,
+          transactionReference: parsed.transactionReference || null,
+          paymentRemarks: parsed.paymentRemarks || null,
+        },
+      });
+    });
+
+    revalidatePath(`/deals/${parsed.dealId}`);
+    revalidatePath("/deals");
+    revalidatePath("/dashboard");
+    revalidatePath("/activity");
+    revalidateTag("dashboard", "max");
     return { updated: true };
   });
 }

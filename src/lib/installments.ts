@@ -1,4 +1,5 @@
 import Decimal from "decimal.js";
+import { deriveTaggedPeriod, normalizeTaggedDate, type TaggedPeriod } from "@/lib/tagged-period";
 
 /**
  * One definition of "paid" for deal instalments.
@@ -138,6 +139,45 @@ export function planOutstandingTotal(rows: readonly InstallmentPaymentInput[]): 
  */
 export function isPlanFullyPaid(rows: readonly InstallmentPaymentInput[]): boolean {
   return rows.length > 0 && rows.every((row) => installmentPaymentState(row) === "paid");
+}
+
+/**
+ * Resolved paid date and derived tag for an instalment, as persisted by the
+ * create/save actions.
+ */
+export interface ResolvedInstallmentPaidPeriod extends TaggedPeriod {
+  paidDate: string | null;
+}
+
+/**
+ * Server-authoritative payment date/tag resolution for an instalment.
+ *
+ * Tagged month/year always come from the paid date; client-supplied tags are
+ * never trusted. A fully paid row without a real payment date is rejected
+ * instead of being silently stamped with today's date.
+ */
+export function resolveInstallmentPaidPeriod(input: {
+  paidDate?: string | null;
+  isPaid: boolean;
+  installmentNumber?: number | null;
+}): ResolvedInstallmentPaidPeriod {
+  const label = input.installmentNumber
+    ? `Instalment ${input.installmentNumber}`
+    : "Instalment";
+  const raw = typeof input.paidDate === "string" ? input.paidDate.trim() : "";
+  const paidDate = normalizeTaggedDate(raw);
+  if (raw && !paidDate) {
+    throw new Error(`Validation: ${label} has an invalid Paid Date.`);
+  }
+  if (input.isPaid && !paidDate) {
+    throw new Error(
+      `Validation: ${label} is marked Paid but has no Paid Date. Enter the payment date.`,
+    );
+  }
+  const tagged = input.isPaid
+    ? deriveTaggedPeriod(paidDate)
+    : { taggedMonth: null, taggedYear: null };
+  return { paidDate: paidDate ?? null, ...tagged };
 }
 
 /**

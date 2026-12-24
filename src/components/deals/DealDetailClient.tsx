@@ -57,6 +57,8 @@ import {
 } from "@/actions/documents.actions";
 import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { fmtDate, fmtPKR } from "@/lib/format";
+import { isValidMoneyAmount, normalizeMoneyForSubmit } from "@/lib/money";
+import { formatTaggedPeriod } from "@/lib/tagged-period";
 import { todayInKarachi } from "@/lib/notifications";
 import { calculateDealFinancials } from "@/lib/calc";
 import {
@@ -65,38 +67,11 @@ import {
 } from "@/lib/services/deal-plan-financials.service";
 import type { UserRole } from "@/lib/rbac";
 
-const MONTH_NAMES = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
 /** Free-text payment modes; the accounting mapper matches on these keywords. */
 const PAYMENT_METHOD_OPTIONS = ["Bank Transfer", "IBFT", "Cheque", "Cash", "Online", "Other"];
 
-function formatTaggedMonth(
-  taggedMonth: number | null,
-  taggedYear: number | null,
-  dueDate: string | null,
-): string {
-  if (taggedMonth && taggedYear) {
-    return `${MONTH_NAMES[taggedMonth - 1] ?? taggedMonth} ${taggedYear}`;
-  }
-  if (dueDate && /^\d{4}-\d{2}-\d{2}/.test(dueDate)) {
-    const [y, m] = dueDate.split("-");
-    const mIdx = Number(m) - 1;
-    return `${MONTH_NAMES[mIdx] ?? m} ${y}`;
-  }
-  return "—";
+function formatRowTaggedMonth(paidDate: string, status: string): string {
+  return status === "paid" ? formatTaggedPeriod(paidDate) : "—";
 }
 
 function toDec(val: string | number | null | undefined): Decimal {
@@ -198,13 +173,13 @@ interface InstalmentRow {
 interface EditableInstalment {
   id?: string;
   label: string;
+  taggedMonth?: number | null;
+  taggedYear?: number | null;
   dueDate: string;
   amount: string;
   paidDate: string;
   paidAmount: string;
   paymentStatus: "paid" | "due" | "partial" | "overdue";
-  taggedMonth: number | null;
-  taggedYear: number | null;
   paymentMode: string;
   transactionReference: string;
   paymentReference: string;
@@ -403,8 +378,6 @@ export function DealDetailClient({
             : i.paymentStatus === "overdue"
               ? "overdue"
               : "due",
-      taggedMonth: i.taggedMonth,
-      taggedYear: i.taggedYear,
       paymentMode: i.paymentMode ?? "",
       transactionReference: i.transactionReference ?? "",
       paymentReference: i.paymentReference ?? "",
@@ -522,33 +495,36 @@ export function DealDetailClient({
   };
 
   const handleSavePlan = async () => {
-    for (let idx = 0; idx < rows.length; idx++) {
-      if (!/^\d+(\.\d{1,4})?$/.test(rows[idx].amount.trim())) {
-        toast.error(`Instalment ${idx + 1}: enter a valid numeric amount.`);
+    const normalizedRows = rows.map((r, idx) => ({
+      id: r.id,
+      label: r.label || `Instalment ${idx + 1}`,
+      dueDate: r.dueDate || null,
+      amount: normalizeMoneyForSubmit(r.amount, ""),
+      paidDate: r.paidDate || null,
+      paidAmount: normalizeMoneyForSubmit(r.paidAmount, "0"),
+      paymentStatus: r.paymentStatus,
+      paymentMode: r.paymentMode.trim() || null,
+      transactionReference: r.transactionReference.trim() || null,
+      paymentReference: r.paymentReference.trim() || null,
+      receiptUrl: r.receiptUrl.trim() || null,
+      paymentRemarks: r.paymentRemarks.trim() || null,
+    }));
+    for (let idx = 0; idx < normalizedRows.length; idx++) {
+      if (!isValidMoneyAmount(normalizedRows[idx].amount)) {
+        toast.error(
+          `Validation: Instalment ${idx + 1} Amount must be a valid amount (numbers only, up to 4 decimal places).`,
+        );
         return;
       }
     }
     setSavingPlan(true);
     const res = await saveDealInstallmentsAction({
       dealId: deal.id,
-      installments: rows.map((r, idx) => ({
-        id: r.id,
-        label: r.label || `Instalment ${idx + 1}`,
-        dueDate: r.dueDate || null,
-        amount: r.amount.trim(),
-        paidDate: r.paidDate || null,
-        paidAmount: r.paidAmount.trim() || "0",
-        paymentStatus: r.paymentStatus,
-        taggedMonth: r.taggedMonth,
-        taggedYear: r.taggedYear,
-        paymentMode: r.paymentMode.trim() || null,
-        transactionReference: r.transactionReference.trim() || null,
-        paymentReference: r.paymentReference.trim() || null,
-        receiptUrl: r.receiptUrl.trim() || null,
-        paymentRemarks: r.paymentRemarks.trim() || null,
-      })),
+      installments: normalizedRows,
       underwrittenPremium:
-        canManage && underwrittenPremium.trim() ? underwrittenPremium.trim() : undefined,
+        canManage && underwrittenPremium.trim()
+          ? normalizeMoneyForSubmit(underwrittenPremium, "0")
+          : undefined,
     });
     setSavingPlan(false);
     if (res.error) {
@@ -752,6 +728,10 @@ export function DealDetailClient({
               />
               <InfoPair label="Payment Mode" value={deal.paymentMode || "—"} />
               <InfoPair label="Payment Date" value={fmtDate(deal.paymentReceiveDate)} />
+              <InfoPair
+                label="Tagged Month"
+                value={formatTaggedPeriod(deal.paymentReceiveDate)}
+              />
               <InfoPair label="Transaction Reference" value={deal.transactionReference || "—"} />
               <InfoPair label="City" value={deal.city || "—"} />
               {deal.lostReason && <InfoPair label="Lost Reason" value={deal.lostReason} />}
@@ -893,13 +873,13 @@ export function DealDetailClient({
                       Paid Date
                     </th>
                     <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Tagged Month
+                    </th>
+                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       Paid Amount
                     </th>
                     <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                       Payment Status
-                    </th>
-                    <th className="text-left pb-2 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Tagged Month
                     </th>
                     <th className="text-right pb-2 pl-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground" />
                   </tr>
@@ -954,6 +934,9 @@ export function DealDetailClient({
                           }
                         />
                       </td>
+                      <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
+                        {formatRowTaggedMonth(row.paidDate, row.paymentStatus)}
+                      </td>
                       <td className="py-3 px-3 min-w-[160px]">
                         <MoneyInput
                           value={row.paidAmount}
@@ -999,10 +982,6 @@ export function DealDetailClient({
                                     nextStatus === "paid" && !(collected > 0)
                                       ? item.amount
                                       : item.paidAmount,
-                                  paidDate:
-                                    nextStatus === "paid" && !item.paidDate
-                                      ? todayInKarachi()
-                                      : item.paidDate,
                                 };
                               }),
                             )
@@ -1018,9 +997,6 @@ export function DealDetailClient({
                             <SelectItem value="overdue">Overdue</SelectItem>
                           </SelectContent>
                         </Select>
-                      </td>
-                      <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
-                        {formatTaggedMonth(row.taggedMonth, row.taggedYear, row.dueDate)}
                       </td>
                       <td className="py-3 pl-3 text-right">
                         <Button
@@ -1059,7 +1035,29 @@ export function DealDetailClient({
                                 }
                               />
                             </div>
-                            <div className="space-y-1 sm:col-span-2">
+                            <div className="space-y-1">
+                              <Label className="text-xs">Tag Month</Label>
+                              <Input
+                                type="month"
+                                value={
+                                  row.taggedYear && row.taggedMonth
+                                    ? `${row.taggedYear}-${String(row.taggedMonth).padStart(2, "0")}`
+                                    : (row.paidDate || row.dueDate || "").slice(0, 7)
+                                }
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  if (v && v.length >= 7) {
+                                    updateRowField(idx, {
+                                      taggedYear: Number(v.slice(0, 4)),
+                                      taggedMonth: Number(v.slice(5, 7)),
+                                    });
+                                  } else {
+                                    updateRowField(idx, { taggedYear: null, taggedMonth: null });
+                                  }
+                                }}
+                              />
+                            </div>
+                            <div className="space-y-1">
                               <Label className="text-xs">Payment Remarks</Label>
                               <Input
                                 value={row.paymentRemarks ?? ""}
@@ -1105,8 +1103,6 @@ export function DealDetailClient({
                     paidDate: "",
                     paidAmount: "0",
                     paymentStatus: "due",
-                    taggedMonth: null,
-                    taggedYear: null,
                     paymentMode: "",
                     transactionReference: "",
                     paymentReference: "",
@@ -1893,12 +1889,12 @@ function EditDealDialog({
       policyStartDate: startDate || null,
       policyEndDate: endDate || null,
       renewalDate: renewalDate || null,
-      grossPremium: gross.trim() || "0",
-      netPremium: net.trim() || "0",
-      commissionPercentage: commPct.trim() || "0",
-      marketingBudgetPercentage: mktPct.trim() || "0",
-      loading: loading.trim() || "0",
-      b2bCommission: b2bComm.trim() || "0",
+      grossPremium: normalizeMoneyForSubmit(gross),
+      netPremium: normalizeMoneyForSubmit(net),
+      commissionPercentage: normalizeMoneyForSubmit(commPct),
+      marketingBudgetPercentage: normalizeMoneyForSubmit(mktPct),
+      loading: normalizeMoneyForSubmit(loading),
+      b2bCommission: normalizeMoneyForSubmit(b2bComm),
       b2bTakerName: b2bTaker || null,
       paymentDestination,
       notes: notes || null,

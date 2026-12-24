@@ -15,10 +15,13 @@ import {
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { DateField } from "@/components/shared/DateField";
 import { Plus, Trash2 } from "lucide-react";
+import Decimal from "decimal.js";
 import { calculateDealFinancials } from "@/lib/calc";
 import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
+import { normalizeMoneyForSubmit, parseMoneyAmount } from "@/lib/money";
 import { todayInKarachi } from "@/lib/notifications";
 import { planCollectedTotal, planDueTotal, planOutstandingTotal } from "@/lib/installments";
+import { formatTaggedPeriod } from "@/lib/tagged-period";
 
 export type PaymentScheduleType = "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom";
 
@@ -68,21 +71,6 @@ const SCHEDULE_OPTIONS = [
   { value: "Custom", label: "Custom Schedule" },
 ];
 
-const MONTH_SHORT = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-];
-
 function addMonthsIso(baseIso: string, months: number): string {
   const base = baseIso ? new Date(`${baseIso.slice(0, 10)}T00:00:00`) : new Date();
   if (Number.isNaN(base.getTime())) return todayInKarachi();
@@ -109,8 +97,8 @@ function buildAutoRows(
   if (count === 0) return [];
 
   const stepMonths = scheduleType === "Monthly" ? 1 : scheduleType === "Quarterly" ? 3 : 6;
-  const total = parseFloat(totalAmount) || 0;
-  const perInstallment = count > 0 ? Math.floor((total / count) * 100) / 100 : 0;
+  const total = parseMoneyAmount(totalAmount, 4) ?? new Decimal(0);
+  const perInstallment = total.div(count).toDecimalPlaces(2, Decimal.ROUND_DOWN);
   const baseStart = policyStartDate || todayInKarachi();
 
   const labels =
@@ -122,8 +110,11 @@ function buildAutoRows(
 
   return Array.from({ length: count }, (_, i) => {
     const amt =
-      i === count - 1 && total > 0
-        ? Math.max(0, total - perInstallment * (count - 1)).toFixed(2)
+      i === count - 1 && total.gt(0)
+        ? Decimal.max(
+            new Decimal(0),
+            total.minus(perInstallment.times(count - 1)),
+          ).toFixed(2)
         : perInstallment.toFixed(2);
     return {
       label: labels[i],
@@ -136,11 +127,8 @@ function buildAutoRows(
   });
 }
 
-function formatTaggedMonth(paidDate?: string, status?: string): string {
-  if (status !== "paid" || !paidDate) return "—";
-  const dt = new Date(`${paidDate.slice(0, 10)}T00:00:00`);
-  if (Number.isNaN(dt.getTime())) return "—";
-  return `${MONTH_SHORT[dt.getMonth()]} ${dt.getFullYear()}`;
+function formatRowTaggedMonth(paidDate?: string, status?: string): string {
+  return status === "paid" ? formatTaggedPeriod(paidDate, "-") : "-";
 }
 
 export function PaymentScheduleBuilder({
@@ -246,11 +234,9 @@ export function PaymentScheduleBuilder({
     const row = customInstallments[index];
     if (!row) return;
     if (nextStatus === "paid") {
-      const todayIso = todayInKarachi();
       const paidAmt = parseFloat(row.paidAmount || "0") > 0 ? row.paidAmount : row.amount;
       handleUpdateRow(index, {
         paymentStatus: "paid",
-        paidDate: row.paidDate || todayIso,
         paidAmount: paidAmt || "0",
       });
     } else {
@@ -274,15 +260,15 @@ export function PaymentScheduleBuilder({
   const handleUnderwrittenChange = (raw: string) => {
     const clean = sanitizeMoneyInput(raw);
     onUnderwrittenPremiumChange?.(clean);
-    const total = parseFloat(clean) || 0;
+    const total = parseMoneyAmount(clean, 4) ?? new Decimal(0);
     const count = customInstallments.length;
     if (count > 0) {
-      const perPeriod = Math.floor((total / count) * 100) / 100;
+      const perPeriod = total.div(count).toDecimalPlaces(2, Decimal.ROUND_DOWN);
       onCustomInstallmentsChange(
         customInstallments.map((ins, i) => {
           const amt =
-            i === count - 1 && total > 0
-              ? Math.max(0, total - perPeriod * (count - 1)).toFixed(2)
+            i === count - 1 && total.gt(0)
+              ? Decimal.max(new Decimal(0), total.minus(perPeriod.times(count - 1))).toFixed(2)
               : perPeriod.toFixed(2);
           return { ...ins, amount: amt };
         }),
@@ -291,29 +277,32 @@ export function PaymentScheduleBuilder({
   };
 
   const liveTotals = React.useMemo(() => {
-    let gross = 0;
-    let net = 0;
-    let loading = 0;
-    let commBefore = 0;
-    let commTax = 0;
-    let commAfter = 0;
-    let mktBefore = 0;
-    let mktTax = 0;
-    let mktAfter = 0;
-    let totalIncome = 0;
-    let tagged = 0;
+    let gross = new Decimal(0);
+    let net = new Decimal(0);
+    let loading = new Decimal(0);
+    let commBefore = new Decimal(0);
+    let commTax = new Decimal(0);
+    let commAfter = new Decimal(0);
+    let mktBefore = new Decimal(0);
+    let mktTax = new Decimal(0);
+    let mktAfter = new Decimal(0);
+    let totalIncome = new Decimal(0);
+    let tagged = new Decimal(0);
 
     for (const row of customInstallments) {
-      const g = parseFloat(row.grossPremium ?? "0") || 0;
-      const n = parseFloat(row.netPremium ?? "0") || 0;
-      const ld = parseFloat(row.loading ?? "0") || 0;
-      const cp = parseFloat(row.commissionPercentage ?? "0") || 0;
-      const mp = parseFloat(row.marketingBudgetPercentage ?? "0") || 0;
-      const b2b = parseFloat(row.b2bCommission ?? "0") || 0;
-      gross += g;
-      net += n;
-      loading += ld;
-      if (g > 0 || ld > 0 || b2b > 0) {
+      const g = normalizeMoneyForSubmit(row.grossPremium, "0");
+      const n = normalizeMoneyForSubmit(row.netPremium, "0");
+      const ld = normalizeMoneyForSubmit(row.loading, "0");
+      const cp = normalizeMoneyForSubmit(row.commissionPercentage, "0");
+      const mp = normalizeMoneyForSubmit(row.marketingBudgetPercentage, "0");
+      const b2b = normalizeMoneyForSubmit(row.b2bCommission, "0");
+      const gDec = parseMoneyAmount(g, 4) ?? new Decimal(0);
+      gross = gross.plus(gDec);
+      net = net.plus(parseMoneyAmount(n, 4) ?? new Decimal(0));
+      const ldDec = parseMoneyAmount(ld, 4) ?? new Decimal(0);
+      loading = loading.plus(ldDec);
+      const b2bDec = parseMoneyAmount(b2b, 4) ?? new Decimal(0);
+      if (gDec.gt(0) || ldDec.gt(0) || b2bDec.gt(0)) {
         const c = calculateDealFinancials({
           gross_premium: g,
           net_premium: n,
@@ -323,30 +312,30 @@ export function PaymentScheduleBuilder({
           b2b_commission: b2b,
           base_percentage: Number(basePercentage) || 13,
         });
-        commBefore += c.commission_before_tax;
-        commTax += c.commission_tax;
-        commAfter += c.commission_after_tax;
-        mktBefore += c.marketing_before_tax;
-        mktTax += c.marketing_tax;
-        mktAfter += c.marketing_after_tax;
-        totalIncome += c.total_income;
-        tagged += c.tagged_premium;
+        commBefore = commBefore.plus(c.commission_before_tax);
+        commTax = commTax.plus(c.commission_tax);
+        commAfter = commAfter.plus(c.commission_after_tax);
+        mktBefore = mktBefore.plus(c.marketing_before_tax);
+        mktTax = mktTax.plus(c.marketing_tax);
+        mktAfter = mktAfter.plus(c.marketing_after_tax);
+        totalIncome = totalIncome.plus(c.total_income);
+        tagged = tagged.plus(c.tagged_premium);
       }
     }
 
     return {
-      gross,
-      net,
-      loading,
-      commBefore,
-      commTax,
-      commAfter,
-      mktBefore,
-      mktTax,
-      mktAfter,
-      totalIncome,
-      tagged,
-      underwritten: parseFloat(underwrittenPremium || "0") || 0,
+      gross: gross.toNumber(),
+      net: net.toNumber(),
+      loading: loading.toNumber(),
+      commBefore: commBefore.toNumber(),
+      commTax: commTax.toNumber(),
+      commAfter: commAfter.toNumber(),
+      mktBefore: mktBefore.toNumber(),
+      mktTax: mktTax.toNumber(),
+      mktAfter: mktAfter.toNumber(),
+      totalIncome: totalIncome.toNumber(),
+      tagged: tagged.toNumber(),
+      underwritten: (parseMoneyAmount(underwrittenPremium, 4) ?? new Decimal(0)).toNumber(),
     };
   }, [customInstallments, underwrittenPremium, basePercentage]);
 
@@ -415,9 +404,9 @@ export function PaymentScheduleBuilder({
                 <th className="text-left p-2.5">Due Date</th>
                 <th className="text-right p-2.5">Amount Due</th>
                 <th className="text-left p-2.5">Paid Date</th>
+                <th className="text-left p-2.5">Tagged Month</th>
                 <th className="text-right p-2.5">Paid Amount</th>
                 <th className="text-left p-2.5">Status</th>
-                <th className="text-left p-2.5">Tagged Month</th>
                 {isCustom && <th className="p-2.5" />}
               </tr>
             </thead>
@@ -496,6 +485,9 @@ export function PaymentScheduleBuilder({
                           placeholder="Paid date"
                         />
                       </td>
+                      <td className="p-2 whitespace-nowrap text-muted-foreground">
+                        {formatRowTaggedMonth(row.paidDate, row.paymentStatus)}
+                      </td>
                       <td className="p-2 min-w-[115px]">
                         <Input
                           className="h-8 text-right tabular-nums"
@@ -506,7 +498,7 @@ export function PaymentScheduleBuilder({
                             handleUpdateRow(idx, {
                               paidAmount: clean,
                               paymentStatus: num > 0 ? "paid" : "due",
-                              paidDate: num > 0 ? row.paidDate || todayInKarachi() : "",
+                              paidDate: num > 0 ? row.paidDate || "" : "",
                             });
                           }}
                           disabled={disabled}
@@ -526,9 +518,6 @@ export function PaymentScheduleBuilder({
                             <SelectItem value="paid">Paid</SelectItem>
                           </SelectContent>
                         </Select>
-                      </td>
-                      <td className="p-2 whitespace-nowrap text-muted-foreground">
-                        {formatTaggedMonth(row.paidDate, row.paymentStatus)}
                       </td>
                       {isCustom && (
                         <td className="p-2 text-right">
@@ -698,6 +687,10 @@ export function PaymentScheduleBuilder({
                                   disabled={disabled}
                                   placeholder="Receive date"
                                 />
+                                <p className="text-[10px] text-muted-foreground">
+                                  Tagged Month:{" "}
+                                  {formatRowTaggedMonth(row.paidDate, row.paymentStatus)}
+                                </p>
                               </div>
                               <div className="space-y-1">
                                 <Label className="text-[11px]">Transaction / Cheque Ref</Label>

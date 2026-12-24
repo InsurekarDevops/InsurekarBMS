@@ -33,6 +33,8 @@ export const profiles = pgTable(
     phone: text("phone"),
     department: text("department"),
     designation: text("designation"),
+    gender: text("gender"),
+    staffGrade: text("staff_grade"),
     teamId: uuid("team_id").references(() => teams.id, { onDelete: "set null" }),
     branchId: uuid("branch_id"),
     commissionSharePercentage: numeric("commission_share_percentage", {

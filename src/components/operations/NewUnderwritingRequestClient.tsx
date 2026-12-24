@@ -17,6 +17,7 @@ import {
 import { MoneyInput } from "@/components/shared/MoneyInput";
 import { SearchableSelect } from "@/components/shared/SearchableSelect";
 import { UNDERWRITING_CLASSES, type UnderwritingClass } from "@/lib/underwriting";
+import { normalizeMoneyForSubmit } from "@/lib/money";
 import { createUnderwritingRequestAction } from "@/actions/underwriting.actions";
 
 export interface UnderwritingClientOption {
@@ -41,7 +42,8 @@ export function NewUnderwritingRequestClient({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!clientId || !product || !estimatedPremium) {
+    const normalizedPremium = normalizeMoneyForSubmit(estimatedPremium, "");
+    if (!clientId || !product.trim() || !normalizedPremium) {
       toast.error("Please fill in all required fields");
       return;
     }
@@ -52,7 +54,7 @@ export function NewUnderwritingRequestClient({
           clientId,
           insuranceClass: insuranceClass as UnderwritingClass,
           product,
-          estimatedPremium,
+          estimatedPremium: normalizedPremium,
         });
 
         if (result.error) {

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Decimal from "decimal.js";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
@@ -26,6 +27,7 @@ import { parseTravelWorkbook } from "@/lib/travel-import";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { sanitizeMoneyInput } from "@/lib/format";
+import { parseMoneyAmount } from "@/lib/money";
 import {
   parseTravelImport,
   parseTravelSheetRows,
@@ -38,7 +40,7 @@ import * as XLSX from "xlsx";
 export type { TravelTransferMode };
 
 export type TravelPolicyRow = TravelImportRow;
-export type TravelTransferRow = TravelImportTransfer;
+export type TravelTransferRow = TravelImportTransfer & { proofFile?: File | null };
 
 interface TravelBulkPoliciesProps {
   policies: TravelPolicyRow[];
@@ -91,10 +93,11 @@ export const TRAVEL_PAYMENT_DESTINATIONS: Array<{
  * Payable = Premium - (Premium Ã— Commission% / 100)
  */
 export function payableOf(row: TravelPolicyRow): number {
-  const premium = parseFloat(row.premium) || 0;
-  const commPct = parseFloat(row.commissionPercentage) || 0;
-  const commission = (premium * commPct) / 100;
-  return premium - commission;
+  const premium = parseMoneyAmount(row.premium, 4);
+  const commPct = parseMoneyAmount(row.commissionPercentage, 4);
+  if (!premium || !commPct) return premium ? premium.toNumber() : 0;
+  const commission = premium.times(commPct).div(100);
+  return premium.minus(commission).toNumber();
 }
 
 /**
@@ -235,37 +238,40 @@ export function TravelBulkPolicies({
   };
 
   const totals = React.useMemo(() => {
-    let totalPremium = 0;
-    let totalCommission = 0;
-    let totalPayable = 0;
+    let totalPremium = new Decimal(0);
+    let totalCommission = new Decimal(0);
+    let totalPayable = new Decimal(0);
     let highCommissionCount = 0;
 
     policies.forEach((p) => {
-      const premium = parseFloat(p.premium) || 0;
-      const commPct = parseFloat(p.commissionPercentage) || 0;
-      const commission = (premium * commPct) / 100;
-      const payable = premium - commission;
+      const premium = parseMoneyAmount(p.premium, 4) ?? new Decimal(0);
+      const commPct = parseMoneyAmount(p.commissionPercentage, 4) ?? new Decimal(0);
+      const commission = premium.times(commPct).div(100);
+      const payable = premium.minus(commission);
 
-      totalPremium += premium;
-      totalCommission += commission;
-      totalPayable += payable;
+      totalPremium = totalPremium.plus(premium);
+      totalCommission = totalCommission.plus(commission);
+      totalPayable = totalPayable.plus(payable);
 
-      if (commPct > 45) {
+      if (commPct.gt(45)) {
         highCommissionCount++;
       }
     });
 
-    const totalTransferred = transfers.reduce((sum, t) => sum + (parseFloat(t.amount) || 0), 0);
+    const totalTransferred = transfers.reduce((sum, t) => {
+      const amount = parseMoneyAmount(t.amount, 4);
+      return amount ? sum.plus(amount) : sum;
+    }, new Decimal(0));
 
     // Whole rupee comparison (same as old system)
-    const difference = Math.round(totalTransferred - totalPayable);
+    const difference = Math.round(totalTransferred.minus(totalPayable).toNumber());
     const isMatched = difference === 0;
 
     return {
-      premium: totalPremium,
-      commission: totalCommission,
-      payable: totalPayable,
-      transferred: totalTransferred,
+      premium: totalPremium.toNumber(),
+      commission: totalCommission.toNumber(),
+      payable: totalPayable.toNumber(),
+      transferred: totalTransferred.toNumber(),
       difference,
       isMatched,
       highCommissionCount,
@@ -628,6 +634,9 @@ export function TravelBulkPolicies({
                     <th className="min-w-[160px] px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                       Remarks
                     </th>
+                    <th className="min-w-[170px] px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
+                      Payment Proof
+                    </th>
                     <th className="w-[72px] px-3 py-2 text-center text-xs font-semibold uppercase tracking-wide text-muted-foreground whitespace-nowrap">
                       Actions
                     </th>
@@ -736,6 +745,23 @@ export function TravelBulkPolicies({
                           disabled={disabled}
                           className="h-8 text-xs"
                           placeholder="Optional..."
+                        />
+                      </td>
+                      <td className="px-3 py-2 min-w-[170px]">
+                        <Input
+                          aria-label="Transfer payment proof"
+                          type="file"
+                          accept="image/*,.pdf"
+                          disabled={disabled}
+                          className="h-8 text-xs cursor-pointer"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0] ?? null;
+                            onTransfersChange(
+                              transfers.map((t) =>
+                                t.id === transfer.id ? { ...t, proofFile: file } : t,
+                              ),
+                            );
+                          }}
                         />
                       </td>
                       <td className="px-3 py-2 text-center">
