@@ -370,9 +370,9 @@ export async function getPaginatedDeals(
       return slices.map((slice) => ({
         ...base,
         rowKey: `${d.id}:${slice.installment.id}`,
-        subLeadLabel: slice.label,
+        subLeadLabel: slice.totalInstallments > 1 ? slice.label : null,
         subLeadMonth:
-          slice.taggedMonth && slice.taggedYear
+          slice.totalInstallments > 1 && slice.taggedMonth && slice.taggedYear
             ? `${MONTH_LABELS[slice.taggedMonth - 1]} ${slice.taggedYear}`
             : null,
         grossPremium: new Decimal(d.grossPremium ?? 0).times(slice.ratio).toFixed(2),
@@ -380,9 +380,6 @@ export async function getPaginatedDeals(
         taggedPremium: new Decimal(d.taggedPremium ?? 0).times(slice.ratio).toFixed(2),
         totalIncome: new Decimal(d.totalIncome ?? 0).times(slice.ratio).toFixed(2),
         paymentReceiveDate: slice.effectiveDateIso ?? base.paymentReceiveDate,
-        createdAt: slice.effectiveDateIso
-          ? new Date(`${slice.effectiveDateIso}T00:00:00.000Z`).toISOString()
-          : base.createdAt,
       }));
     }),
     totalCount: Number(totalResult[0]?.total ?? 0),

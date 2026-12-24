@@ -405,7 +405,7 @@ export function DealsClient({
                 {filtered.map((d) => {
                   const isSelected = selectedIds.has(d.id);
                   return (
-                    <TableRow key={d.rowKey ?? d.id} data-state={isSelected ? "selected" : undefined}>
+                    <TableRow key={d.rowKey ?? d.id} data-state={isSelected ? "selected" : undefined} className="[&>td]:py-2">
                       <TableCell>
                         <Checkbox
                           checked={isSelected}
@@ -413,20 +413,16 @@ export function DealsClient({
                           aria-label={`Select deal ${d.dealNumber}`}
                         />
                       </TableCell>
-                      <TableCell className="font-semibold">
+                      <TableCell className="font-semibold min-w-[135px] whitespace-nowrap">
                         <Link href={`/deals/${d.id}`} className="text-primary hover:underline">
                           {d.dealNumber}
                         </Link>
                         {d.subLeadLabel && (
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                            <span className="inline-flex items-center rounded bg-blue-50 dark:bg-blue-950/50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:text-blue-300">
-                              Sub-Lead · {d.subLeadLabel}
+                          <div className="mt-0.5 flex items-center gap-1.5">
+                            <span className="inline-flex items-center rounded-full border border-primary/20 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary whitespace-nowrap">
+                              {d.subLeadLabel}
+                              {d.subLeadMonth ? ` · ${d.subLeadMonth}` : ""}
                             </span>
-                            {d.subLeadMonth && (
-                              <span className="text-[10px] font-normal text-muted-foreground">
-                                {d.subLeadMonth}
-                              </span>
-                            )}
                           </div>
                         )}
                       </TableCell>
