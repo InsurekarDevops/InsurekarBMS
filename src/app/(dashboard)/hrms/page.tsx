@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { asc, isNull, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { branches, employeeProfiles, payrollRuns, profiles, teams } from "@/db/schema";
-import { assertManagementOrAdmin } from "@/lib/rbac";
+import { requireSession } from "@/lib/rbac";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { fmtPKR } from "@/lib/format";
@@ -13,7 +14,10 @@ import { EditHierarchyModal } from "@/components/hrms/EditHierarchyModal";
 export const dynamic = "force-dynamic";
 
 export default async function HrmsDashboardPage() {
-  const session = await assertManagementOrAdmin();
+  const session = await requireSession();
+  if (session.role !== "admin" && session.role !== "management" && session.role !== "accounts") {
+    redirect("/dashboard");
+  }
 
   const [empRows, empMetaRows, teamRows, branchRows, payrollSummary] = await Promise.all([
     db

@@ -1,11 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { eq } from "drizzle-orm";
 import { z } from "zod";
 import Decimal from "decimal.js";
 import { db } from "@/db";
 import { expenses } from "@/db/schema";
-import { assertPermission } from "@/lib/rbac";
+import { assertPermission, requireSession } from "@/lib/rbac";
 import { safeActionHandler } from "@/lib/safe-action";
 
 import { todayInKarachi } from "@/lib/notifications";
@@ -58,6 +59,13 @@ export async function createCompanyExpenseAction(input: z.infer<typeof CreateExp
     const session = await assertPermission("operations.expenses", "add");
     const parsed = CreateExpenseSchema.parse(input);
 
+    const initialStatus =
+      session.role === "admin" || session.role === "management"
+        ? "approved"
+        : session.role === "team_lead"
+          ? "team_lead_approved"
+          : "pending";
+
     const [created] = await db
       .insert(expenses)
       .values({
@@ -71,8 +79,8 @@ export async function createCompanyExpenseAction(input: z.infer<typeof CreateExp
         paymentMethod: parsed.paymentMethod || null,
         paymentDate: parsed.paymentDate || null,
         expenseDate: parsed.expenseDate,
-        approvalStatus: "approved",
-        approvedBy: session.profileId,
+        approvalStatus: initialStatus,
+        approvedBy: initialStatus === "approved" ? session.profileId : null,
         createdBy: session.profileId,
         remarks: parsed.remarks || null,
       })
@@ -81,5 +89,86 @@ export async function createCompanyExpenseAction(input: z.infer<typeof CreateExp
     revalidatePath(EXPENSES_PATH);
     revalidatePath("/accounts/expenses");
     return created;
+  });
+}
+
+const AdvanceExpenseSchema = z.object({
+  id: z.string().uuid(),
+  action: z.enum(["approve", "reject", "mark_paid"]),
+});
+
+/**
+ * Multi-step company expense approval chain:
+ * pending -> team_lead_approved (Team Lead / Admin / Management)
+ * team_lead_approved -> approved (Admin / Management)
+ * approved -> paid (Accounts / Admin / Management)
+ */
+export async function advanceCompanyExpenseStatusAction(
+  input: z.infer<typeof AdvanceExpenseSchema>,
+) {
+  return safeActionHandler(async () => {
+    const session = await requireSession();
+    const { id, action } = AdvanceExpenseSchema.parse(input);
+
+    const [existing] = await db
+      .select({ id: expenses.id, approvalStatus: expenses.approvalStatus })
+      .from(expenses)
+      .where(eq(expenses.id, id))
+      .limit(1);
+
+    if (!existing) {
+      throw new Error("Expense not found.");
+    }
+
+    const isAdminOrMgmt = session.role === "admin" || session.role === "management";
+    const isTeamLeadOrAbove = isAdminOrMgmt || session.role === "team_lead";
+    const isAccountsOrAbove = isAdminOrMgmt || session.role === "accounts";
+
+    let nextStatus: string;
+    if (action === "reject") {
+      if (!isTeamLeadOrAbove) {
+        throw new Error("Forbidden: Only Team Lead, Management, or Admin can reject expenses.");
+      }
+      if (existing.approvalStatus === "paid") {
+        throw new Error("Paid expenses cannot be rejected.");
+      }
+      nextStatus = "rejected";
+    } else if (action === "mark_paid") {
+      if (!isAccountsOrAbove) {
+        throw new Error("Forbidden: Only Accounts, Management, or Admin can mark expenses paid.");
+      }
+      if (existing.approvalStatus !== "approved") {
+        throw new Error("Expense must be approved before marking paid.");
+      }
+      nextStatus = "paid";
+    } else {
+      // approve
+      if (existing.approvalStatus === "pending") {
+        if (!isTeamLeadOrAbove) {
+          throw new Error("Forbidden: Team Lead approval required.");
+        }
+        nextStatus = isAdminOrMgmt ? "approved" : "team_lead_approved";
+      } else if (existing.approvalStatus === "team_lead_approved") {
+        if (!isAdminOrMgmt) {
+          throw new Error("Forbidden: Admin or Management approval required.");
+        }
+        nextStatus = "approved";
+      } else {
+        throw new Error(`Expense is already ${existing.approvalStatus}.`);
+      }
+    }
+
+    await db
+      .update(expenses)
+      .set({
+        approvalStatus: nextStatus,
+        approvedBy: nextStatus === "approved" || nextStatus === "paid" ? session.profileId : undefined,
+        paymentDate: nextStatus === "paid" ? todayInKarachi() : undefined,
+      })
+      .where(eq(expenses.id, id));
+
+    revalidatePath(EXPENSES_PATH);
+    revalidatePath("/accounts/expenses");
+    return { id, approvalStatus: nextStatus };
   });
 }

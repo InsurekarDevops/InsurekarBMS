@@ -31,7 +31,10 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 import { TableExportButton } from "@/components/shared/TableExportButton";
 import { Field } from "@/components/shared/Field";
 import { fmtDate, fmtPKR } from "@/lib/format";
-import { createCompanyExpenseAction } from "@/actions/expenses.actions";
+import {
+  advanceCompanyExpenseStatusAction,
+  createCompanyExpenseAction,
+} from "@/actions/expenses.actions";
 
 import { todayInKarachi } from "@/lib/notifications";
 export interface ExpenseRow {
@@ -57,16 +60,41 @@ export function ExpensesClient({
   categories,
   canAdd,
   canExport,
+  role = "do",
 }: {
   initialExpenses: ExpenseRow[];
   categories: ExpenseCategoryOption[];
   canAdd: boolean;
   canExport: boolean;
+  role?: "admin" | "management" | "team_lead" | "do" | "operation" | "accounts";
 }) {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [open, setOpen] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const isAdminOrMgmt = role === "admin" || role === "management";
+  const isTeamLeadOrAbove = isAdminOrMgmt || role === "team_lead";
+  const isAccountsOrAbove = isAdminOrMgmt || role === "accounts";
+
+  async function handleStatusAction(id: string, action: "approve" | "reject" | "mark_paid") {
+    setBusyId(id);
+    const res = await advanceCompanyExpenseStatusAction({ id, action });
+    setBusyId(null);
+    if (res.error) {
+      toast.error(res.error);
+      return;
+    }
+    toast.success(
+      action === "mark_paid"
+        ? "Expense marked as paid."
+        : action === "reject"
+          ? "Expense rejected."
+          : "Expense approved.",
+    );
+    router.refresh();
+  }
 
   const [form, setForm] = useState({
     categoryId: "",
@@ -200,10 +228,20 @@ export function ExpensesClient({
                 <TableHead className="text-right font-semibold">Amount</TableHead>
                 <TableHead className="text-right font-semibold">Tax</TableHead>
                 <TableHead className="font-semibold">Status</TableHead>
+                <TableHead className="text-right font-semibold">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {filtered.map((row) => (
+              {filtered.map((row) => {
+                const canApprove =
+                  (row.approvalStatus === "pending" && isTeamLeadOrAbove) ||
+                  (row.approvalStatus === "team_lead_approved" && isAdminOrMgmt);
+                const canMarkPaid = row.approvalStatus === "approved" && isAccountsOrAbove;
+                const canReject =
+                  isTeamLeadOrAbove &&
+                  row.approvalStatus !== "paid" &&
+                  row.approvalStatus !== "rejected";
+                return (
                 <TableRow key={row.id}>
                   <TableCell className="font-semibold">{row.expenseCode}</TableCell>
                   <TableCell>{row.vendor ?? "—"}</TableCell>
@@ -217,11 +255,49 @@ export function ExpensesClient({
                   <TableCell>
                     <StatusBadge status={row.approvalStatus} />
                   </TableCell>
+                  <TableCell className="text-right">
+                    <div className="flex items-center justify-end gap-1.5">
+                      {canApprove && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busyId === row.id}
+                          onClick={() => handleStatusAction(row.id, "approve")}
+                        >
+                          Approve
+                        </Button>
+                      )}
+                      {canMarkPaid && (
+                        <Button
+                          size="sm"
+                          disabled={busyId === row.id}
+                          onClick={() => handleStatusAction(row.id, "mark_paid")}
+                        >
+                          Mark Paid
+                        </Button>
+                      )}
+                      {canReject && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="text-rose-600"
+                          disabled={busyId === row.id}
+                          onClick={() => handleStatusAction(row.id, "reject")}
+                        >
+                          Reject
+                        </Button>
+                      )}
+                      {!canApprove && !canMarkPaid && !canReject && (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
+                    </div>
+                  </TableCell>
                 </TableRow>
-              ))}
+                );
+              })}
               {filtered.length === 0 && (
                 <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={6} className="py-4">
+                  <TableCell colSpan={7} className="py-4">
                     <EmptyState
                       icon={Receipt}
                       title="No expenses recorded"

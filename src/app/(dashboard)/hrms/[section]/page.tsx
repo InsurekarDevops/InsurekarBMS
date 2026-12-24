@@ -31,7 +31,9 @@ import {
 } from "@/lib/rbac";
 import { levelAllows } from "@/lib/permissions";
 import { getDealPlanRatios } from "@/db/queries/deals.queries";
+import { loadPayrollCommissionReportData } from "@/lib/services/payroll-commission-report.service";
 import { HrmsClient, type HrmsSection } from "@/components/hrms/HrmsClient";
+import { PayrollCommissionReportClient } from "@/components/hrms/PayrollCommissionReportClient";
 
 export const dynamic = "force-dynamic";
 
@@ -469,8 +471,14 @@ export default async function HrmsSectionPage({
   }
   const performanceAttainment =
     performanceAttainmentByPeriod[`quarter-${now.getFullYear()}-Q${quarterIndex + 1}`] ?? [];
+  const payrollReportData =
+    sectionKey === "payroll" &&
+    (session.role === "admin" || session.role === "management" || session.role === "accounts")
+      ? await loadPayrollCommissionReportData()
+      : null;
+
   return (
-    <div className="px-5 py-4 w-full min-w-0">
+    <div className="px-5 py-4 w-full min-w-0 space-y-6">
       <HrmsClient
         section={section as HrmsSection}
         role={session.role}
@@ -677,6 +685,11 @@ export default async function HrmsSectionPage({
           createdAt: m.createdAt.toISOString(),
         }))}
       />
+      {payrollReportData && (
+        <div className="pt-4 border-t">
+          <PayrollCommissionReportClient {...payrollReportData} />
+        </div>
+      )}
     </div>
   );
 }

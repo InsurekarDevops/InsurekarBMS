@@ -129,6 +129,7 @@ export default async function OperationsSectionPage({
         categories={categories}
         canAdd={levelAllows(level, "add")}
         canExport={levelAllows(level, "view")}
+        role={scope.role}
       />
     );
   }

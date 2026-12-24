@@ -35,7 +35,9 @@ export interface PayrollSummaryRow {
 
 export interface KpiSummaryRow {
   profileId: string;
-  score: number;
+  score: number | null;
+  okrProgress?: number | null;
+  okrCount?: number;
 }
 
 interface Props {
@@ -140,21 +142,32 @@ export function PayrollCommissionReportClient({
   }, [deals, yearNum, employeeId]);
 
   // Tab 3: Unified Payroll + Commission + KPI/OKR Report
-  const kpiMap = useMemo(() => new Map(kpis.map((k) => [k.profileId, k.score])), [kpis]);
+  const kpiMap = useMemo(() => new Map(kpis.map((k) => [k.profileId, k])), [kpis]);
   const unifiedRows = useMemo(() => {
     const map = new Map<
       string,
-      { employee: string; salary: Decimal; tagged: Decimal; commission: Decimal; kpiScore: number | null }
+      {
+        employee: string;
+        salary: Decimal;
+        tagged: Decimal;
+        commission: Decimal;
+        kpiScore: number | null;
+        okrProgress: number | null;
+        okrCount: number;
+      }
     >();
     const ensure = (id: string, name: string) => {
       let cur = map.get(id);
       if (!cur) {
+        const k = kpiMap.get(id);
         cur = {
           employee: name,
           salary: new Decimal(0),
           tagged: new Decimal(0),
           commission: new Decimal(0),
-          kpiScore: kpiMap.get(id) ?? null,
+          kpiScore: k?.score ?? null,
+          okrProgress: k?.okrProgress ?? null,
+          okrCount: k?.okrCount ?? 0,
         };
         map.set(id, cur);
       }
@@ -181,6 +194,12 @@ export function PayrollCommissionReportClient({
         commission: Number(r.commission.toFixed(2)),
         totalComp: Number(r.salary.plus(r.commission).toFixed(2)),
         kpiScore: r.kpiScore != null ? `${r.kpiScore.toFixed(1)}%` : "—",
+        okrScore:
+          r.okrProgress != null
+            ? `${r.okrProgress.toFixed(1)}% (${r.okrCount})`
+            : r.okrCount > 0
+              ? `${r.okrCount} OKRs`
+              : "—",
       }))
       .sort((a, b) => b.totalComp - a.totalComp);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -231,7 +250,8 @@ export function PayrollCommissionReportClient({
         { header: "Tagged Business (PKR)", key: "taggedBusiness", width: 20 },
         { header: "Commission (PKR)", key: "commission", width: 18 },
         { header: "Total Compensation (PKR)", key: "totalComp", width: 22 },
-        { header: "KPI / OKR Score", key: "kpiScore", width: 16 },
+        { header: "KPI Score", key: "kpiScore", width: 14 },
+        { header: "OKR Progress", key: "okrScore", width: 16 },
       ],
       rows: unifiedRows,
     };
@@ -463,7 +483,8 @@ export function PayrollCommissionReportClient({
                     <th className="p-3 text-right">Tagged Business</th>
                     <th className="p-3 text-right">Commission</th>
                     <th className="p-3 text-right">Total Comp.</th>
-                    <th className="p-3 text-right">KPI / OKR</th>
+                    <th className="p-3 text-right">KPI Score</th>
+                    <th className="p-3 text-right">OKR Progress</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -477,11 +498,12 @@ export function PayrollCommissionReportClient({
                         {fmtPKR(r.totalComp)}
                       </td>
                       <td className="p-3 text-right tabular-nums">{r.kpiScore}</td>
+                      <td className="p-3 text-right tabular-nums">{r.okrScore}</td>
                     </tr>
                   ))}
                   {unifiedRows.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-muted-foreground">
+                      <td colSpan={7} className="p-8 text-center text-muted-foreground">
                         No payroll or commission data for the selected period.
                       </td>
                     </tr>

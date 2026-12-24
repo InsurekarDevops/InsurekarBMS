@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { and, asc, eq, gte, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte, lt } from "drizzle-orm";
 import { db } from "@/db";
 import { dealStages, deals, profiles, teams, userRoles, userTargets } from "@/db/schema";
 import { assertManagementOrAdmin } from "@/lib/rbac";
@@ -68,12 +68,25 @@ export default async function TargetsPage({
   const monthStart = new Date(year, month - 1, 1);
   const monthEnd = new Date(year, month, 1);
 
-  const [roleRows, targetRows, wonStageRows, monthDealRows, teamRows] = await Promise.all([
+  const [roleRows, targetRows, yearTargetRows, wonStageRows, monthDealRows, teamRows] = await Promise.all([
     db
       .select({ userId: userRoles.userId, role: userRoles.role })
       .from(userRoles)
       .where(inArray(userRoles.role, ["team_lead", "do"])),
     db.select().from(userTargets).where(eq(userTargets.periodMonth, selectedMonth)),
+    db
+      .select({
+        userId: userTargets.userId,
+        periodMonth: userTargets.periodMonth,
+        targetAmount: userTargets.targetAmount,
+      })
+      .from(userTargets)
+      .where(
+        and(
+          gte(userTargets.periodMonth, `${year}-01-01`),
+          lte(userTargets.periodMonth, `${year}-12-01`),
+        ),
+      ),
     db.select({ id: dealStages.id, isWon: dealStages.isWon }).from(dealStages),
     db
       .select({
@@ -164,7 +177,16 @@ export default async function TargetsPage({
           Set monthly gross-premium targets for Team Leads and Development Officers.
         </p>
       </div>
-      <TargetsClient rows={rows} months={months} selectedMonth={selectedMonth} />
+      <TargetsClient
+        rows={rows}
+        months={months}
+        selectedMonth={selectedMonth}
+        yearTargets={yearTargetRows.map((t) => ({
+          userId: t.userId,
+          periodMonth: String(t.periodMonth),
+          targetAmount: String(t.targetAmount),
+        }))}
+      />
     </div>
   );
 }

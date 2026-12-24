@@ -11,6 +11,7 @@ const STATUS_MAP: Record<string, { variant: BadgeProps["variant"]; label: string
   assigned_to_do: { variant: "info", label: "Assigned to DO" },
   assigned_to_team: { variant: "info", label: "Assigned to Team" },
   pending: { variant: "warning", label: "Pending" },
+  team_lead_approved: { variant: "info", label: "Team Lead Approved" },
   partial: { variant: "warning", label: "Partial" },
   pending_approval: { variant: "warning", label: "Pending Approval" },
   submitted: { variant: "info", label: "Submitted" },

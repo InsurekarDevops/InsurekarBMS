@@ -118,14 +118,21 @@ function TargetRow({ row, periodMonth }: { row: TargetRowData; periodMonth: stri
   );
 }
 
+const SHORT_MONTHS = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
 export function TargetsClient({
   rows,
   months,
   selectedMonth,
+  yearTargets = [],
 }: {
   rows: TargetRowData[];
   months: SearchableOption[];
   selectedMonth: string;
+  yearTargets?: Array<{ userId: string; periodMonth: string; targetAmount: string }>;
 }) {
   const router = useRouter();
   const [selectedUserId, setSelectedUserId] = useState<string>("all");
@@ -155,6 +162,40 @@ export function TargetsClient({
     value: y,
     label: y,
   }));
+
+  // Compute 12-month target breakdown for the filtered user(s) in currentYear.
+  // Uses explicit monthly rows from user_targets, falling back to yearlyTarget / 12
+  // when a user has a yearly target for this year without a monthly row.
+  const yearTargetByUserMonth = new Map<string, number>();
+  for (const t of yearTargets) {
+    yearTargetByUserMonth.set(`${t.userId}:${t.periodMonth.slice(0, 7)}`, Number(t.targetAmount) || 0);
+  }
+  const monthlyBreakdown = SHORT_MONTHS.map((label, idx) => {
+    const mm = String(idx + 1).padStart(2, "0");
+    const periodKey = `${currentYear}-${mm}`;
+    const periodMonth = `${periodKey}-01`;
+    let total = 0;
+    for (const r of visibleRows) {
+      const explicit = yearTargetByUserMonth.get(`${r.userId}:${periodKey}`);
+      if (explicit !== undefined) {
+        total += explicit;
+      } else if (
+        r.yearlyTarget &&
+        Number(r.yearlyTarget) > 0 &&
+        (!r.yearlyTargetYear || String(r.yearlyTargetYear) === currentYear)
+      ) {
+        total += Number(r.yearlyTarget) / 12;
+      }
+    }
+    return {
+      label,
+      periodMonth,
+      total,
+      isCurrent: periodMonth === selectedMonth,
+    };
+  });
+  const annualFilteredTotal = monthlyBreakdown.reduce((s, m) => s + m.total, 0);
+  const monthlyAvgSplit = annualFilteredTotal / 12;
 
   return (
     <div className="space-y-4">
@@ -228,6 +269,50 @@ export function TargetsClient({
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardContent className="p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold">
+                {currentYear} Month-Wise Target Breakdown
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Filtered total divided across all 12 months (click any month to view/edit).
+              </p>
+            </div>
+            <div className="flex items-center gap-4 text-xs">
+              <div>
+                <span className="text-muted-foreground">Annual Total: </span>
+                <span className="font-semibold tabular-nums">{fmtPKR(annualFilteredTotal)}</span>
+              </div>
+              <div>
+                <span className="text-muted-foreground">Monthly Avg (÷12): </span>
+                <span className="font-semibold tabular-nums">{fmtPKR(monthlyAvgSplit)}</span>
+              </div>
+            </div>
+          </div>
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-12 gap-2">
+            {monthlyBreakdown.map((m) => (
+              <button
+                key={m.periodMonth}
+                type="button"
+                onClick={() => router.push(`/targets?month=${encodeURIComponent(m.periodMonth)}`)}
+                className={`rounded-md border px-2 py-2 text-left transition-colors ${
+                  m.isCurrent
+                    ? "border-primary bg-primary/10 text-foreground"
+                    : "border-border bg-muted/20 hover:bg-muted/50 text-foreground"
+                }`}
+              >
+                <div className="text-[11px] font-medium text-muted-foreground">{m.label}</div>
+                <div className="text-xs font-semibold tabular-nums mt-0.5 truncate" title={fmtPKR(m.total)}>
+                  {m.total > 0 ? fmtPKR(m.total) : "—"}
+                </div>
+              </button>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardContent className="p-0 overflow-x-auto">
