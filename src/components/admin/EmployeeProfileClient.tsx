@@ -120,8 +120,8 @@ export function EmployeeProfileClient({
   assets = [],
   employeeMeta = null,
   canManage = false,
-  backHref = "/users",
-  backLabel = "Back to Users",
+  backHref = "/hrms/employees",
+  backLabel = "Back to Employees",
 }: {
   profile: EmployeeProfileData;
   documents: EmployeeDocItem[];

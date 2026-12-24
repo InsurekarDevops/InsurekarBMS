@@ -1,5 +1,5 @@
 import { redirect } from "next/navigation";
-import { asc, desc, isNull, lt } from "drizzle-orm";
+import { asc, desc, isNull, lt, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   accountsAuditLog,
@@ -40,11 +40,12 @@ export default async function ActivityLogPage() {
     redirect("/dashboard");
   }
 
-  // Automatically purge logs older than 31 days
-  const thirtyOneDaysAgo = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
-  await db
-    .delete(permissionAuditLog)
-    .where(lt(permissionAuditLog.createdAt, thirtyOneDaysAgo));
+  // Automatically purge logs older than 45 days (rolling retention)
+  const fortyFiveDaysAgo = new Date(Date.now() - 45 * 24 * 60 * 60 * 1000);
+  await Promise.all([
+    db.delete(permissionAuditLog).where(lt(permissionAuditLog.createdAt, fortyFiveDaysAgo)),
+    db.execute(sql`DELETE FROM public.activity_log WHERE created_at < ${fortyFiveDaysAgo}`),
+  ]);
 
   const [
     rawLogs,
@@ -57,6 +58,7 @@ export default async function ActivityLogPage() {
     allClients,
     allTasks,
     accountAuditRows,
+    triggerActivityRows,
   ] = await Promise.all([
     db
       .select()
@@ -105,6 +107,23 @@ export default async function ActivityLogPage() {
       .from(accountsAuditLog)
       .orderBy(desc(accountsAuditLog.createdAt))
       .limit(200),
+    db.execute<{
+      id: string;
+      actor_id: string | null;
+      module: string | null;
+      action: string | null;
+      entity_type: string | null;
+      entity_id: string | null;
+      summary: string | null;
+      old_value: unknown;
+      new_value: unknown;
+      created_at: Date | string;
+    }>(sql`
+      SELECT id, actor_id, module, action, entity_type, entity_id, summary, old_value, new_value, created_at
+      FROM public.activity_log
+      ORDER BY created_at DESC
+      LIMIT 400
+    `),
   ]);
 
   const profileMap = new Map(allProfiles.map((p) => [p.id, p]));
@@ -216,7 +235,32 @@ export default async function ActivityLogPage() {
     };
   });
 
-  const logs: ActivityLogRow[] = [...permLogs, ...dealLogs, ...accountLogs]
+  const triggerLogs: ActivityLogRow[] = triggerActivityRows.map((t) => {
+    const actor = t.actor_id ? profileMap.get(t.actor_id) : undefined;
+    const teamId = actor?.teamId ?? null;
+    const oldObj = asRecord(t.old_value);
+    const newObj = asRecord(t.new_value);
+    const createdIso =
+      t.created_at instanceof Date ? t.created_at.toISOString() : new Date(t.created_at).toISOString();
+    return {
+      id: `act-${t.id}`,
+      targetUserId: t.entity_id ?? t.id,
+      targetUserName: t.entity_type || t.module || "System",
+      changedBy: t.actor_id ?? null,
+      changedByName: actor?.fullName || actor?.email || "System",
+      teamId,
+      teamName: teamId ? (teamMap.get(teamId) ?? "—") : "—",
+      changeType: t.action || "activity",
+      details: t.summary || `${t.action || "Updated"} ${t.entity_type || ""}`.trim(),
+      module: t.module || "General",
+      action: t.summary || t.action || "Updated",
+      previousValue: Object.keys(oldObj).length ? JSON.stringify(oldObj) : "—",
+      newValue: Object.keys(newObj).length ? JSON.stringify(newObj) : "—",
+      createdAt: createdIso,
+    };
+  });
+
+  const logs: ActivityLogRow[] = [...triggerLogs, ...permLogs, ...dealLogs, ...accountLogs]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 500);
 
@@ -225,7 +269,7 @@ export default async function ActivityLogPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Activity Log</h1>
         <p className="text-sm text-muted-foreground">
-          System-wide audit events, notifications and security logs (31-day rolling retention).
+          System-wide audit events, notifications and security logs (45-day rolling retention).
         </p>
       </div>
       <ActivityClient
