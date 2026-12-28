@@ -31,18 +31,17 @@ export default async function MasterDataPage({
   const initialTab =
     requestedTab && allowedTabs.includes(requestedTab) ? requestedTab : "companies";
 
-  const [companies, types, stages, sources, baseSetting, matrixSetting] = await Promise.all([
-    db.select().from(insuranceCompanies).orderBy(asc(insuranceCompanies.name)),
-    db.select().from(insuranceTypes).orderBy(asc(insuranceTypes.name)),
-    db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
-    db.select().from(leadSources).orderBy(asc(leadSources.name)),
-    db.query.appSettings.findFirst({
-      where: eq(appSettings.key, "tagged_premium_base_percentage"),
-    }),
-    db.query.appSettings.findFirst({
-      where: eq(appSettings.key, "company_commission_matrix"),
-    }),
-  ]);
+  // Load sequentially so Supavisor reuses a single pooled connection.
+  const companies = await db.select().from(insuranceCompanies).orderBy(asc(insuranceCompanies.name));
+  const types = await db.select().from(insuranceTypes).orderBy(asc(insuranceTypes.name));
+  const stages = await db.select().from(dealStages).orderBy(asc(dealStages.sortOrder));
+  const sources = await db.select().from(leadSources).orderBy(asc(leadSources.name));
+  const baseSetting = await db.query.appSettings.findFirst({
+    where: eq(appSettings.key, "tagged_premium_base_percentage"),
+  });
+  const matrixSetting = await db.query.appSettings.findFirst({
+    where: eq(appSettings.key, "company_commission_matrix"),
+  });
 
   let commissionMatrix: Record<string, Record<string, string>> = {};
   if (matrixSetting?.value) {

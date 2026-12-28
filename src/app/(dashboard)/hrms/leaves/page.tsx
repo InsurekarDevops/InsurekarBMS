@@ -11,13 +11,12 @@ export default async function HrmsLeavesPage() {
   const session = await requireSession();
   const scope = await getServerVisibilityScope();
 
-  const [allProfiles, allEmpMeta, policies, requests, settlements] = await Promise.all([
-    db.select({ id: profiles.id, fullName: profiles.fullName, teamId: profiles.teamId }).from(profiles).orderBy(asc(profiles.fullName)),
-    db.select({ profileId: employeeProfiles.profileId, employeeCode: employeeProfiles.employeeCode, department: employeeProfiles.department }).from(employeeProfiles),
-    db.select().from(leavePolicies).orderBy(asc(leavePolicies.leaveType)),
-    db.select().from(leaveRequests).orderBy(desc(leaveRequests.createdAt)).limit(300),
-    db.select().from(finalSettlements).orderBy(desc(finalSettlements.createdAt)).limit(200),
-  ]);
+  // Load sequentially so Supavisor reuses a single pooled connection.
+  const allProfiles = await db.select({ id: profiles.id, fullName: profiles.fullName, teamId: profiles.teamId }).from(profiles).orderBy(asc(profiles.fullName));
+  const allEmpMeta = await db.select({ profileId: employeeProfiles.profileId, employeeCode: employeeProfiles.employeeCode, department: employeeProfiles.department }).from(employeeProfiles);
+  const policies = await db.select().from(leavePolicies).orderBy(asc(leavePolicies.leaveType));
+  const requests = await db.select().from(leaveRequests).orderBy(desc(leaveRequests.createdAt)).limit(300);
+  const settlements = await db.select().from(finalSettlements).orderBy(desc(finalSettlements.createdAt)).limit(200);
 
   const nameMap = new Map(allProfiles.map((p) => [p.id, p.fullName]));
   const metaMap = new Map(allEmpMeta.map((m) => [m.profileId, m]));
