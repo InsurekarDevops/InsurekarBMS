@@ -1118,23 +1118,21 @@ export function DashboardClient({
       </div>
 
       {/* 7 KPI Cards */}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(175px,1fr))] gap-3">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
         {kpiCards.map((kpi) => {
           const Icon = kpi.icon;
           return (
-            <Card key={kpi.label} className="min-w-0">
+            <Card key={kpi.label} className="min-w-0 overflow-hidden">
               <CardContent className="p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                      {kpi.label}
-                    </p>
-                    <p className="mt-1.5 text-lg font-semibold tabular-nums">{kpi.value}</p>
-                  </div>
-                  <div className={`rounded-lg p-2 ${kpi.color}`}>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
+                    {kpi.label}
+                  </p>
+                  <div className={`shrink-0 rounded-lg p-2 ${kpi.color}`}>
                     <Icon className="h-4 w-4" />
                   </div>
                 </div>
+                <p className="mt-2 text-lg font-semibold tabular-nums break-words">{kpi.value}</p>
               </CardContent>
             </Card>
           );
