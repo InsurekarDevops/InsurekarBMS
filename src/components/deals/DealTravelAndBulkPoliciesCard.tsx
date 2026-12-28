@@ -614,6 +614,7 @@ export function DealTravelAndBulkPoliciesCard({
           draft.dateIssued,
           `"${draft.policyNumber.replace(/"/g, '""')}"`,
           financials.premium.toFixed(2),
+          draft.commissionPercentage,
           financials.commissionAmount.toFixed(2),
           financials.payableOwn.toFixed(2),
           financials.payableInsurance.toFixed(2),

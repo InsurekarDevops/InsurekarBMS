@@ -8,7 +8,7 @@ import {
 } from "./travel-posting-calc";
 
 describe("calculateTravelRowFinancials", () => {
-  it("computes commission, payable own, 5% loading and payable insurance", () => {
+  it("computes commission, payable own, 45%-payable insurance and derived loading", () => {
     const f = calculateTravelRowFinancials({ premium: "13225", commissionPercentage: "40" });
     expect(f.commissionAmount.toString()).toBe("5290");
     expect(f.payableOwn.toString()).toBe("7935");
@@ -17,7 +17,7 @@ describe("calculateTravelRowFinancials", () => {
     expect(f.hasPayableOwnOverride).toBe(false);
   });
 
-  it("uses manual payable overrides without changing loading", () => {
+  it("uses manual payable overrides and derives loading from the difference", () => {
     const f = calculateTravelRowFinancials({
       premium: "13225",
       commissionPercentage: "40",
@@ -25,8 +25,18 @@ describe("calculateTravelRowFinancials", () => {
       payableInsurance: "7300",
     });
     expect(f.payableOwn.toString()).toBe("8000");
-    expect(f.loading.toString()).toBe("661.25");
+    expect(f.loading.toString()).toBe("700");
     expect(f.payableInsurance.toString()).toBe("7300");
+  });
+
+  it("derives loading from payable own minus 45%-payable insurance", () => {
+    const f = calculateTravelRowFinancials({
+      premium: "10000",
+      commissionPercentage: "30",
+    });
+    expect(f.payableOwn.toString()).toBe("7000");
+    expect(f.payableInsurance.toString()).toBe("5500");
+    expect(f.loading.toString()).toBe("1500");
   });
 
   it("summarizes the screenshot posting totals", () => {

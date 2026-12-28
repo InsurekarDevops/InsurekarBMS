@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { Card, CardContent } from "@/components/ui/card";
@@ -91,7 +92,12 @@ export function UnassignedLeadsClient({
               {rows.map((d) => (
                 <tr key={d.id} className="hover:bg-muted/30">
                   <td className="px-4 py-3 font-medium whitespace-nowrap">
-                    {d.dealNumber}
+                    <Link
+                      href={`/deals/${d.id}`}
+                      className="text-primary hover:underline"
+                    >
+                      {d.dealNumber}
+                    </Link>
                   </td>
                   <td className="px-4 py-3 capitalize">{d.dealType}</td>
                   <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">

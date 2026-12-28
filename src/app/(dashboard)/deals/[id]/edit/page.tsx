@@ -10,6 +10,7 @@ import {
   insuranceTypes,
   leadSources,
   profiles,
+  teams,
 } from "@/db/schema";
 import { buildDealScopeWhere } from "@/db/queries/deals.queries";
 import { getServerVisibilityScope } from "@/lib/rbac";
@@ -51,6 +52,7 @@ export default async function EditDealPage({
     stageRows,
     sourceRows,
     staffRows,
+    teamRows,
     baseSetting,
     matrixSetting,
   ] = await Promise.all([
@@ -84,6 +86,7 @@ export default async function EditDealPage({
             )
             .orderBy(asc(profiles.fullName))
         : db.select().from(profiles).where(eq(profiles.id, scope.profileId)),
+    db.select({ id: teams.id, name: teams.name }).from(teams).orderBy(asc(teams.name)),
     db.query.appSettings.findFirst({
       where: eq(appSettings.key, "tagged_premium_base_percentage"),
     }),
@@ -118,6 +121,8 @@ export default async function EditDealPage({
         typeId: deal.insuranceTypeId ?? "",
         sourceId: deal.sourceId ?? "",
         assignedDoId: deal.assignedDoId ?? scope.profileId,
+        teamId: deal.teamId ?? "",
+        teamLeadId: deal.teamLeadId ?? "",
         policyMode: deal.policyMode === "takaful" ? "takaful" : "conventional",
         policyType: deal.policyType === "bulk" ? "bulk" : "single",
         policyNumber: deal.policyNumber ?? "",
@@ -162,6 +167,7 @@ export default async function EditDealPage({
         label: p.fullName || p.email,
         subtitle: p.designation || p.email,
       }))}
+      teamOptions={teamRows.map((t) => ({ value: t.id, label: t.name }))}
     />
   );
 }

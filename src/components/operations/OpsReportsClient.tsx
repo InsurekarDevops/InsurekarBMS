@@ -1105,6 +1105,7 @@ export function OpsReportsClient({
                 <thead className="sticky top-0 z-20 bg-muted border-b text-muted-foreground">
                   <tr>
                     <th className="p-2.5 text-left sticky left-0 z-30 bg-muted">Sr.</th>
+                    <th className="p-2.5 text-left">Month</th>
                     <th className="p-2.5 text-left">Creation Date</th>
                     <th className="p-2.5 text-left">Description / Remarks</th>
                     <th className="p-2.5 text-left">Deal ID</th>
@@ -1139,6 +1140,7 @@ export function OpsReportsClient({
                   {pagedBusinessRows.map((r) => (
                     <tr key={r.dealId} className="hover:bg-muted/30">
                       <td className="p-2.5 tabular-nums sticky left-0 z-10 bg-card">{r.srNo}</td>
+                      <td className="p-2.5 whitespace-nowrap">{r.dealMonth}</td>
                       <td className="p-2.5 whitespace-nowrap">{r.creationDate}</td>
                       <td className="p-2.5 max-w-[180px] truncate">{r.description}</td>
                       <td className="p-2.5 font-mono font-medium">{r.dealId}</td>

@@ -30,6 +30,10 @@ import { cn } from "@/lib/utils";
 import { sanitizeMoneyInput } from "@/lib/format";
 import { parseMoneyAmount } from "@/lib/money";
 import {
+  calculateTravelRowFinancials,
+  summarizeTravelRows,
+} from "@/lib/travel-posting-calc";
+import {
   parseTravelImport,
   parseTravelSheetRows,
   type TravelImportRow,
@@ -463,6 +467,10 @@ export function TravelBulkPolicies({
                   const commPct = parseFloat(policy.commissionPercentage) || 0;
                   const needsApproval = commPct > 45;
 
+                  const rowFin = calculateTravelRowFinancials({
+                    premium: policy.premium,
+                    commissionPercentage: policy.commissionPercentage,
+                  });
                   return (
                     <tr key={policy.id} className="hover:bg-muted/30">
                       <td className="px-2.5 py-2 text-xs text-muted-foreground tabular-nums">
@@ -560,14 +568,14 @@ export function TravelBulkPolicies({
                         </div>
                       </td>
                       <td className="px-2.5 py-2 text-right tabular-nums text-xs font-medium">
-                        Rs {payable.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                        Rs {rowFin.payableOwn.toNumber().toLocaleString("en-PK", { maximumFractionDigits: 2 })}
                       </td>
                       <td className="px-2.5 py-2 text-right tabular-nums text-xs font-medium">
                         <div>
-                          Rs {payable.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                          Rs {rowFin.payableInsurance.toNumber().toLocaleString("en-PK", { maximumFractionDigits: 2 })}
                         </div>
                         <div className="text-[10px] font-normal text-muted-foreground">
-                          Loading: Rs 0
+                          Loading: Rs {rowFin.loading.toNumber().toLocaleString("en-PK", { maximumFractionDigits: 2 })}
                         </div>
                       </td>
                       <td className="px-2.5 py-2">
@@ -609,28 +617,41 @@ export function TravelBulkPolicies({
                   );
                 })}
               </tbody>
-              {policies.length > 0 && (
-                <tfoot className="bg-muted/50 border-t font-semibold">
-                  <tr>
-                    <td colSpan={4} className="px-2.5 py-2 text-xs text-left">
-                      Totals ({policies.length})
-                    </td>
-                    <td className="px-2.5 py-2 text-xs text-right tabular-nums">
-                      Rs {totals.premium.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
-                    </td>
-                    <td className="px-2.5 py-2 text-xs text-right tabular-nums">
-                      Rs {totals.commission.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
-                    </td>
-                    <td className="px-2.5 py-2 text-xs text-right tabular-nums">
-                      Rs {totals.payable.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
-                    </td>
-                    <td className="px-2.5 py-2 text-xs text-right tabular-nums">
-                      Rs {totals.payable.toLocaleString("en-PK", { maximumFractionDigits: 2 })}
-                    </td>
-                    <td colSpan={3}></td>
-                  </tr>
-                </tfoot>
-              )}
+              {policies.length > 0 && (() => {
+                const travelSum = summarizeTravelRows(
+                  policies.map((p) => ({
+                    premium: p.premium,
+                    commissionPercentage: p.commissionPercentage,
+                  })),
+                );
+                return (
+                  <tfoot className="bg-muted/50 border-t font-semibold">
+                    <tr>
+                      <td colSpan={4} className="px-2.5 py-2 text-xs text-left">
+                        Totals ({policies.length})
+                      </td>
+                      <td className="px-2.5 py-2 text-xs text-right tabular-nums">
+                        Rs {travelSum.premium.toNumber().toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="px-2.5 py-2 text-xs text-right tabular-nums">
+                        Rs {travelSum.commissionAmount.toNumber().toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="px-2.5 py-2 text-xs text-right tabular-nums">
+                        Rs {travelSum.payableOwn.toNumber().toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                      </td>
+                      <td className="px-2.5 py-2 text-xs text-right tabular-nums">
+                        <div>
+                          Rs {travelSum.payableInsurance.toNumber().toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                        </div>
+                        <div className="text-[10px] font-normal text-muted-foreground">
+                          Loading: Rs {travelSum.loading.toNumber().toLocaleString("en-PK", { maximumFractionDigits: 2 })}
+                        </div>
+                      </td>
+                      <td colSpan={3}></td>
+                    </tr>
+                  </tfoot>
+                );
+              })()}
             </table>
           </div>
         </CardContent>

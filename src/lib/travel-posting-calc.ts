@@ -4,15 +4,15 @@ import Decimal from "decimal.js";
  * Travel posting per-policy calculations (single source of truth for the deal
  * detail Travel Posting grid, exports and server-side header reconciliation).
  *
- * Payable to own company  = Premium − (Premium × Commission% / 100)
- * Loading                 = 5% of Premium
- * Payable to insurance co = Payable to own company − Loading
+ * Payable to own company      = Premium − (Premium × Commission% / 100)
+ * Payable to insurance company = Premium − (Premium × 45 / 100)
+ * Loading                      = Payable to own company − Payable to insurance company
  *
  * Admin/Management may store manual `payable_own` / `payable_insurance`
  * overrides (database trigger enforces this); when present they win over the
- * calculated value while loading stays derived from premium.
+ * calculated value and loading stays the difference between the two payables.
  */
-export const TRAVEL_LOADING_RATE = new Decimal("0.05");
+export const TRAVEL_INSURANCE_PREMIUM_RATE = new Decimal("0.45");
 
 export interface TravelRowFinancialInput {
   premium?: string | number | null;
@@ -65,8 +65,11 @@ export function calculateTravelRowFinancials(
   const ownOverride = override(input.payableOwn);
   const insuranceOverride = override(input.payableInsurance);
   const payableOwn = ownOverride ?? computedPayableOwn;
-  const loading = premium.times(TRAVEL_LOADING_RATE);
-  const payableInsurance = insuranceOverride ?? payableOwn.minus(loading);
+  const computedPayableInsurance = premium.minus(
+    premium.times(TRAVEL_INSURANCE_PREMIUM_RATE),
+  );
+  const payableInsurance = insuranceOverride ?? computedPayableInsurance;
+  const loading = payableOwn.minus(payableInsurance);
 
   return {
     premium,

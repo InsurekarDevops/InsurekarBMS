@@ -1424,8 +1424,9 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
         insuranceTypeId: parsed.insuranceTypeId || null,
         sourceId: parsed.sourceId || null,
         assignedDoId: parsed.assignedDoId || null,
-        teamLeadId: parsed.teamLeadId || null,
-        teamId: parsed.teamId || null,
+        teamLeadId:
+          parsed.teamLeadId !== undefined ? parsed.teamLeadId || null : existing.teamLeadId,
+        teamId: parsed.teamId !== undefined ? parsed.teamId || null : existing.teamId,
         policyStartDate: parsed.policyStartDate || null,
         policyEndDate: parsed.policyEndDate || null,
         renewalDate: parsed.renewalDate || null,

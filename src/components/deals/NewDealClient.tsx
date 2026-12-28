@@ -60,6 +60,8 @@ export interface EditDealInitialData {
   typeId: string;
   sourceId: string;
   assignedDoId: string;
+  teamId?: string;
+  teamLeadId?: string;
   policyMode: "conventional" | "takaful";
   policyType: "single" | "bulk";
   policyNumber: string;
@@ -109,6 +111,7 @@ interface NewDealClientProps {
   wonStageIds?: string[];
   sourceOptions: SearchableOption[];
   doOptions: SearchableOption[];
+  teamOptions?: SearchableOption[];
 }
 
 export function NewDealClient({
@@ -126,12 +129,14 @@ export function NewDealClient({
   wonStageIds = [],
   sourceOptions,
   doOptions,
+  teamOptions = [],
 }: NewDealClientProps) {
   const router = useRouter();
   const submittingRef = useRef(false);
   const [submissionKey] = useState(() => crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [validationErrors, setValidationErrors] = useState<string[]>([]);
   const [createdDeal, setCreatedDeal] = useState<{
     id: string;
     dealNumber: string;
@@ -150,6 +155,8 @@ export function NewDealClient({
   const [typeId, setTypeId] = useState(editDeal?.typeId ?? "");
   const [sourceId, setSourceId] = useState(editDeal?.sourceId ?? "");
   const [assignedDoId, setAssignedDoId] = useState(editDeal?.assignedDoId || currentUserId);
+  const [teamId, setTeamId] = useState(editDeal?.teamId ?? "");
+  const [teamLeadId, setTeamLeadId] = useState(editDeal?.teamLeadId ?? "");
   const [grossPremium, setGrossPremium] = useState(editDeal?.grossPremium ?? "0");
   const [netPremium, setNetPremium] = useState(editDeal?.netPremium ?? "0");
   const [underwrittenPremium, setUnderwrittenPremium] = useState(
@@ -314,35 +321,38 @@ export function NewDealClient({
     e.preventDefault();
     if (busy || submittingRef.current) return;
     setSubmitError(null);
+    setValidationErrors([]);
 
-    if (!dealType || !clientId || !companyId || !typeId || !stageId || !sourceId) {
-      fail(
-        "Please select Deal Type, Client, Insurance Company, Insurance Type, Deal Stage and Lead Source.",
-      );
-      return;
-    }
+    const stepErrors: string[] = [];
+    if (!dealType) stepErrors.push("Deal Type is missing.");
+    if (!clientId) stepErrors.push("Client is missing.");
+    if (!companyId) stepErrors.push("Insurance Company is missing.");
+    if (!typeId) stepErrors.push("Insurance Type / Product is missing.");
+    if (!stageId) stepErrors.push("Deal Stage is missing.");
+    if (!sourceId) stepErrors.push("Lead Source is missing.");
+    if (!assignedDoId) stepErrors.push("Assigned DO (Producer) is missing.");
 
-    if (!assignedDoId) {
-      fail("Please select the Assigned DO (Producer).");
-      return;
-    }
-
-    if (role === "do" && assignedDoId !== currentUserId) {
+    if (role === "do" && assignedDoId && assignedDoId !== currentUserId) {
       setAssignedDoId(currentUserId);
-      fail("Development Officers can only assign a deal to themselves.");
-      return;
+      stepErrors.push("Development Officers can only assign a deal to themselves.");
     }
 
     if (
       role === "team_lead" &&
+      assignedDoId &&
       assignedDoId !== currentUserId &&
       !doOptions.some((option) => option.value === assignedDoId)
     ) {
-      fail("Team Leads can only assign a deal to themselves or a member of their team.");
-      return;
+      stepErrors.push("Team Leads can only assign a deal to themselves or a member of their team.");
     }
 
     if (editDeal) {
+      if (stepErrors.length > 0) {
+        setValidationErrors(stepErrors);
+        toast.error(`${stepErrors.length} issue(s) found — check the highlighted list.`);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
       submittingRef.current = true;
       setBusy(true);
       try {
@@ -356,6 +366,8 @@ export function NewDealClient({
           insuranceTypeId: typeId || null,
           sourceId: sourceId || null,
           assignedDoId: assignedDoId || null,
+          teamId: teamId || null,
+          teamLeadId: teamLeadId || null,
           city: city.trim() || null,
           policyStartDate: policyStartDate || null,
           policyEndDate: policyEndDate || null,
@@ -393,22 +405,19 @@ export function NewDealClient({
         : [];
 
     if (isLostStage && !lostReason.trim()) {
-      fail("Lost Reason is required when selecting a Lost stage.");
-      return;
+      stepErrors.push("Lost Reason is missing (required for Lost stage).");
     }
 
     if (isWonStage) {
       if (!(Number(grossPremium) > 0)) {
-        fail("A Won deal requires a Gross Premium greater than 0.");
-        return;
+        stepErrors.push("Gross Premium must be greater than 0 for a Won deal.");
       }
       if (
         isAnnualPaymentSchedule &&
         !isTravelProduct &&
         !/^\d{4}-\d{2}-\d{2}$/.test(paymentReceiveDate)
       ) {
-        fail("Payment Receive Date is required when an Annually scheduled deal is Won.");
-        return;
+        stepErrors.push("Payment Receive Date is missing (required for Won deal).");
       }
       if (
         !hasPaymentReceiptUpload({
@@ -416,21 +425,18 @@ export function NewDealClient({
           installments: isInstallmentPlan ? submittedInstallments : [],
         })
       ) {
-        fail("A Won deal requires at least one payment receipt upload.");
-        return;
+        stepErrors.push("Payment Receipt / Proof upload is missing (required for Won deal).");
       }
     }
 
     if (isWonStage && isTravelProduct && !isTravelBulk) {
-      fail(
+      stepErrors.push(
         "Travel deals can only be created in a Won stage as a Bulk Policy with a Balanced posting.",
       );
-      return;
     }
 
     if (paymentSchedule === "Custom" && customInstallments.length === 0) {
-      fail("A Custom schedule needs at least one instalment row.");
-      return;
+      stepErrors.push("Custom payment schedule requires at least one instalment row.");
     }
 
     const travelRows = travelPolicies.filter((p) => p.policyNumber.trim() !== "");
@@ -438,25 +444,27 @@ export function NewDealClient({
 
     if (isTravelBulk) {
       if (travelRows.length === 0) {
-        fail("Add at least one travel policy row.");
-        return;
+        stepErrors.push("Travel Bulk Policy requires at least one policy row.");
       }
-      const incompletePolicy = travelRows.findIndex(
-        (p) => !p.travelAgentName.trim() || !p.policyIssueDate,
-      );
-      if (incompletePolicy >= 0) {
-        fail(
-          `Travel row ${incompletePolicy + 1}: travel agent name and date of issue are required.`,
-        );
-        return;
-      }
-      const incompleteTransfer = transferRows.findIndex(
-        (t) => !t.transferDate || !t.transferMode.trim(),
-      );
-      if (incompleteTransfer >= 0) {
-        fail(`Transfer ${incompleteTransfer + 1}: transfer date and mode are required.`);
-        return;
-      }
+      travelRows.forEach((p, idx) => {
+        if (!p.travelAgentName.trim() || !p.policyIssueDate) {
+          stepErrors.push(
+            `Travel row ${idx + 1}: travel agent name and date of issue are required.`,
+          );
+        }
+      });
+      transferRows.forEach((t, idx) => {
+        if (!t.transferDate || !t.transferMode.trim()) {
+          stepErrors.push(`Transfer ${idx + 1}: transfer date and mode are required.`);
+        }
+      });
+    }
+
+    if (stepErrors.length > 0) {
+      setValidationErrors(stepErrors);
+      toast.error(`${stepErrors.length} missing/invalid item(s) — see details at top of form.`);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
     }
 
     const standardBulkRows = bulkRows
@@ -717,6 +725,27 @@ export function NewDealClient({
               : "lg:col-span-8 space-y-6 min-w-0"
           }
         >
+          {(validationErrors.length > 0 || submitError) && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive space-y-1.5"
+            >
+              <p className="font-semibold">
+                {validationErrors.length > 0
+                  ? `Please fix the following ${validationErrors.length} item(s) before saving:`
+                  : "Unable to save deal:"}
+              </p>
+              {validationErrors.length > 0 ? (
+                <ol className="list-decimal list-inside space-y-1 text-xs">
+                  {validationErrors.map((err, idx) => (
+                    <li key={idx}>{err}</li>
+                  ))}
+                </ol>
+              ) : (
+                <p className="text-xs">{submitError}</p>
+              )}
+            </div>
+          )}
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Policy &amp; Attribution Details</CardTitle>
@@ -827,6 +856,31 @@ export function NewDealClient({
                   </p>
                 )}
               </div>
+
+              {editDeal && (role === "admin" || role === "management" || role === "team_lead") && (
+                <>
+                  <div className="space-y-1.5">
+                    <Label>Assign Team</Label>
+                    <SearchableSelect
+                      options={[{ value: "", label: "Unassigned" }, ...teamOptions]}
+                      value={teamId}
+                      onValueChange={setTeamId}
+                      placeholder="Select team..."
+                      searchPlaceholder="Search team..."
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label>Team Lead</Label>
+                    <SearchableSelect
+                      options={[{ value: "", label: "Unassigned" }, ...doOptions]}
+                      value={teamLeadId}
+                      onValueChange={setTeamLeadId}
+                      placeholder="Select team lead..."
+                      searchPlaceholder="Search team lead..."
+                    />
+                  </div>
+                </>
+              )}
 
               <div className="space-y-1.5">
                 <Label htmlFor="policyNumber">Policy Number</Label>
@@ -1110,7 +1164,7 @@ export function NewDealClient({
             </Card>
           )}
 
-          {!isTravelProduct && !isInstallmentPlan && (
+          {!isInstallmentPlan && (
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Premium &amp; Commission Figures</CardTitle>
