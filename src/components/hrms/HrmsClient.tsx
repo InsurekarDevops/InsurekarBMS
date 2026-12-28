@@ -2176,17 +2176,18 @@ export function HrmsClient({
                     when a run is marked paid.
                   </p>
                 </div>
-                {isManagerOrAdmin && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs gap-1.5"
-                    onClick={() => setModalOpen(true)}
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add Loan / Perk
-                  </Button>
-                )}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-8 text-xs gap-1.5"
+                  onClick={() => {
+                    if (!isManagerOrAdmin) setLpEmpId(currentUserId);
+                    setModalOpen(true);
+                  }}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  {isManagerOrAdmin ? "Add Loan / Perk" : "Apply for Loan / Perk"}
+                </Button>
               </div>
               <Card>
                 <CardContent className="p-0 overflow-x-auto">
@@ -2208,8 +2209,11 @@ export function HrmsClient({
                               icon={HandCoins}
                               title="No loans or perks attached"
                               description="Attach recurring perks (Fuel, Mobile, Medical) or employee loans to salary records."
-                              actionLabel={isManagerOrAdmin ? "Add Loan or Perk" : undefined}
-                              onAction={() => setModalOpen(true)}
+                              actionLabel={isManagerOrAdmin ? "Add Loan or Perk" : "Apply for Loan / Perk"}
+                              onAction={() => {
+                                if (!isManagerOrAdmin) setLpEmpId(currentUserId);
+                                setModalOpen(true);
+                              }}
                             />
                           </td>
                         </tr>
@@ -3705,14 +3709,16 @@ export function HrmsClient({
                     runAction(
                       () =>
                         addLoanOrPerkAction({
-                          profileId: lpEmpId,
+                          profileId: isManagerOrAdmin ? lpEmpId : currentUserId,
                           entryType: lpType,
                           title: lpTitle,
                           amount: lpAmount || "0",
                           monthlyDeduction: lpType === "loan" ? lpMonthlyDeduction || "0" : "0",
                           notes: lpNotes,
                         }),
-                      "Loan/Perk attached to employee salary.",
+                      isManagerOrAdmin
+                        ? "Loan/Perk attached to employee salary."
+                        : "Loan/Perk request submitted.",
                     )
                   }
                 >

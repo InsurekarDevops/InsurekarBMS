@@ -1474,7 +1474,7 @@ export async function deleteAssetRequestAction(input: { requestId: string }) {
 }
 
 export async function addLoanOrPerkAction(input: {
-  profileId: string;
+  profileId?: string;
   entryType: "loan" | "perk";
   title: string;
   amount: string;
@@ -1482,10 +1482,12 @@ export async function addLoanOrPerkAction(input: {
   notes?: string;
 }) {
   return safeActionHandler(async () => {
-    const session = await assertPermission("hrms.payroll", "edit");
+    const session = await requireSession();
+    const canAssignOthers =
+      session.role === "admin" || session.role === "management" || session.role === "accounts";
     const parsed = z
       .object({
-        profileId: z.string().uuid(),
+        profileId: z.string().uuid().optional(),
         entryType: z.enum(["loan", "perk"]),
         title: z.string().trim().min(1, "Validation: Title is required").max(160),
         amount: MoneySchema,
@@ -1494,12 +1496,14 @@ export async function addLoanOrPerkAction(input: {
       })
       .parse(input);
 
+    const targetProfileId = canAssignOthers && parsed.profileId ? parsed.profileId : session.profileId;
+
     if (parsed.entryType === "loan" && Number(parsed.monthlyDeduction) <= 0) {
       throw new Error("Validation: Monthly deduction must be greater than zero for a loan.");
     }
 
     await db.insert(employeeLoansPerks).values({
-      profileId: parsed.profileId,
+      profileId: targetProfileId,
       entryType: parsed.entryType,
       title: parsed.title,
       amount: parsed.amount,
@@ -1510,6 +1514,7 @@ export async function addLoanOrPerkAction(input: {
     });
 
     revalidatePath("/hrms");
+    revalidatePath("/hrms/payroll");
     return { created: true };
   });
 }
