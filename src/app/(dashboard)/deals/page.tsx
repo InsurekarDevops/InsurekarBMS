@@ -1,4 +1,4 @@
-import { asc, isNull } from "drizzle-orm";
+import { asc, eq, inArray, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { clients, dealStages, insuranceCompanies, insuranceTypes, profiles } from "@/db/schema";
 import { getPaginatedDeals } from "@/db/queries/deals.queries";
@@ -46,14 +46,38 @@ export default async function DealsPage({
       .from(insuranceTypes)
       .orderBy(asc(insuranceTypes.name)),
     db.select({ id: dealStages.id, name: dealStages.name }).from(dealStages),
-    db
-      .select({
-        id: profiles.id,
-        fullName: profiles.fullName,
-        email: profiles.email,
-      })
-      .from(profiles)
-      .orderBy(asc(profiles.fullName)),
+    scope.all
+      ? db
+          .select({
+            id: profiles.id,
+            fullName: profiles.fullName,
+            email: profiles.email,
+          })
+          .from(profiles)
+          .orderBy(asc(profiles.fullName))
+      : scope.role === "team_lead"
+        ? db
+            .select({
+              id: profiles.id,
+              fullName: profiles.fullName,
+              email: profiles.email,
+            })
+            .from(profiles)
+            .where(
+              scope.ledTeamIds.length > 0
+                ? or(eq(profiles.id, scope.profileId), inArray(profiles.teamId, scope.ledTeamIds))
+                : eq(profiles.id, scope.profileId),
+            )
+            .orderBy(asc(profiles.fullName))
+        : db
+            .select({
+              id: profiles.id,
+              fullName: profiles.fullName,
+              email: profiles.email,
+            })
+            .from(profiles)
+            .where(eq(profiles.id, scope.profileId))
+            .orderBy(asc(profiles.fullName)),
   ]);
 
   return (

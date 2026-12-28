@@ -41,7 +41,23 @@ export default async function PipelinePage() {
         city: clients.city,
       })
       .from(clients),
-    db.select({ id: profiles.id, fullName: profiles.fullName }).from(profiles).orderBy(asc(profiles.fullName)),
+    scope.all
+      ? db.select({ id: profiles.id, fullName: profiles.fullName }).from(profiles).orderBy(asc(profiles.fullName))
+      : scope.role === "team_lead"
+        ? db
+            .select({ id: profiles.id, fullName: profiles.fullName })
+            .from(profiles)
+            .where(
+              scope.ledTeamIds.length > 0
+                ? or(eq(profiles.id, scope.profileId), inArray(profiles.teamId, scope.ledTeamIds))
+                : eq(profiles.id, scope.profileId),
+            )
+            .orderBy(asc(profiles.fullName))
+        : db
+            .select({ id: profiles.id, fullName: profiles.fullName })
+            .from(profiles)
+            .where(eq(profiles.id, scope.profileId))
+            .orderBy(asc(profiles.fullName)),
   ]);
 
   const dealIds = dealRows.map((d) => d.id);
