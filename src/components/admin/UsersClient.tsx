@@ -12,11 +12,19 @@ import {
   EyeOff,
   KeyRound,
   Lock,
+  MoreVertical,
   Pencil,
   Plus,
   Trash2,
   Unlock,
 } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -302,7 +310,7 @@ export function UsersClient({
       <Card className="overflow-hidden">
         <CardContent className="p-0">
           <div className="w-full max-h-[85vh] overflow-auto [scrollbar-width:thin]">
-          <table className="w-full min-w-[1180px] text-sm">
+          <table className="w-full min-w-[920px] text-sm">
             <thead className="sticky top-0 z-20 bg-muted border-b text-xs uppercase text-muted-foreground">
               <tr>
                 <th className="sticky left-0 z-30 bg-muted border-r text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -315,7 +323,6 @@ export function UsersClient({
                   </button>
                 </th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Email</th>
-                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Phone</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Designation</th>
                 <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <button
@@ -368,9 +375,6 @@ export function UsersClient({
                     )}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">{u.email}</td>
-                  <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
-                    {u.phone || "—"}
-                  </td>
                   <td className="px-4 py-3 text-muted-foreground">{u.designation || "—"}</td>
                   <td className="px-4 py-3 min-w-[170px]">
                     <SearchableSelect
@@ -473,80 +477,87 @@ export function UsersClient({
                     )}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <div className="inline-flex items-center gap-1">
-                      <Button
-                        asChild
-                        size="icon"
-                        variant="ghost"
-                        title="View employee profile"
-                        aria-label={`View profile for ${u.fullName}`}
-                      >
-                        <Link href={`/users/${u.id}`}>
-                          <Eye className="h-4 w-4 text-muted-foreground" />
-                        </Link>
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        title="Edit user name, phone & designation"
-                        onClick={() => {
-                          setEditUser(u);
-                          setEditName(u.fullName);
-                          setEditPhone(u.phone ?? "");
-                          setEditDesignation(u.designation ?? "");
-                        }}
-                      >
-                        <Pencil className="h-4 w-4 text-muted-foreground" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        title="Reset password"
-                        aria-label={`Reset password for ${u.fullName}`}
-                        onClick={() => {
-                          setResetUser(u);
-                          setResetPass("");
-                          setShowResetPass(false);
-                        }}
-                      >
-                        <KeyRound className="h-4 w-4 text-muted-foreground" />
-                      </Button>
-                      {u.id !== currentUserId && (
-                        <>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title={u.isLocked ? "Unlock user" : "Lock user"}
-                            onClick={async () => {
-                              const res = await updateUserAction({
-                                userId: u.id,
-                                isLocked: !u.isLocked,
-                              });
-                              if (res.error) toast.error(res.error);
-                              else {
-                                toast.success(u.isLocked ? "User unlocked." : "User locked.");
-                                router.refresh();
-                              }
-                            }}
-                          >
-                            {u.isLocked ? (
-                              <Lock className="h-4 w-4 text-rose-600" />
-                            ) : (
-                              <Unlock className="h-4 w-4 text-muted-foreground" />
-                            )}
-                          </Button>
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            title="Delete user"
-                            aria-label={`Delete ${u.fullName}`}
-                            onClick={() => setDeleteId(u.id)}
-                          >
-                            <Trash2 className="h-4 w-4 text-muted-foreground hover:text-destructive" />
-                          </Button>
-                        </>
-                      )}
-                    </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          aria-label={`Actions for ${u.fullName}`}
+                        >
+                          <MoreVertical className="h-4 w-4 text-muted-foreground" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="w-44">
+                        <DropdownMenuItem asChild>
+                          <Link href={`/users/${u.id}`} className="flex items-center gap-2 cursor-pointer">
+                            <Eye className="h-4 w-4 text-muted-foreground" />
+                            View Profile
+                          </Link>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="flex items-center gap-2 cursor-pointer"
+                          onClick={() => {
+                            setEditUser(u);
+                            setEditName(u.fullName);
+                            setEditPhone(u.phone ?? "");
+                            setEditDesignation(u.designation ?? "");
+                          }}
+                        >
+                          <Pencil className="h-4 w-4 text-muted-foreground" />
+                          Edit Details
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          className="flex items-center gap-2 cursor-pointer"
+                          onClick={() => {
+                            setResetUser(u);
+                            setResetPass("");
+                            setShowResetPass(false);
+                          }}
+                        >
+                          <KeyRound className="h-4 w-4 text-muted-foreground" />
+                          Reset Password
+                        </DropdownMenuItem>
+                        {u.id !== currentUserId && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              className="flex items-center gap-2 cursor-pointer"
+                              onClick={async () => {
+                                const res = await updateUserAction({
+                                  userId: u.id,
+                                  isLocked: !u.isLocked,
+                                });
+                                if (res.error) toast.error(res.error);
+                                else {
+                                  toast.success(u.isLocked ? "User unlocked." : "User locked.");
+                                  router.refresh();
+                                }
+                              }}
+                            >
+                              {u.isLocked ? (
+                                <>
+                                  <Unlock className="h-4 w-4 text-emerald-600" />
+                                  Unlock User
+                                </>
+                              ) : (
+                                <>
+                                  <Lock className="h-4 w-4 text-amber-600" />
+                                  Lock User
+                                </>
+                              )}
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              className="flex items-center gap-2 cursor-pointer text-destructive focus:text-destructive"
+                              onClick={() => setDeleteId(u.id)}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                              Delete User
+                            </DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </td>
                 </tr>
               ))}
