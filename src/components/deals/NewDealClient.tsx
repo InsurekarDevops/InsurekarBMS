@@ -1318,7 +1318,9 @@ export function NewDealClient({
                   ]);
                 }
               }}
-              totalAmount={underwrittenPremium || grossPremium || netPremium}
+              totalAmount={
+                Number(netPremium) > 0 ? netPremium : underwrittenPremium || grossPremium
+              }
               underwrittenPremium={underwrittenPremium}
               onUnderwrittenPremiumChange={setUnderwrittenPremium}
               canSeeFullCalculations={canSeeFullCalculations}
