@@ -21,9 +21,9 @@ export interface InstallmentPaymentInput {
   paidDate?: string | null;
 }
 
-/** What the client owes for this instalment (net premium first, else amount, else gross). */
+/** What the client owes for this instalment (amount, else gross, else net). */
 export function installmentDue(row: InstallmentPaymentInput): Decimal {
-  for (const value of [row.netPremium, row.amount, row.grossPremium]) {
+  for (const value of [row.amount, row.grossPremium, row.netPremium]) {
     const dec = new Decimal(value ?? 0);
     if (dec.gt(0)) return dec;
   }
