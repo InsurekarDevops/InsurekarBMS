@@ -1335,8 +1335,33 @@ export function NewDealClient({
                 const sumN = sumMoneyStrings(
                   next.map((r) => r.netPremium ?? r.grossPremium ?? r.amount),
                 );
-                if (new Decimal(sumG).gt(0)) setGrossPremium(sumG);
+                const sumLoading = sumMoneyStrings(next.map((r) => r.loading ?? "0"));
+                const sumB2b = sumMoneyStrings(next.map((r) => r.b2bCommission ?? "0"));
+                const grossDec = new Decimal(sumG);
+                if (grossDec.gt(0)) {
+                  setGrossPremium(sumG);
+                  let weightedComm = new Decimal(0);
+                  let weightedMkt = new Decimal(0);
+                  for (const r of next) {
+                    const rg = new Decimal(r.grossPremium || r.amount || 0);
+                    weightedComm = weightedComm.plus(
+                      rg.times(new Decimal(r.commissionPercentage || 0)),
+                    );
+                    weightedMkt = weightedMkt.plus(
+                      rg.times(new Decimal(r.marketingBudgetPercentage || 0)),
+                    );
+                  }
+                  const avgComm = weightedComm.div(grossDec);
+                  const avgMkt = weightedMkt.div(grossDec);
+                  if (avgComm.gt(0)) setCommissionPct(avgComm.toFixed(4));
+                  if (avgMkt.gt(0)) setMarketingPct(avgMkt.toFixed(4));
+                }
                 if (new Decimal(sumN).gt(0)) setNetPremium(sumN);
+                if (new Decimal(sumLoading).gt(0)) setLoadingAmount(sumLoading);
+                if (new Decimal(sumB2b).gt(0)) {
+                  setB2bCommissionType("fixed");
+                  setB2bCommission(sumB2b);
+                }
               }}
             />
           )}
