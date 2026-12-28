@@ -1472,13 +1472,13 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
     // already issued are documents and are not rewritten here.
     if (receivableRow) {
       const paid = new Decimal(receivableRow.paidAmount ?? "0");
-      const outstanding = Decimal.max(0, gross.minus(paid));
+      const outstanding = Decimal.max(0, net.minus(paid));
       await db
         .update(receivables)
         .set({
           grossPremium: gross.toFixed(2),
           netPremium: net.toFixed(2),
-          totalAmount: gross.toFixed(2),
+          totalAmount: net.toFixed(2),
           outstandingAmount: outstanding.toFixed(2),
           status: outstanding.lte(0) ? "paid" : paid.gt(0) ? "partial" : "open",
         })

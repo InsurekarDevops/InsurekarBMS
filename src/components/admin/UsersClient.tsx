@@ -424,6 +424,7 @@ export function UsersClient({
                         options={ROLE_OPTIONS}
                         value={u.role}
                         onValueChange={async (val) => {
+                          if (!val || val === u.role) return;
                           const res = await updateUserAction({
                             userId: u.id,
                             role: val as UserRowItem["role"],
