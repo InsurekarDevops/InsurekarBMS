@@ -301,11 +301,11 @@ export function UsersClient({
 
       <Card className="overflow-hidden">
         <CardContent className="p-0">
-          <div className="w-full overflow-x-auto pb-2 [scrollbar-width:thin]">
+          <div className="w-full max-h-[70vh] overflow-auto [scrollbar-width:thin]">
           <table className="w-full min-w-[1180px] text-sm">
-            <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+            <thead className="sticky top-0 z-20 bg-muted border-b text-xs uppercase text-muted-foreground">
               <tr>
-                <th className="text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <th className="sticky left-0 z-30 bg-muted border-r text-left px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   <button
                     type="button"
                     onClick={() => toggleSort("name")}
@@ -359,7 +359,7 @@ export function UsersClient({
             <tbody className="divide-y divide-border">
               {sortedUsers.map((u) => (
                 <tr key={u.id} className="hover:bg-muted/30">
-                  <td className="px-4 py-3 font-medium whitespace-nowrap">
+                  <td className="sticky left-0 z-10 bg-card border-r px-4 py-3 font-medium whitespace-nowrap">
                     <span>{u.fullName}</span>
                     {u.isLocked && (
                       <Badge variant="destructive" className="ml-2 text-xs px-1.5 py-0">
