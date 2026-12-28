@@ -36,79 +36,67 @@ export default async function NewDealPage() {
     ? and(isNull(clients.deletedAt), clientVisibility)
     : isNull(clients.deletedAt);
 
-  const [
-    clientRows,
-    companyRows,
-    typeRows,
-    stageRows,
-    sourceRows,
-    staffRows,
-    baseSetting,
-    matrixSetting,
-    openExcessRows,
-  ] = await Promise.all([
-    db.select().from(clients).where(clientWhere).orderBy(asc(clients.companyName)),
-    db
-      .select()
-      .from(insuranceCompanies)
-      .where(eq(insuranceCompanies.active, true))
-      .orderBy(asc(insuranceCompanies.name)),
-    db
-      .select()
-      .from(insuranceTypes)
-      .where(eq(insuranceTypes.active, true))
-      .orderBy(asc(insuranceTypes.name)),
-    db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
-    db
-      .select()
-      .from(leadSources)
-      .where(eq(leadSources.active, true))
-      .orderBy(asc(leadSources.name)),
-    scope.all
-      ? db.select().from(profiles).orderBy(asc(profiles.fullName))
-      : scope.role === "team_lead"
-        ? db
-            .select()
-            .from(profiles)
-            // A Team Lead keeps their own deals, so they must be selectable
-            // even before any team is attached to them.
-            .where(
-              scope.ledTeamIds.length > 0
-                ? or(
-                    inArray(profiles.teamId, scope.ledTeamIds),
-                    eq(profiles.id, scope.profileId),
-                  )
-                : eq(profiles.id, scope.profileId),
-            )
-            .orderBy(asc(profiles.fullName))
-        : db
-            .select()
-            .from(profiles)
-            .where(eq(profiles.id, scope.profileId))
-            .orderBy(asc(profiles.fullName)),
-    db.query.appSettings.findFirst({
-      where: eq(appSettings.key, "tagged_premium_base_percentage"),
-    }),
-    db.query.appSettings.findFirst({
-      where: eq(appSettings.key, "company_commission_matrix"),
-    }),
-    db
-      .select({
-        id: travelExcessPayments.id,
-        clientId: travelExcessPayments.clientId,
-        dealNumber: deals.dealNumber,
-        excessAmount: travelExcessPayments.excessAmount,
-        notes: travelExcessPayments.notes,
-      })
-      .from(travelExcessPayments)
-      .innerJoin(deals, eq(travelExcessPayments.dealId, deals.id))
-      .where(
-        and(
-          eq(travelExcessPayments.disposition, "carry_forward"),
-          isNull(travelExcessPayments.consumedByDealId),
-        ),
+  // Load sequentially so Supavisor (transaction pooler) reuses one connection
+  // instead of rejecting a 9-query burst with CONNECT_TIMEOUT.
+  const clientRows = await db.select().from(clients).where(clientWhere).orderBy(asc(clients.companyName));
+  const companyRows = await db
+    .select()
+    .from(insuranceCompanies)
+    .where(eq(insuranceCompanies.active, true))
+    .orderBy(asc(insuranceCompanies.name));
+  const typeRows = await db
+    .select()
+    .from(insuranceTypes)
+    .where(eq(insuranceTypes.active, true))
+    .orderBy(asc(insuranceTypes.name));
+  const stageRows = await db.select().from(dealStages).orderBy(asc(dealStages.sortOrder));
+  const sourceRows = await db
+    .select()
+    .from(leadSources)
+    .where(eq(leadSources.active, true))
+    .orderBy(asc(leadSources.name));
+  const staffRows = scope.all
+    ? await db.select().from(profiles).orderBy(asc(profiles.fullName))
+    : scope.role === "team_lead"
+      ? await db
+          .select()
+          .from(profiles)
+          .where(
+            scope.ledTeamIds.length > 0
+              ? or(
+                  inArray(profiles.teamId, scope.ledTeamIds),
+                  eq(profiles.id, scope.profileId),
+                )
+              : eq(profiles.id, scope.profileId),
+          )
+          .orderBy(asc(profiles.fullName))
+      : await db
+          .select()
+          .from(profiles)
+          .where(eq(profiles.id, scope.profileId))
+          .orderBy(asc(profiles.fullName));
+  const baseSetting = await db.query.appSettings.findFirst({
+    where: eq(appSettings.key, "tagged_premium_base_percentage"),
+  });
+  const matrixSetting = await db.query.appSettings.findFirst({
+    where: eq(appSettings.key, "company_commission_matrix"),
+  });
+  const openExcessRows = await db
+    .select({
+      id: travelExcessPayments.id,
+      clientId: travelExcessPayments.clientId,
+      dealNumber: deals.dealNumber,
+      excessAmount: travelExcessPayments.excessAmount,
+      notes: travelExcessPayments.notes,
+    })
+    .from(travelExcessPayments)
+    .innerJoin(deals, eq(travelExcessPayments.dealId, deals.id))
+    .where(
+      and(
+        eq(travelExcessPayments.disposition, "carry_forward"),
+        isNull(travelExcessPayments.consumedByDealId),
       ),
-  ]);
+    );
 
   let commissionMatrix: Record<string, Record<string, string>> = {};
   if (matrixSetting?.value) {

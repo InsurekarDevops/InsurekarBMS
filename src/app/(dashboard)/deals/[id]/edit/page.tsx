@@ -45,55 +45,44 @@ export default async function EditDealPage({
     }
   }
 
-  const [
-    clientRows,
-    companyRows,
-    typeRows,
-    stageRows,
-    sourceRows,
-    staffRows,
-    teamRows,
-    baseSetting,
-    matrixSetting,
-  ] = await Promise.all([
-    db.select().from(clients).where(isNull(clients.deletedAt)).orderBy(asc(clients.companyName)),
-    db
-      .select()
-      .from(insuranceCompanies)
-      .where(eq(insuranceCompanies.active, true))
-      .orderBy(asc(insuranceCompanies.name)),
-    db
-      .select()
-      .from(insuranceTypes)
-      .where(eq(insuranceTypes.active, true))
-      .orderBy(asc(insuranceTypes.name)),
-    db.select().from(dealStages).orderBy(asc(dealStages.sortOrder)),
-    db
-      .select()
-      .from(leadSources)
-      .where(eq(leadSources.active, true))
-      .orderBy(asc(leadSources.name)),
-    scope.all
-      ? db.select().from(profiles).orderBy(asc(profiles.fullName))
-      : scope.role === "team_lead"
-        ? db
-            .select()
-            .from(profiles)
-            .where(
-              scope.ledTeamIds.length > 0
-                ? or(inArray(profiles.teamId, scope.ledTeamIds), eq(profiles.id, scope.profileId))
-                : eq(profiles.id, scope.profileId),
-            )
-            .orderBy(asc(profiles.fullName))
-        : db.select().from(profiles).where(eq(profiles.id, scope.profileId)),
-    db.select({ id: teams.id, name: teams.name }).from(teams).orderBy(asc(teams.name)),
-    db.query.appSettings.findFirst({
-      where: eq(appSettings.key, "tagged_premium_base_percentage"),
-    }),
-    db.query.appSettings.findFirst({
-      where: eq(appSettings.key, "commission_matrix"),
-    }),
-  ]);
+  // Load sequentially so Supavisor (transaction pooler) reuses one connection.
+  const clientRows = await db.select().from(clients).where(isNull(clients.deletedAt)).orderBy(asc(clients.companyName));
+  const companyRows = await db
+    .select()
+    .from(insuranceCompanies)
+    .where(eq(insuranceCompanies.active, true))
+    .orderBy(asc(insuranceCompanies.name));
+  const typeRows = await db
+    .select()
+    .from(insuranceTypes)
+    .where(eq(insuranceTypes.active, true))
+    .orderBy(asc(insuranceTypes.name));
+  const stageRows = await db.select().from(dealStages).orderBy(asc(dealStages.sortOrder));
+  const sourceRows = await db
+    .select()
+    .from(leadSources)
+    .where(eq(leadSources.active, true))
+    .orderBy(asc(leadSources.name));
+  const staffRows = scope.all
+    ? await db.select().from(profiles).orderBy(asc(profiles.fullName))
+    : scope.role === "team_lead"
+      ? await db
+          .select()
+          .from(profiles)
+          .where(
+            scope.ledTeamIds.length > 0
+              ? or(inArray(profiles.teamId, scope.ledTeamIds), eq(profiles.id, scope.profileId))
+              : eq(profiles.id, scope.profileId),
+          )
+          .orderBy(asc(profiles.fullName))
+      : await db.select().from(profiles).where(eq(profiles.id, scope.profileId));
+  const teamRows = await db.select({ id: teams.id, name: teams.name }).from(teams).orderBy(asc(teams.name));
+  const baseSetting = await db.query.appSettings.findFirst({
+    where: eq(appSettings.key, "tagged_premium_base_percentage"),
+  });
+  const matrixSetting = await db.query.appSettings.findFirst({
+    where: eq(appSettings.key, "commission_matrix"),
+  });
 
   const defaultBasePercentage =
     typeof baseSetting?.value === "number" || typeof baseSetting?.value === "string"
