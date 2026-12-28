@@ -7,7 +7,7 @@ import {
   attendanceRecords,
   profiles,
 } from "@/db/schema";
-import { assertPermission } from "@/lib/rbac";
+import { assertPermission, getServerVisibilityScope } from "@/lib/rbac";
 import { todayInKarachi } from "@/lib/notifications";
 import { toDateInput } from "@/lib/format";
 import {
@@ -58,8 +58,11 @@ export default async function HrmsAttendancePage({
 }) {
   const session = await assertPermission("hrms.attendance", "view");
   const todayPkt = todayInKarachi();
+  const scope = await getServerVisibilityScope();
   const isManager = session.role === "admin" || session.role === "management";
   const canViewAll = isManager || session.role === "accounts";
+  const isTeamLead = session.role === "team_lead";
+  const canViewSheet = canViewAll || isTeamLead;
 
   const sp = await searchParams;
   const month = normalizeMonth(sp.month, todayPkt.slice(0, 7));
@@ -140,30 +143,38 @@ export default async function HrmsAttendancePage({
     )
     .orderBy(desc(attendanceAbsenceMarks.createdAt), desc(attendanceAbsenceMarks.id));
 
-  // All-employee data (Admin/Management/Accounts; accounts is read-only).
-  const allProfiles = canViewAll
+  // All-employee data (Admin/Management/Accounts) or team-scoped (Team Lead).
+  const rawProfiles = canViewSheet
     ? await db
         .select({
           id: profiles.id,
           fullName: profiles.fullName,
           email: profiles.email,
           designation: profiles.designation,
+          teamId: profiles.teamId,
         })
         .from(profiles)
         .orderBy(asc(profiles.fullName))
     : [];
-  const allRecords = canViewAll
+  const allProfiles = canViewAll
+    ? rawProfiles
+    : rawProfiles.filter(
+        (p) =>
+          p.id === session.profileId ||
+          (p.teamId !== null && scope.ledTeamIds.includes(p.teamId)),
+      );
+  const allRecords = isManager
     ? await db
         .select()
         .from(attendanceRecords)
         .orderBy(desc(attendanceRecords.clockInAt))
         .limit(300)
     : [];
-  const allCorrections = canViewAll
+  const allCorrections = canViewSheet
     ? await db.select().from(attendanceCorrections).orderBy(desc(attendanceCorrections.createdAt))
     : [];
 
-  const monthRecords = canViewAll
+  const monthRecords = canViewSheet
     ? await db
         .select({
           id: attendanceRecords.id,
@@ -183,7 +194,7 @@ export default async function HrmsAttendancePage({
         .orderBy(asc(attendanceRecords.attendanceDate))
     : [];
 
-  const monthMarks = canViewAll
+  const monthMarks = canViewSheet
     ? await db
         .select({
           id: attendanceAbsenceMarks.id,

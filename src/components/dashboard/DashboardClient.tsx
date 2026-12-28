@@ -1047,7 +1047,7 @@ export function DashboardClient({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-9">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(145px,1fr))] gap-2.5">
                 {row.stageStats
                   .filter((st) => selectedStageId === "all" || st.id === selectedStageId)
                   .map((st) => {
@@ -1073,12 +1073,12 @@ export function DashboardClient({
                             stageName: st.name,
                           })
                         }
-                        className={`text-left rounded-md border p-2.5 cursor-pointer hover:ring-1 hover:ring-primary/40 transition-shadow ${bgClass}`}
+                        className={`min-w-0 overflow-hidden text-left rounded-md border p-2.5 cursor-pointer hover:ring-1 hover:ring-primary/40 transition-shadow ${bgClass}`}
                       >
                         <p className="text-xs font-medium text-muted-foreground leading-tight break-words">
                           {st.name}
                         </p>
-                        <p className={`mt-1 text-sm font-semibold tabular-nums ${textClass}`}>
+                        <p className={`mt-1 text-sm font-semibold tabular-nums break-words ${textClass}`}>
                           {fmtPKR(st.amount)}
                         </p>
                         <p className="text-xs text-muted-foreground">{st.count} deals</p>
@@ -1096,12 +1096,12 @@ export function DashboardClient({
                         stageName: "Outstanding Premium",
                       })
                     }
-                    className="text-left rounded-md border border-amber-100 bg-amber-50/80 dark:border-amber-800/60 dark:bg-amber-950/40 p-2.5 cursor-pointer hover:ring-1 hover:ring-amber-400 transition-shadow"
+                    className="min-w-0 overflow-hidden text-left rounded-md border border-amber-100 bg-amber-50/80 dark:border-amber-800/60 dark:bg-amber-950/40 p-2.5 cursor-pointer hover:ring-1 hover:ring-amber-400 transition-shadow"
                   >
                     <p className="text-xs font-medium text-muted-foreground leading-tight break-words">
                       Outstanding Premium
                     </p>
-                    <p className="mt-1 text-sm font-semibold tabular-nums text-amber-700 dark:text-amber-400">
+                    <p className="mt-1 text-sm font-semibold tabular-nums break-words text-amber-700 dark:text-amber-400">
                       {fmtPKR(row.outstandingAmount)}
                     </p>
                     <p className="text-xs text-muted-foreground">

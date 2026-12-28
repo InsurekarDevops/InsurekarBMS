@@ -285,6 +285,7 @@ export function AttendanceClient({
   const router = useRouter();
   const isManager = role === "admin" || role === "management";
   const canViewAll = isManager || role === "accounts";
+  const canViewSheet = canViewAll || role === "team_lead";
   const currentMonth = todayPkt.slice(0, 7);
 
   // Clock-In modal state
@@ -693,6 +694,106 @@ export function AttendanceClient({
         </div>
       </div>
 
+      {/* Monthly Attendance Sheet on TOP (Admin/Management/Accounts = All, Team Lead = Own + Team) */}
+      {canViewSheet && (
+        <Card>
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-primary" />
+              {canViewAll
+                ? `All Employees Attendance Sheet — ${monthLabel}`
+                : `Team Attendance Sheet — ${monthLabel}`}
+            </CardTitle>
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold">
+                  P
+                </span>
+                Present
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-rose-500/15 text-rose-700 dark:text-rose-400 font-semibold">
+                  A
+                </span>
+                Absent
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 font-semibold">
+                  L
+                </span>
+                Leave
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-sky-500/15 text-sky-700 dark:text-sky-400 font-semibold">
+                  H
+                </span>
+                Half Day
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded border text-muted-foreground">
+                  ·
+                </span>
+                Not Marked
+              </span>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0 max-h-[60vh] overflow-auto">
+            <table className="w-full text-xs border-collapse min-w-max">
+              <thead className="sticky top-0 z-20 bg-muted">
+                <tr className="border-b">
+                  <th className="sticky left-0 z-30 bg-muted border-r p-3 text-left min-w-[220px]">
+                    Employee
+                  </th>
+                  {days.map((d) => (
+                    <th
+                      key={d.date}
+                      className="p-1.5 text-center font-medium text-muted-foreground min-w-[34px]"
+                      title={d.date}
+                    >
+                      <div>{d.day}</div>
+                      <div className="text-[10px] font-normal">{d.weekday}</div>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {sheetEmployees.map((emp) => (
+                  <tr key={emp.id} className="hover:bg-muted/20">
+                    <td className="sticky left-0 z-10 bg-card border-r p-3 min-w-[220px]">
+                      <div className="font-medium">{emp.name}</div>
+                      {emp.designation && (
+                        <div className="text-[10px] text-muted-foreground">
+                          {emp.designation}
+                        </div>
+                      )}
+                    </td>
+                    {days.map((d) => {
+                      const cell = emp.cells[d.date] ?? { status: "not_marked" };
+                      return (
+                        <td
+                          key={d.date}
+                          className={`p-1.5 text-center ${matrixCellClass(cell.status)}`}
+                          title={`${fmtDate(d.date)} — ${emp.name}: ${cellTooltip(cell)}`}
+                        >
+                          {matrixCellLabel(cell.status)}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+                {sheetEmployees.length === 0 && (
+                  <tr>
+                    <td colSpan={days.length + 1} className="p-8 text-center text-muted-foreground">
+                      No employees found.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </CardContent>
+        </Card>
+      )}
+
       {/* My Monthly Attendance Sheet (All Employees) */}
       <Card>
         <CardHeader className="pb-2">
@@ -838,106 +939,8 @@ export function AttendanceClient({
         </Card>
       )}
 
-      {/* All-employee monthly matrix (Admin/Management/Accounts) */}
-      {canViewAll && (
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-primary" />
-              All Employees Attendance Sheet — {monthLabel}
-            </CardTitle>
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-[11px] text-muted-foreground">
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 font-semibold">
-                  P
-                </span>
-                Present
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-rose-500/15 text-rose-700 dark:text-rose-400 font-semibold">
-                  A
-                </span>
-                Absent
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-amber-500/15 text-amber-700 dark:text-amber-400 font-semibold">
-                  L
-                </span>
-                Leave
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-sky-500/15 text-sky-700 dark:text-sky-400 font-semibold">
-                  H
-                </span>
-                Half Day
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="inline-flex h-4 w-4 items-center justify-center rounded border text-muted-foreground">
-                  ·
-                </span>
-                Not Marked
-              </span>
-            </div>
-          </CardHeader>
-          <CardContent className="p-0 overflow-x-auto">
-            <table className="w-full text-xs border-collapse min-w-max">
-              <thead>
-                <tr className="bg-muted/50 border-b">
-                  <th className="sticky left-0 z-10 bg-card border-r p-3 text-left min-w-[220px]">
-                    Employee
-                  </th>
-                  {days.map((d) => (
-                    <th
-                      key={d.date}
-                      className="p-1.5 text-center font-medium text-muted-foreground min-w-[34px]"
-                      title={d.date}
-                    >
-                      <div>{d.day}</div>
-                      <div className="text-[10px] font-normal">{d.weekday}</div>
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {sheetEmployees.map((emp) => (
-                  <tr key={emp.id} className="hover:bg-muted/20">
-                    <td className="sticky left-0 z-10 bg-card border-r p-3 min-w-[220px]">
-                      <div className="font-medium">{emp.name}</div>
-                      {emp.designation && (
-                        <div className="text-[10px] text-muted-foreground">
-                          {emp.designation}
-                        </div>
-                      )}
-                    </td>
-                    {days.map((d) => {
-                      const cell = emp.cells[d.date] ?? { status: "not_marked" };
-                      return (
-                        <td
-                          key={d.date}
-                          className={`p-1.5 text-center ${matrixCellClass(cell.status)}`}
-                          title={`${fmtDate(d.date)} — ${emp.name}: ${cellTooltip(cell)}`}
-                        >
-                          {matrixCellLabel(cell.status)}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-                {sheetEmployees.length === 0 && (
-                  <tr>
-                    <td colSpan={days.length + 1} className="p-8 text-center text-muted-foreground">
-                      No employees found.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </CardContent>
-        </Card>
-      )}
-
-      {/* Absence / leave log (Admin/Management/Accounts) */}
-      {canViewAll && (
+      {/* Absence / leave log (Admin/Management only) */}
+      {isManager && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
@@ -987,8 +990,8 @@ export function AttendanceClient({
         </Card>
       )}
 
-      {/* All-employee audit sheet (Admin/Management/Accounts) */}
-      {canViewAll && (
+      {/* All-employee audit sheet (Admin/Management only) */}
+      {isManager && (
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-base flex items-center gap-2">
