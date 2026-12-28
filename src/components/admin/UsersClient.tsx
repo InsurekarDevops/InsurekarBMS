@@ -301,7 +301,7 @@ export function UsersClient({
 
       <Card className="overflow-hidden">
         <CardContent className="p-0">
-          <div className="w-full max-h-[70vh] overflow-auto [scrollbar-width:thin]">
+          <div className="w-full max-h-[90vh] overflow-auto [scrollbar-width:thin]">
           <table className="w-full min-w-[1180px] text-sm">
             <thead className="sticky top-0 z-20 bg-muted border-b text-xs uppercase text-muted-foreground">
               <tr>
