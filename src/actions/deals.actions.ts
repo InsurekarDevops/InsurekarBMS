@@ -369,20 +369,20 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
       }
     }
 
-    // 6. Payment schedule validation: the plan collects the Gross Premium
-    // (receivables and invoices are raised against gross too), so a custom
-    // schedule must add up to gross — matching net was the old, wrong rule.
+    // 6. Payment schedule validation: paid/payable amount is always Net Premium
+    // (Gross Premium drives commission and tagged premium).
     if (parsed.paymentSchedule === "Custom") {
       if (!parsed.customInstallments || parsed.customInstallments.length === 0) {
         throw new Error("Validation: Add at least one custom instalment.");
       }
-      const grossMatch = validateCustomInstallmentSum(
+      const expectedNet = netPremium.gt(0) ? netPremium.toFixed(2) : grossPremium.toFixed(2);
+      const netMatch = validateCustomInstallmentSum(
         parsed.customInstallments,
-        grossPremium.toFixed(2),
+        expectedNet,
       );
-      if (!grossMatch.valid) {
+      if (!netMatch.valid) {
         throw new Error(
-          `Custom Installment Sum Mismatch: Total differs from Gross Premium by Rs ${grossMatch.difference}`,
+          `Custom Installment Sum Mismatch: Total differs from Net Premium by Rs ${netMatch.difference}`,
         );
       }
     }

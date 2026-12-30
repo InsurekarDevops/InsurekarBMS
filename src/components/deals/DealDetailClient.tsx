@@ -157,6 +157,8 @@ interface InstalmentRow {
   loading: string;
   commission: string;
   marketingBudget: string;
+  commissionPercentage?: string | null;
+  marketingPercentage?: string | null;
   b2bCommission: string;
   paidAmount: string;
   paidDate?: string | null;
@@ -178,6 +180,12 @@ interface EditableInstalment {
   taggedYear?: number | null;
   dueDate: string;
   amount: string;
+  grossPremium: string;
+  netPremium: string;
+  commissionPercentage: string;
+  marketingBudgetPercentage: string;
+  loading: string;
+  b2bCommission: string;
   paidDate: string;
   paidAmount: string;
   paymentStatus: "paid" | "due" | "partial" | "overdue";
@@ -367,8 +375,24 @@ export function DealDetailClient({
     initialInstallments.map((i) => ({
       id: i.id,
       label: i.label || `Instalment ${i.installmentNumber}`,
+      taggedMonth: i.taggedMonth ?? null,
+      taggedYear: i.taggedYear ?? null,
       dueDate: i.dueDate ?? "",
       amount: String(Number(i.amount) > 0 ? i.amount : i.grossPremium || "0"),
+      grossPremium: String(i.grossPremium ?? i.amount ?? "0"),
+      netPremium: String(i.netPremium ?? i.amount ?? "0"),
+      commissionPercentage: String(
+        Number(i.commissionPercentage ?? 0) > 0
+          ? i.commissionPercentage
+          : (deal.commissionPercentage ?? "0"),
+      ),
+      marketingBudgetPercentage: String(
+        Number(i.marketingPercentage ?? 0) > 0
+          ? i.marketingPercentage
+          : (deal.marketingBudgetPercentage ?? "0"),
+      ),
+      loading: String(i.loading ?? "0"),
+      b2bCommission: String(i.b2bCommission ?? "0"),
       paidDate: i.paidDate ?? "",
       paidAmount: i.paidAmount ?? "0",
       paymentStatus:
@@ -537,9 +561,17 @@ export function DealDetailClient({
       label: r.label || `Instalment ${idx + 1}`,
       dueDate: r.dueDate || null,
       amount: normalizeMoneyForSubmit(r.amount, ""),
+      grossPremium: normalizeMoneyForSubmit(r.grossPremium, "0"),
+      netPremium: normalizeMoneyForSubmit(r.netPremium, "0"),
+      commissionPercentage: normalizeMoneyForSubmit(r.commissionPercentage, "0"),
+      marketingBudgetPercentage: normalizeMoneyForSubmit(r.marketingBudgetPercentage, "0"),
+      loading: normalizeMoneyForSubmit(r.loading, "0"),
+      b2bCommission: normalizeMoneyForSubmit(r.b2bCommission, "0"),
       paidDate: r.paidDate || null,
       paidAmount: normalizeMoneyForSubmit(r.paidAmount, "0"),
       paymentStatus: r.paymentStatus,
+      taggedMonth: r.taggedMonth ?? null,
+      taggedYear: r.taggedYear ?? null,
       paymentMode: r.paymentMode.trim() || null,
       transactionReference: r.transactionReference.trim() || null,
       paymentReference: r.paymentReference.trim() || null,
@@ -1169,7 +1201,77 @@ export function DealDetailClient({
                     </tr>
                     {isExpanded && (
                       <tr className="bg-muted/20">
-                        <td colSpan={8} className="p-4 space-y-3">
+                        <td colSpan={8} className="p-4 space-y-4">
+                          <div className="space-y-2">
+                            <p className="text-xs font-semibold text-foreground">
+                              {row.label || `Instalment ${idx + 1}`} — Premium &amp; Commission
+                            </p>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                              <div className="space-y-1">
+                                <Label className="text-xs">Gross Premium (PKR)</Label>
+                                <Input
+                                  value={row.grossPremium}
+                                  className="tabular-nums"
+                                  onChange={(e) =>
+                                    updateRowField(idx, { grossPremium: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Net Premium (PKR)</Label>
+                                <Input
+                                  value={row.netPremium}
+                                  className="tabular-nums"
+                                  onChange={(e) =>
+                                    updateRowField(idx, { netPremium: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Commission %</Label>
+                                <Input
+                                  value={row.commissionPercentage}
+                                  className="tabular-nums"
+                                  onChange={(e) =>
+                                    updateRowField(idx, { commissionPercentage: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Marketing Budget %</Label>
+                                <Input
+                                  value={row.marketingBudgetPercentage}
+                                  className="tabular-nums"
+                                  onChange={(e) =>
+                                    updateRowField(idx, {
+                                      marketingBudgetPercentage: e.target.value,
+                                    })
+                                  }
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Loading (PKR)</Label>
+                                <Input
+                                  value={row.loading}
+                                  className="tabular-nums"
+                                  onChange={(e) =>
+                                    updateRowField(idx, { loading: e.target.value })
+                                  }
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">B2B Commission</Label>
+                                <Input
+                                  value={row.b2bCommission}
+                                  className="tabular-nums"
+                                  onChange={(e) =>
+                                    updateRowField(idx, { b2bCommission: e.target.value })
+                                  }
+                                />
+                              </div>
+                            </div>
+                          </div>
+                          <div className="space-y-2 border-t pt-3">
                           <p className="text-xs font-semibold text-foreground">
                             {row.label || `Instalment ${idx + 1}`} — Collection Details
                           </p>
@@ -1230,6 +1332,7 @@ export function DealDetailClient({
                               Click <strong>Save Instalment Plan</strong> below to save changes.
                             </p>
                           </div>
+                          </div>
                         </td>
                       </tr>
                     )}
@@ -1257,6 +1360,12 @@ export function DealDetailClient({
                     label: `Instalment ${prev.length + 1}`,
                     dueDate: todayInKarachi(),
                     amount: "0",
+                    grossPremium: "0",
+                    netPremium: "0",
+                    commissionPercentage: deal.commissionPercentage ?? "0",
+                    marketingBudgetPercentage: deal.marketingBudgetPercentage ?? "0",
+                    loading: "0",
+                    b2bCommission: "0",
                     paidDate: "",
                     paidAmount: "0",
                     paymentStatus: "due",

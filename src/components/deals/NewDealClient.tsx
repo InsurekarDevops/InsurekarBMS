@@ -1443,6 +1443,21 @@ export function NewDealClient({
                   <span className="font-semibold">{fmtPKR(liveCalc.tagged_premium)}</span>
                 </div>
 
+                {isTravelProduct && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="travelTaggedMonthInput">Tag Month</Label>
+                    <Input
+                      id="travelTaggedMonthInput"
+                      type="month"
+                      value={taggedMonthInput}
+                      onChange={(e) => setTaggedMonthInput(e.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Travel posting tags in this month ({taggedMonthInput || formatTaggedPeriod(paymentReceiveDate)})
+                    </p>
+                  </div>
+                )}
+
                 <div className="md:col-span-2 space-y-1.5">
                   <Label htmlFor="notes">Notes</Label>
                   <Textarea

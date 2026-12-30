@@ -113,6 +113,8 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         loading: dealInstallments.loading,
         commission: dealInstallments.commission,
         marketingBudget: dealInstallments.marketingBudget,
+        commissionPercentage: dealInstallments.commissionPercentage,
+        marketingPercentage: dealInstallments.marketingPercentage,
         b2bCommission: dealInstallments.b2bCommission,
         paidAmount: dealInstallments.paidAmount,
         paidDate: dealInstallments.paidDate,
@@ -498,6 +500,14 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
         marketingBudget:
           scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
             ? i.marketingBudget
+            : "0",
+        commissionPercentage:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? i.commissionPercentage
+            : "0",
+        marketingPercentage:
+          scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
+            ? i.marketingPercentage
             : "0",
         b2bCommission:
           scope.role === "admin" || scope.role === "management" || scope.role === "accounts"
