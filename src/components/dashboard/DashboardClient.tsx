@@ -829,45 +829,79 @@ export function DashboardClient({
       )}
 
       {/* Target Summary Strip (Top of Dashboard) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 rounded-xl border bg-card p-4">
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="rounded-xl border bg-card px-4 py-3.5 shadow-xs">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             Total Target
           </div>
-          <div className="mt-1 text-xl font-semibold tabular-nums">
+          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-foreground">
             {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.totalTarget) : "—"}
           </div>
+          <div className="mt-1 text-[11px] text-muted-foreground">Assigned goal</div>
         </div>
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+
+        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/20 px-4 py-3.5 shadow-xs">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
             Total Achieved
           </div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">
+          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-emerald-700 dark:text-emerald-400">
             {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.totalAchieved) : "—"}
           </div>
-        </div>
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Achieved %
+          <div className="mt-1 text-[11px] text-emerald-700/75 dark:text-emerald-400/75">
+            Tagged business
           </div>
-          <div className="mt-1 text-xl font-semibold tabular-nums">
+        </div>
+
+        <div className="rounded-xl border bg-card px-4 py-3.5 shadow-xs">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Achieved %
+            </span>
+            {topTargetSummary.hasTarget && (
+              <span className="text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                {topTargetSummary.achievedPct.toFixed(1)}%
+              </span>
+            )}
+          </div>
+          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-foreground">
             {topTargetSummary.hasTarget ? `${topTargetSummary.achievedPct.toFixed(1)}%` : "—"}
           </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
+            <div
+              className="h-full rounded-full bg-emerald-600 dark:bg-emerald-500 transition-all"
+              style={{
+                width: `${topTargetSummary.hasTarget ? Math.min(100, Math.max(0, topTargetSummary.achievedPct)) : 0}%`,
+              }}
+            />
+          </div>
         </div>
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-rose-600 dark:text-rose-400">
+
+        <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-4 py-3.5 shadow-xs">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
             Deficit Amount
           </div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-rose-700 dark:text-rose-400">
             {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.deficit) : "—"}
           </div>
+          <div className="mt-1 text-[11px] text-rose-700/75 dark:text-rose-400/75">
+            Remaining to goal
+          </div>
         </div>
-        <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-rose-600 dark:text-rose-400">
+
+        <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-4 py-3.5 shadow-xs col-span-2 sm:col-span-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
             Deficit %
           </div>
-          <div className="mt-1 text-xl font-semibold tabular-nums text-rose-600 dark:text-rose-400">
+          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-rose-700 dark:text-rose-400">
             {topTargetSummary.hasTarget ? `${topTargetSummary.deficitPct.toFixed(1)}%` : "—"}
+          </div>
+          <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-rose-200/70 dark:bg-rose-950">
+            <div
+              className="h-full rounded-full bg-rose-600 dark:bg-rose-500 transition-all"
+              style={{
+                width: `${topTargetSummary.hasTarget ? Math.min(100, Math.max(0, topTargetSummary.deficitPct)) : 0}%`,
+              }}
+            />
           </div>
         </div>
       </div>
