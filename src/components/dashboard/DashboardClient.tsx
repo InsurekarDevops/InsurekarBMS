@@ -829,22 +829,22 @@ export function DashboardClient({
       )}
 
       {/* Target Summary Strip (Top of Dashboard) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        <div className="rounded-xl border bg-card px-4 py-3.5 shadow-xs">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+        <div className="min-w-0 overflow-hidden rounded-xl border bg-card px-4 py-3.5 shadow-xs">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             Total Target
           </div>
-          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-foreground">
+          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums break-words text-foreground">
             {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.totalTarget) : "—"}
           </div>
           <div className="mt-1 text-[11px] text-muted-foreground">Assigned goal</div>
         </div>
 
-        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/20 px-4 py-3.5 shadow-xs">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/20 px-4 py-3.5 shadow-xs">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
             Total Achieved
           </div>
-          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-emerald-700 dark:text-emerald-400">
+          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums break-words text-emerald-700 dark:text-emerald-400">
             {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.totalAchieved) : "—"}
           </div>
           <div className="mt-1 text-[11px] text-emerald-700/75 dark:text-emerald-400/75">
@@ -852,7 +852,7 @@ export function DashboardClient({
           </div>
         </div>
 
-        <div className="rounded-xl border bg-card px-4 py-3.5 shadow-xs">
+        <div className="min-w-0 overflow-hidden rounded-xl border bg-card px-4 py-3.5 shadow-xs">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               Achieved %
@@ -863,7 +863,7 @@ export function DashboardClient({
               </span>
             )}
           </div>
-          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-foreground">
+          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums text-foreground">
             {topTargetSummary.hasTarget ? `${topTargetSummary.achievedPct.toFixed(1)}%` : "—"}
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -876,11 +876,11 @@ export function DashboardClient({
           </div>
         </div>
 
-        <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-4 py-3.5 shadow-xs">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-4 py-3.5 shadow-xs">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
             Deficit Amount
           </div>
-          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-rose-700 dark:text-rose-400">
+          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums break-words text-rose-700 dark:text-rose-400">
             {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.deficit) : "—"}
           </div>
           <div className="mt-1 text-[11px] text-rose-700/75 dark:text-rose-400/75">
@@ -888,11 +888,11 @@ export function DashboardClient({
           </div>
         </div>
 
-        <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-4 py-3.5 shadow-xs col-span-2 sm:col-span-1">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-4 py-3.5 shadow-xs">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
             Deficit %
           </div>
-          <div className="mt-1.5 text-xl font-bold tracking-tight tabular-nums text-rose-700 dark:text-rose-400">
+          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums text-rose-700 dark:text-rose-400">
             {topTargetSummary.hasTarget ? `${topTargetSummary.deficitPct.toFixed(1)}%` : "—"}
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-rose-200/70 dark:bg-rose-950">
@@ -987,7 +987,7 @@ export function DashboardClient({
             </Button>
           </div>
           <div
-            className={`${mobileFiltersOpen ? "grid" : "hidden"} md:grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6`}
+            className={`${mobileFiltersOpen ? "grid" : "hidden"} md:grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-3`}
           >
             <SearchableSelect
               options={[
@@ -1194,14 +1194,14 @@ export function DashboardClient({
           </div>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-7">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-3">
             {totalRow.stageStats
               .filter((st) => selectedStageId === "all" || st.id === selectedStageId)
               .map((st) => (
-                <div key={st.id} className="rounded-lg border bg-card p-3 shadow-xs">
-                  <p className="truncate text-xs text-muted-foreground">{st.name}</p>
+                <div key={st.id} className="min-w-0 overflow-hidden rounded-lg border bg-card p-3 shadow-xs">
+                  <p className="truncate text-xs text-muted-foreground" title={st.name}>{st.name}</p>
                   <p className="mt-1 text-lg font-semibold tabular-nums">{st.count}</p>
-                  <p className="text-xs tabular-nums text-muted-foreground">{fmtPKR(st.amount)}</p>
+                  <p className="text-xs tabular-nums break-words text-muted-foreground">{fmtPKR(st.amount)}</p>
                 </div>
               ))}
           </div>

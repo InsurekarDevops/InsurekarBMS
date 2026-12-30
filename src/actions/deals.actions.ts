@@ -291,10 +291,19 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
 
     if (isTravelBulk) {
       if (travelPolicies.length === 0) {
-        throw new Error("Validation: Add at least one travel policy row.");
+        if (targetStage.isWon) {
+          throw new Error("Validation: Add at least one travel policy row.");
+        }
+        if (grossPremium.lte(0)) {
+          throw new Error(
+            "Validation: Enter Gross Premium (or add travel policy rows) to save a pending travel posting.",
+          );
+        }
+        if (netPremium.lte(0)) netPremium = grossPremium;
+      } else {
+        grossPremium = travelPolicies.reduce((sum, p) => sum.plus(p.premium || 0), new Decimal(0));
+        netPremium = grossPremium;
       }
-      grossPremium = travelPolicies.reduce((sum, p) => sum.plus(p.premium || 0), new Decimal(0));
-      netPremium = grossPremium;
     }
 
     if (isStandardBulk) {
@@ -711,8 +720,14 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               paymentMode: supplied?.paymentMode || null,
               transactionReference: supplied?.transactionReference || null,
               paymentRemarks: supplied?.paymentRemarks || null,
-              taggedMonth: supplied?.taggedMonth ?? paidPeriod.taggedMonth,
-              taggedYear: supplied?.taggedYear ?? paidPeriod.taggedYear,
+              taggedMonth:
+                supplied?.taggedMonth ??
+                (schedule.length === 1 ? parsed.taggedMonth : null) ??
+                paidPeriod.taggedMonth,
+              taggedYear:
+                supplied?.taggedYear ??
+                (schedule.length === 1 ? parsed.taggedYear : null) ??
+                paidPeriod.taggedYear,
             };
           });
 
@@ -738,10 +753,10 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
 
         // 10. Travel bulk posting: header + policy rows + amount transfers.
         if (isTravelBulk) {
-          const totalPremium = travelPolicies.reduce(
-            (sum, p) => sum.plus(p.premium || 0),
-            new Decimal(0),
-          );
+          const totalPremium =
+            travelPolicies.length > 0
+              ? travelPolicies.reduce((sum, p) => sum.plus(p.premium || 0), new Decimal(0))
+              : grossPremium;
           const transfers = validTravelTransfers;
           const totalTransferred = transfers.reduce(
             (sum, t) => sum.plus(t.amount || 0),
@@ -759,33 +774,35 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             })
             .returning();
 
-          await tx.insert(travelPostingRows).values(
-            travelPolicies.map((policy, index) => {
-              const premium = new Decimal(policy.premium || 0);
-              const commPct = new Decimal(policy.commissionPercentage || 0);
-              const commission = premium.times(commPct).div(100);
-              return {
-                postingId: posting.id,
-                srNo: String(index + 1),
-                travelAgent: policy.travelAgentName || null,
-                dateIssued: policy.policyIssueDate || null,
-                policyNumber: policy.policyNumber.trim(),
-                premium: premium.toFixed(2),
-                commissionPercentage: commPct.toFixed(4),
-                payableCompany: premium.minus(commission).toFixed(2),
-                // payable_own / payable_insurance are manual overrides only: NULL
-                // means "use the computed payable" (premium − commission) and the
-                // posting trigger falls back to that. Writing the commission into
-                // payable_insurance recorded an override nobody asked for.
-                payableOwn: null,
-                payableInsurance: null,
-                agentName: policy.agentName || null,
-                remarks: policy.remarks || null,
-                companyId: parsed.insuranceCompanyId ?? null,
-                commissionApproval: commPct.gt(45),
-              };
-            }),
-          );
+          if (travelPolicies.length > 0) {
+            await tx.insert(travelPostingRows).values(
+              travelPolicies.map((policy, index) => {
+                const premium = new Decimal(policy.premium || 0);
+                const commPct = new Decimal(policy.commissionPercentage || 0);
+                const commission = premium.times(commPct).div(100);
+                return {
+                  postingId: posting.id,
+                  srNo: String(index + 1),
+                  travelAgent: policy.travelAgentName || null,
+                  dateIssued: policy.policyIssueDate || null,
+                  policyNumber: policy.policyNumber.trim(),
+                  premium: premium.toFixed(2),
+                  commissionPercentage: commPct.toFixed(4),
+                  payableCompany: premium.minus(commission).toFixed(2),
+                  // payable_own / payable_insurance are manual overrides only: NULL
+                  // means "use the computed payable" (premium − commission) and the
+                  // posting trigger falls back to that. Writing the commission into
+                  // payable_insurance recorded an override nobody asked for.
+                  payableOwn: null,
+                  payableInsurance: null,
+                  agentName: policy.agentName || null,
+                  remarks: policy.remarks || null,
+                  companyId: parsed.insuranceCompanyId ?? null,
+                  commissionApproval: commPct.gt(45),
+                };
+              }),
+            );
+          }
 
           if (transfers.length > 0) {
             await tx.insert(travelTransfers).values(

@@ -600,7 +600,13 @@ export function NewDealClient({
 
     if (isTravelBulk) {
       if (travelRows.length === 0) {
-        stepErrors.push("Travel Bulk Policy requires at least one policy row.");
+        if (isWonStage) {
+          stepErrors.push("Travel Bulk Policy requires at least one policy row for a Won deal.");
+        } else if (!(Number(grossPremium) > 0)) {
+          stepErrors.push(
+            "Enter Gross Premium (or add at least one travel policy row) to save a pending travel posting.",
+          );
+        }
       }
       travelRows.forEach((p, idx) => {
         if (!p.travelAgentName.trim() || !p.policyIssueDate) {
