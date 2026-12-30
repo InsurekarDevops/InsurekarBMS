@@ -829,22 +829,22 @@ export function DashboardClient({
       )}
 
       {/* Target Summary Strip (Top of Dashboard) */}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
-        <div className="min-w-0 overflow-hidden rounded-xl border bg-card px-4 py-3.5 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+        <div className="min-w-0 overflow-hidden rounded-xl border bg-card px-3 py-3 shadow-xs">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground truncate">
             Total Target
           </div>
-          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums break-words text-foreground">
+          <div className="mt-1.5 text-[clamp(0.9rem,1.25vw,1.2rem)] font-bold tracking-tight tabular-nums whitespace-nowrap text-foreground">
             {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.totalTarget) : "—"}
           </div>
           <div className="mt-1 text-[11px] text-muted-foreground">Assigned goal</div>
         </div>
 
-        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/20 px-4 py-3.5 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-emerald-200/80 bg-emerald-50/40 dark:border-emerald-900/60 dark:bg-emerald-950/20 px-3 py-3 shadow-xs">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-400 truncate">
             Total Achieved
           </div>
-          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums break-words text-emerald-700 dark:text-emerald-400">
+          <div className="mt-1.5 text-[clamp(0.9rem,1.25vw,1.2rem)] font-bold tracking-tight tabular-nums whitespace-nowrap text-emerald-700 dark:text-emerald-400">
             {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.totalAchieved) : "—"}
           </div>
           <div className="mt-1 text-[11px] text-emerald-700/75 dark:text-emerald-400/75">
@@ -852,18 +852,18 @@ export function DashboardClient({
           </div>
         </div>
 
-        <div className="min-w-0 overflow-hidden rounded-xl border bg-card px-4 py-3.5 shadow-xs">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        <div className="min-w-0 overflow-hidden rounded-xl border bg-card px-3 py-3 shadow-xs">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground truncate">
               Achieved %
             </span>
             {topTargetSummary.hasTarget && (
-              <span className="text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+              <span className="text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400 shrink-0">
                 {topTargetSummary.achievedPct.toFixed(1)}%
               </span>
             )}
           </div>
-          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums text-foreground">
+          <div className="mt-1.5 text-[clamp(0.9rem,1.25vw,1.2rem)] font-bold tracking-tight tabular-nums text-foreground">
             {topTargetSummary.hasTarget ? `${topTargetSummary.achievedPct.toFixed(1)}%` : "—"}
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
@@ -876,11 +876,11 @@ export function DashboardClient({
           </div>
         </div>
 
-        <div className="min-w-0 overflow-hidden rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-4 py-3.5 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-3 py-3 shadow-xs">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400 truncate">
             Deficit Amount
           </div>
-          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums break-words text-rose-700 dark:text-rose-400">
+          <div className="mt-1.5 text-[clamp(0.9rem,1.25vw,1.2rem)] font-bold tracking-tight tabular-nums whitespace-nowrap text-rose-700 dark:text-rose-400">
             {topTargetSummary.hasTarget ? fmtPKR(topTargetSummary.deficit) : "—"}
           </div>
           <div className="mt-1 text-[11px] text-rose-700/75 dark:text-rose-400/75">
@@ -888,11 +888,11 @@ export function DashboardClient({
           </div>
         </div>
 
-        <div className="min-w-0 overflow-hidden rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-4 py-3.5 shadow-xs">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400">
+        <div className="min-w-0 overflow-hidden rounded-xl border border-rose-200/80 bg-rose-50/40 dark:border-rose-900/60 dark:bg-rose-950/20 px-3 py-3 shadow-xs col-span-2 sm:col-span-1">
+          <div className="text-[11px] font-semibold uppercase tracking-wide text-rose-700 dark:text-rose-400 truncate">
             Deficit %
           </div>
-          <div className="mt-1.5 text-lg font-bold tracking-tight tabular-nums text-rose-700 dark:text-rose-400">
+          <div className="mt-1.5 text-[clamp(0.9rem,1.25vw,1.2rem)] font-bold tracking-tight tabular-nums text-rose-700 dark:text-rose-400">
             {topTargetSummary.hasTarget ? `${topTargetSummary.deficitPct.toFixed(1)}%` : "—"}
           </div>
           <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-rose-200/70 dark:bg-rose-950">
