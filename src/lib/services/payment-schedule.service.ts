@@ -127,37 +127,40 @@ export function validateCustomInstallmentSum(
 }
 
 /**
- * Splits the deal's Net Premium across the instalments pro-rata to each
- * instalment's gross amount.
- *
- * Collection is gross-based: `amount` is the premium that falls due (it equals
- * `gross_premium`). The net premium is still stored per instalment because the
- * Won/net rollups read it, so it is distributed here instead of being copied
- * from the payment amount. The rounding remainder lands on the last row, so the
- * instalments always add up to the deal's net premium exactly.
+ * Splits `total` across the given weights pro-rata. The rounding remainder
+ * lands on the last row, so the rows always add up to `total` exactly.
  */
-export function allocateNetPremium(amounts: string[], netPremium: string): string[] {
-  if (amounts.length === 0) return [];
+export function allocateProRata(weights: string[], total: string): string[] {
+  if (weights.length === 0) return [];
 
-  const net = new Decimal(netPremium || 0);
-  const grossTotal = amounts.reduce(
-    (sum, amount) => sum.plus(new Decimal(amount || 0)),
+  const totalDec = new Decimal(total || 0);
+  const weightTotal = weights.reduce(
+    (sum, weight) => sum.plus(new Decimal(weight || 0)),
     new Decimal(0),
   );
-  if (!net.greaterThan(0) || !grossTotal.greaterThan(0)) {
-    return amounts.map(() => "0.00");
+  if (!totalDec.greaterThan(0) || !weightTotal.greaterThan(0)) {
+    return weights.map(() => "0.00");
   }
 
   let allocated = new Decimal(0);
-  return amounts.map((amount, index) => {
-    if (index === amounts.length - 1) return net.minus(allocated).toFixed(2);
-    const share = net
-      .times(new Decimal(amount || 0))
-      .div(grossTotal)
+  return weights.map((weight, index) => {
+    if (index === weights.length - 1) return totalDec.minus(allocated).toFixed(2);
+    const share = totalDec
+      .times(new Decimal(weight || 0))
+      .div(weightTotal)
       .toDecimalPlaces(2, Decimal.ROUND_DOWN);
     allocated = allocated.plus(share);
     return share.toFixed(2);
   });
+}
+
+/**
+ * Splits the deal's Net Premium across the instalments pro-rata to each
+ * instalment's payable amount. The rounding remainder lands on the last row,
+ * so the instalments always add up to the deal's net premium exactly.
+ */
+export function allocateNetPremium(amounts: string[], netPremium: string): string[] {
+  return allocateProRata(amounts, netPremium);
 }
 
 /**
@@ -175,19 +178,20 @@ export function splitEvenly(total: string | number, periods: number): string[] {
 }
 
 /**
- * A saved plan must add up to the deal's Gross Premium — that is the premium
- * being collected and the figure receivables/invoices are raised against.
- * 1 paisa tolerance covers rounding on generated schedules.
+ * A saved plan must add up to the deal's Net Premium — that is the premium
+ * being collected (paid amount/payable are always net based). Gross premium
+ * drives commission and tagged premium only. 1 paisa tolerance covers rounding
+ * on generated schedules.
  */
 export function validatePlanTotal(
   amounts: string[],
-  grossPremium: string,
+  expectedPremium: string,
 ): { valid: boolean; total: string; difference: string } {
   const total = amounts.reduce(
     (sum, amount) => sum.plus(new Decimal(amount || 0)),
     new Decimal(0),
   );
-  const difference = total.minus(new Decimal(grossPremium || 0));
+  const difference = total.minus(new Decimal(expectedPremium || 0));
 
   return {
     valid: difference.abs().lessThanOrEqualTo(0.01),

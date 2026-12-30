@@ -16,9 +16,12 @@ import {
 } from "./installments";
 
 describe("installment payment helpers", () => {
-  it("uses amount, then gross, then net as the amount due", () => {
+  it("uses amount, then net, then gross as the amount due", () => {
     expect(installmentDue({ amount: "24500.00", grossPremium: "0" }).toFixed(2)).toBe("24500.00");
-    expect(installmentDue({ amount: "0", grossPremium: "820000.00" }).toFixed(2)).toBe("820000.00");
+    expect(
+      installmentDue({ amount: "0", grossPremium: "820000.00", netPremium: "750000.00" }).toFixed(2),
+    ).toBe("750000.00");
+    expect(installmentDue({ grossPremium: "820000.00" }).toFixed(2)).toBe("820000.00");
     expect(installmentDue({ netPremium: "750000.00" }).toFixed(2)).toBe("750000.00");
   });
 

@@ -55,10 +55,10 @@ const loadDashboardData = unstable_cache(
     return withDbRetry(() => fetchDashboardData(scope), {
       attempts: 2,
       label: "dashboard.dataset",
-      timeoutMs: 12_000,
+      timeoutMs: 20_000,
     });
   },
-  ["dashboard-dataset-v3"],
+  ["dashboard-dataset-v4"],
   { revalidate: 30, tags: ["dashboard"] },
 );
 
@@ -66,7 +66,9 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
   const whereClause = buildDealScopeWhere(scope);
   const currentTargetMonth = `${todayInKarachi().slice(0, 7)}-01`;
 
-  return Promise.all([
+  // Run in small batches (<= 3 concurrent queries) so Supavisor transaction
+  // pooling never stalls on a 10-connection burst from a single request.
+  const [dealRows, instRows, stages] = await Promise.all([
     db
       .select({
         id: deals.id,
@@ -107,9 +109,6 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
       .leftJoin(teamLeadProfile, eq(deals.teamLeadId, teamLeadProfile.id))
       .where(whereClause)
       .orderBy(desc(deals.createdAt)),
-    // Installments are fetched with the same visibility scope in one query.
-    // Joining avoids building a giant `IN (...)` list from every deal id,
-    // which used to be a sequential second round-trip on large databases.
     db
       .select({
         dealId: dealInstallments.dealId,
@@ -126,8 +125,6 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
       .from(dealInstallments)
       .innerJoin(deals, eq(dealInstallments.dealId, deals.id))
       .where(whereClause),
-    // Explicit columns: `select()` on the whole table breaks the moment a new
-    // column is added to the schema but not yet migrated in production.
     db
       .select({
         id: dealStages.id,
@@ -137,6 +134,9 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
       })
       .from(dealStages)
       .orderBy(asc(dealStages.sortOrder)),
+  ]);
+
+  const [insurers, settingRow, staffRows] = await Promise.all([
     db
       .select({ id: insuranceCompanies.id, name: insuranceCompanies.name })
       .from(insuranceCompanies),
@@ -163,46 +163,63 @@ async function fetchDashboardData(scope: ServerVisibilityScope) {
             .where(inArray(profiles.teamId, scope.ledTeamIds))
             .orderBy(asc(profiles.fullName))
         : Promise.resolve([]),
-    db
-      .select({
-        id: clients.id,
-        companyName: clients.companyName,
-        fullName: clients.fullName,
-        renewalDate: clients.renewalDate,
-      })
-      .from(clients)
-      .where(and(buildClientScopeWhere(scope), isNotNull(clients.renewalDate))),
-    db.query.userTargets.findFirst({
-      where: and(
-        eq(userTargets.userId, scope.profileId),
-        eq(userTargets.periodMonth, currentTargetMonth),
-      ),
-      columns: { targetAmount: true },
-    }),
-    db.query.profiles.findFirst({
-      where: eq(profiles.id, scope.profileId),
-      columns: { yearlyTarget: true, yearlyTargetYear: true },
-    }),
-    scope.role === "admin" ||
-    scope.role === "management" ||
-    scope.role === "accounts" ||
-    scope.role === "operation"
-      ? db
-          .select({
-            userId: userTargets.userId,
-            periodMonth: userTargets.periodMonth,
-            targetAmount: userTargets.targetAmount,
-          })
-          .from(userTargets)
-      : db
-          .select({
-            userId: userTargets.userId,
-            periodMonth: userTargets.periodMonth,
-            targetAmount: userTargets.targetAmount,
-          })
-          .from(userTargets)
-          .where(eq(userTargets.userId, scope.profileId)),
   ]);
+
+  const [renewalClientRows, currentTargetRow, targetProfileRow, allUserTargets] =
+    await Promise.all([
+      db
+        .select({
+          id: clients.id,
+          companyName: clients.companyName,
+          fullName: clients.fullName,
+          renewalDate: clients.renewalDate,
+        })
+        .from(clients)
+        .where(and(buildClientScopeWhere(scope), isNotNull(clients.renewalDate))),
+      db.query.userTargets.findFirst({
+        where: and(
+          eq(userTargets.userId, scope.profileId),
+          eq(userTargets.periodMonth, currentTargetMonth),
+        ),
+        columns: { targetAmount: true },
+      }),
+      db.query.profiles.findFirst({
+        where: eq(profiles.id, scope.profileId),
+        columns: { yearlyTarget: true, yearlyTargetYear: true },
+      }),
+      scope.role === "admin" ||
+      scope.role === "management" ||
+      scope.role === "accounts" ||
+      scope.role === "operation"
+        ? db
+            .select({
+              userId: userTargets.userId,
+              periodMonth: userTargets.periodMonth,
+              targetAmount: userTargets.targetAmount,
+            })
+            .from(userTargets)
+        : db
+            .select({
+              userId: userTargets.userId,
+              periodMonth: userTargets.periodMonth,
+              targetAmount: userTargets.targetAmount,
+            })
+            .from(userTargets)
+            .where(eq(userTargets.userId, scope.profileId)),
+    ]);
+
+  return [
+    dealRows,
+    instRows,
+    stages,
+    insurers,
+    settingRow,
+    staffRows,
+    renewalClientRows,
+    currentTargetRow,
+    targetProfileRow,
+    allUserTargets,
+  ] as const;
 }
 
 export default async function DashboardPage() {

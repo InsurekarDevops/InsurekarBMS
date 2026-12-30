@@ -21,6 +21,7 @@ import {
   attachInstallmentReceiptAction,
   checkPolicyNumberAction,
   createDealAction,
+  saveDealInstallmentsAction,
   updateDealDetailsAction,
   updateDealPaymentProofAction,
 } from "@/actions/deals.actions";
@@ -79,15 +80,44 @@ export interface EditDealInitialData {
   loading: string;
   b2bCommissionType?: "fixed" | "percentage";
   b2bCommission: string;
+  b2bCommissionPercentage?: string;
   b2bTakerName: string;
   paymentDestination?: "company" | "insurance_company";
   paymentMode?: string;
   paymentReceiveDate?: string;
   transactionReference?: string;
   paymentRemarks?: string;
+  taggedMonth?: number | null;
+  taggedYear?: number | null;
   lostReason?: string;
   city: string;
   notes: string;
+  installments?: Array<{
+    id?: string;
+    label?: string;
+    dueDate: string;
+    amount: string;
+    grossPremium?: string;
+    netPremium?: string;
+    underwrittenAmount?: string;
+    commissionPercentage?: string;
+    marketingBudgetPercentage?: string;
+    loading?: string;
+    b2bCommission?: string;
+    b2bCommissionType?: "fixed" | "percentage";
+    b2bCommissionPercentage?: string;
+    b2bTakerName?: string;
+    paidDate?: string;
+    paidAmount?: string;
+    paymentStatus?: "due" | "paid" | "partial" | "overdue";
+    paymentDestination?: "company" | "insurance_company";
+    paymentMode?: string;
+    transactionReference?: string;
+    paymentRemarks?: string;
+    taggedMonth?: number | null;
+    taggedYear?: number | null;
+    receiptUrl?: string;
+  }>;
 }
 
 interface NewDealClientProps {
@@ -202,7 +232,11 @@ export function NewDealClient({
   const [paymentReceiveDate, setPaymentReceiveDate] = useState(
     editDeal?.paymentReceiveDate ?? "",
   );
-  const [taggedMonthInput, setTaggedMonthInput] = useState("");
+  const [taggedMonthInput, setTaggedMonthInput] = useState(
+    editDeal?.taggedYear && editDeal?.taggedMonth
+      ? `${editDeal.taggedYear}-${String(editDeal.taggedMonth).padStart(2, "0")}`
+      : "",
+  );
   const [transactionRef, setTransactionRef] = useState(editDeal?.transactionReference ?? "");
   const [paymentRemarks, setPaymentRemarks] = useState(editDeal?.paymentRemarks ?? "");
   const [b2bTakerName, setB2bTakerName] = useState(editDeal?.b2bTakerName ?? "");
@@ -210,11 +244,41 @@ export function NewDealClient({
     editDeal?.b2bCommissionType ?? "fixed",
   );
   const [b2bCommission, setB2bCommission] = useState(editDeal?.b2bCommission ?? "0");
+  const [b2bCommissionPct, setB2bCommissionPct] = useState(
+    editDeal?.b2bCommissionPercentage ?? "0",
+  );
   const [notes, setNotes] = useState(editDeal?.notes ?? "");
   const [lostReason, setLostReason] = useState(editDeal?.lostReason ?? "");
   const isLostStage = useMemo(() => lostStageIds.includes(stageId), [lostStageIds, stageId]);
   const [city, setCity] = useState(editDeal?.city ?? "");
-  const [customInstallments, setCustomInstallments] = useState<CustomInstallment[]>([]);
+  const [customInstallments, setCustomInstallments] = useState<CustomInstallment[]>(() =>
+    (editDeal?.installments ?? []).map((i) => ({
+      id: i.id,
+      label: i.label,
+      dueDate: i.dueDate,
+      amount: i.amount,
+      grossPremium: i.grossPremium,
+      netPremium: i.netPremium,
+      underwrittenAmount: i.underwrittenAmount,
+      commissionPercentage: i.commissionPercentage,
+      marketingBudgetPercentage: i.marketingBudgetPercentage,
+      loading: i.loading,
+      b2bCommission: i.b2bCommission,
+      b2bCommissionType: i.b2bCommissionType,
+      b2bCommissionPercentage: i.b2bCommissionPercentage,
+      b2bTakerName: i.b2bTakerName,
+      paidDate: i.paidDate ?? "",
+      paidAmount: i.paidAmount ?? "0",
+      paymentStatus: i.paymentStatus ?? "due",
+      paymentDestination: i.paymentDestination ?? "company",
+      paymentMode: i.paymentMode ?? "",
+      transactionReference: i.transactionReference ?? "",
+      paymentRemarks: i.paymentRemarks ?? "",
+      taggedMonth: i.taggedMonth ?? null,
+      taggedYear: i.taggedYear ?? null,
+      receiptUrl: i.receiptUrl ?? "",
+    })),
+  );
   const [receiptFiles, setReceiptFiles] = useState<File[]>([]);
 
   const canSeeFullCalculations = role === "admin" || role === "management";
@@ -356,6 +420,11 @@ export function NewDealClient({
       submittingRef.current = true;
       setBusy(true);
       try {
+        const submittedEditInstallments =
+          paymentSchedule !== "Annually" &&
+          customInstallments.length > 0
+            ? customInstallments.filter((c) => /^\d{4}-\d{2}-\d{2}$/.test(c.dueDate))
+            : [];
         const res = await updateDealDetailsAction({
           dealId: editDeal.id,
           clientId: clientId || null,
@@ -379,13 +448,97 @@ export function NewDealClient({
           marketingBudgetPercentage: normalizeMoneyForSubmit(marketingPct),
           loading: normalizeMoneyForSubmit(loadingAmount),
           b2bCommission: b2bAmount.toFixed(2),
+          b2bCommissionType,
+          b2bCommissionPercentage:
+            b2bCommissionType === "percentage" ? normalizeMoneyForSubmit(b2bCommission) : "0",
           b2bTakerName: b2bTakerName.trim() || null,
+          underwrittenPremium: underwrittenPremium
+            ? normalizeMoneyForSubmit(underwrittenPremium)
+            : undefined,
+          paymentSchedule: paymentSchedule as
+            | "Monthly"
+            | "Quarterly"
+            | "Bi-Annually"
+            | "Annually"
+            | "Custom",
+          paymentMode: paymentMethod || null,
+          paymentReceiveDate: paymentReceiveDate || null,
+          taggedMonth: taggedMonthInput ? Number(taggedMonthInput.slice(5, 7)) : null,
+          taggedYear: taggedMonthInput ? Number(taggedMonthInput.slice(0, 4)) : null,
+          transactionReference: transactionRef.trim() || null,
+          paymentRemarks: paymentRemarks.trim() || null,
           paymentDestination,
+          lostReason: isLostStage ? lostReason.trim() || null : lostReason.trim() || null,
           notes: notes.trim() || null,
+          replaceInstallments: submittedEditInstallments.length > 0,
         });
         if (res.error) {
           fail(res.error);
           return;
+        }
+        if (submittedEditInstallments.length > 0) {
+          // Upload any newly attached receipts before persisting the plan.
+          const rowsForSave: Parameters<typeof saveDealInstallmentsAction>[0]["installments"] =
+            [];
+          for (let idx = 0; idx < submittedEditInstallments.length; idx++) {
+            const row = submittedEditInstallments[idx];
+            let receiptUrl = row.receiptUrl || null;
+            if (row.receiptFile) {
+              const up = await uploadDocumentToR2({
+                file: row.receiptFile,
+                folder: "deals",
+                entityId: editDeal.id,
+                docType: "Instalment Receipt",
+              });
+              if (!up.error && up.key) receiptUrl = up.key;
+            }
+            rowsForSave.push({
+              id: row.id,
+              label: row.label || `Instalment ${idx + 1}`,
+              dueDate: row.dueDate || null,
+              amount: normalizeMoneyForSubmit(row.amount),
+              grossPremium: row.grossPremium ? normalizeMoneyForSubmit(row.grossPremium) : undefined,
+              netPremium: row.netPremium ? normalizeMoneyForSubmit(row.netPremium) : undefined,
+              underwrittenAmount: row.underwrittenAmount
+                ? normalizeMoneyForSubmit(row.underwrittenAmount)
+                : undefined,
+              commissionPercentage: row.commissionPercentage
+                ? normalizeMoneyForSubmit(row.commissionPercentage)
+                : undefined,
+              marketingBudgetPercentage: row.marketingBudgetPercentage
+                ? normalizeMoneyForSubmit(row.marketingBudgetPercentage)
+                : undefined,
+              loading: row.loading ? normalizeMoneyForSubmit(row.loading) : undefined,
+              b2bCommission: row.b2bCommission
+                ? normalizeMoneyForSubmit(row.b2bCommission)
+                : undefined,
+              b2bCommissionType: row.b2bCommissionType,
+              b2bCommissionPercentage: row.b2bCommissionPercentage
+                ? normalizeMoneyForSubmit(row.b2bCommissionPercentage)
+                : undefined,
+              b2bTakerName: row.b2bTakerName || null,
+              paidDate: row.paidDate || null,
+              paidAmount: normalizeMoneyForSubmit(row.paidAmount, "0"),
+              paymentStatus: row.paymentStatus ?? "due",
+              paymentMode: row.paymentMode || null,
+              transactionReference: row.transactionReference || null,
+              paymentRemarks: row.paymentRemarks || null,
+              receiptUrl,
+              taggedMonth: row.taggedMonth ?? null,
+              taggedYear: row.taggedYear ?? null,
+            });
+          }
+          const saveRes = await saveDealInstallmentsAction({
+            dealId: editDeal.id,
+            installments: rowsForSave,
+            underwrittenPremium: underwrittenPremium
+              ? normalizeMoneyForSubmit(underwrittenPremium)
+              : undefined,
+          });
+          if (saveRes.error) {
+            fail(saveRes.error);
+            return;
+          }
         }
         toast.success(`Deal ${editDeal.dealNumber} updated.`);
         router.push(`/deals/${editDeal.id}`);
@@ -419,7 +572,10 @@ export function NewDealClient({
       ) {
         stepErrors.push("Payment Receive Date is missing (required for Won deal).");
       }
+      const hasTravelTransferProof =
+        isTravelProduct && travelTransfers.some((t) => Boolean(t.proofFile));
       if (
+        !hasTravelTransferProof &&
         !hasPaymentReceiptUpload({
           receiptFiles,
           installments: isInstallmentPlan ? submittedInstallments : [],
@@ -526,13 +682,7 @@ export function NewDealClient({
       customInstallments:
         submittedInstallments.length > 0
           ? submittedInstallments.map(
-              ({
-                receiptFile: _file,
-                taggedMonth: _taggedMonth,
-                taggedYear: _taggedYear,
-                paymentStatus,
-                ...rest
-              }) => ({
+              ({ receiptFile: _file, paymentStatus, ...rest }) => ({
                 ...rest,
                 amount: normalizeMoneyForSubmit(rest.amount),
                 paidAmount: normalizeMoneyForSubmit(rest.paidAmount),
@@ -542,6 +692,14 @@ export function NewDealClient({
                 marketingBudgetPercentage: normalizeMoneyForSubmit(rest.marketingBudgetPercentage),
                 loading: normalizeMoneyForSubmit(rest.loading),
                 b2bCommission: normalizeMoneyForSubmit(rest.b2bCommission),
+                b2bCommissionPercentage: rest.b2bCommissionPercentage
+                  ? normalizeMoneyForSubmit(rest.b2bCommissionPercentage)
+                  : undefined,
+                underwrittenAmount: rest.underwrittenAmount
+                  ? normalizeMoneyForSubmit(rest.underwrittenAmount)
+                  : undefined,
+                taggedMonth: rest.taggedMonth ?? null,
+                taggedYear: rest.taggedYear ?? null,
                 paymentStatus: paymentStatus === "paid" ? ("paid" as const) : ("due" as const),
               }),
             )

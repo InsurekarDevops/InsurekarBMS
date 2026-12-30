@@ -42,6 +42,11 @@ export interface CustomInstallment {
   marketingBudgetPercentage?: string;
   loading?: string;
   b2bCommission?: string;
+  b2bCommissionType?: "fixed" | "percentage";
+  b2bCommissionPercentage?: string;
+  b2bTakerName?: string;
+  underwrittenAmount?: string;
+  receiptUrl?: string;
   paymentDestination?: "company" | "insurance_company";
   paymentMode?: string;
   transactionReference?: string;

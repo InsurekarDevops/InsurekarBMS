@@ -54,6 +54,7 @@ async function logNotificationReads(
     await db.insert(permissionAuditLog).values(
       rows.map((row) => ({
         targetUserId: userId,
+        userAffected: userId,
         changedBy: userId,
         changeType: "notification_read",
         details: {
@@ -210,6 +211,7 @@ export async function sendManualNotificationAction(input: unknown) {
 
     await db.insert(permissionAuditLog).values({
       targetUserId: session.profileId,
+      userAffected: session.profileId,
       changedBy: session.profileId,
       changeType: "notification_sent",
       details: {

@@ -21,9 +21,13 @@ export interface InstallmentPaymentInput {
   paidDate?: string | null;
 }
 
-/** What the client owes for this instalment (amount, else gross, else net). */
+/**
+ * What the client owes for this instalment. Paid amount/payable always come
+ * from net premium; gross premium is only used for commission/tagged premium.
+ * Falls back to gross only when a legacy row carries no net figure at all.
+ */
 export function installmentDue(row: InstallmentPaymentInput): Decimal {
-  for (const value of [row.amount, row.grossPremium, row.netPremium]) {
+  for (const value of [row.amount, row.netPremium, row.grossPremium]) {
     const dec = new Decimal(value ?? 0);
     if (dec.gt(0)) return dec;
   }

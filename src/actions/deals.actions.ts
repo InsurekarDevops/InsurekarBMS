@@ -37,6 +37,7 @@ import { safeActionHandler } from "@/lib/safe-action";
 import { resolveDealProducer } from "@/lib/deal-assignment";
 import {
   allocateNetPremium,
+  allocateProRata,
   generatePaymentSchedule,
   splitEvenly,
   validateCustomInstallmentSum,
@@ -68,6 +69,14 @@ import { parseAttachmentKey } from "@/lib/services/attachment-access";
 import { todayInKarachi } from "@/lib/notifications";
 import { moneyField, optionalMoneyField } from "@/lib/money-validation";
 
+function newDecimalOrZero(value: string | null | undefined): Decimal {
+  try {
+    return new Decimal(value || "0");
+  } catch {
+    return new Decimal(0);
+  }
+}
+
 const CustomInstallmentSchema = z.object({
   label: z.string().trim().max(80).optional(),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Validation: Invalid date format"),
@@ -85,6 +94,10 @@ const CustomInstallmentSchema = z.object({
   marketingBudgetPercentage: optionalMoneyField("Instalment Marketing Budget %"),
   loading: optionalMoneyField("Instalment Loading"),
   b2bCommission: optionalMoneyField("Instalment B2B Commission"),
+  b2bCommissionType: z.enum(["fixed", "percentage"]).optional(),
+  b2bCommissionPercentage: optionalMoneyField("Instalment B2B Commission %"),
+  b2bTakerName: z.string().trim().max(200).optional().nullable(),
+  underwrittenAmount: optionalMoneyField("Instalment Underwritten Amount"),
   paymentDestination: z.enum(["company", "insurance_company"]).optional(),
   paymentMode: z.string().trim().optional().nullable(),
   transactionReference: z.string().trim().optional().nullable(),
@@ -572,18 +585,23 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
           .returning();
 
         // 8. Generate and create instalments (all schedules, including Quarterly, Bi-Annually, Monthly, Annually, Custom).
-        // The plan collects the Gross Premium; net premium travels alongside as
-        // each period's pro-rata share so Won/net rollups still reconcile.
+        // Paid amount / payable is always calculated from Net Premium; Gross
+        // Premium travels alongside only for commission and tagged premium.
         const hasSuppliedRows = Boolean(
           parsed.customInstallments && parsed.customInstallments.length > 0,
         );
-        if (parsed.paymentSchedule && (grossPremium.gt(0) || hasSuppliedRows)) {
-          const scheduleTotal = grossPremium.gt(0)
-            ? grossPremium
-            : (parsed.customInstallments ?? []).reduce(
-                (acc, r) => acc.plus(new Decimal(r.amount || "0")),
-                new Decimal(0),
-              );
+        if (parsed.paymentSchedule && (netPremium.gt(0) || grossPremium.gt(0) || hasSuppliedRows)) {
+          const suppliedTotal = (parsed.customInstallments ?? []).reduce(
+            (acc, r) => acc.plus(new Decimal(r.amount || "0")),
+            new Decimal(0),
+          );
+          // The plan collects the net premium. Fall back to the supplied rows
+          // (custom schedule) and only then to gross for legacy deals.
+          const scheduleTotal = netPremium.gt(0)
+            ? netPremium
+            : suppliedTotal.gt(0)
+              ? suppliedTotal
+              : grossPremium;
           const schedule = generatePaymentSchedule({
             scheduleType: parsed.paymentSchedule,
             policyStartDate: parsed.policyStartDate || todayInKarachi(),
@@ -593,6 +611,9 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
 
           const planAmounts = schedule.map((inst) => inst.amount);
           const netShares = allocateNetPremium(planAmounts, netPremium.toFixed(2));
+          const grossShares = allocateProRata(planAmounts, grossPremium.toFixed(2));
+          const defaultCommPct = new Decimal(commissionPct.toFixed(4));
+          const defaultMktPct = new Decimal(parsed.marketingBudgetPercentage || "0");
 
           const installmentValues = schedule.map((inst, idx) => {
             const supplied = parsed.customInstallments?.[idx];
@@ -624,35 +645,62 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               isPaid,
               installmentNumber: idx + 1,
             });
-            const paidAmtVal = isPaid
-              ? (() => {
-                  const explicitPaid = new Decimal(supplied?.paidAmount || "0");
-                  return (explicitPaid.gt(0) ? explicitPaid : new Decimal(inst.amount || "0")).toFixed(
-                    2,
-                  );
-                })()
-              : "0.00";
+            const rowAmount = supplied?.amount
+              ? new Decimal(supplied.amount)
+              : new Decimal(inst.amount || "0");
+            const suppliedNet = new Decimal(supplied?.netPremium || "0");
+            const rowNetDec = suppliedNet.gt(0)
+              ? suppliedNet
+              : newDecimalOrZero(netShares[idx]);
             const suppliedGross = new Decimal(supplied?.grossPremium || "0");
             const rowGrossDec = suppliedGross.gt(0)
               ? suppliedGross
-              : new Decimal(supplied?.amount || inst.amount || "0");
-            const rowCommPctDec = new Decimal(supplied?.commissionPercentage || "0");
-            const rowMktPctDec = new Decimal(supplied?.marketingBudgetPercentage || "0");
+              : newDecimalOrZero(grossShares[idx]);
+            // Payable always tracks net premium (fall back to amount for legacy
+            // rows that carry no net figure at all).
+            const payableDec = rowNetDec.gt(0) ? rowNetDec : rowAmount;
+            const paidAmtVal = isPaid
+              ? (() => {
+                  const explicitPaid = new Decimal(supplied?.paidAmount || "0");
+                  return (explicitPaid.gt(0) ? explicitPaid : payableDec).toFixed(2);
+                })()
+              : "0.00";
+            const suppliedCommRaw = supplied?.commissionPercentage;
+            const suppliedMktRaw = supplied?.marketingBudgetPercentage;
+            const rowCommPctDec =
+              suppliedCommRaw && suppliedCommRaw.trim() !== ""
+                ? new Decimal(suppliedCommRaw)
+                : defaultCommPct;
+            const rowMktPctDec =
+              suppliedMktRaw && suppliedMktRaw.trim() !== ""
+                ? new Decimal(suppliedMktRaw)
+                : defaultMktPct;
+            const rowB2bType = supplied?.b2bCommissionType ?? parsed.b2bCommissionType ?? "fixed";
+            const rowB2bPct = new Decimal(
+              supplied?.b2bCommissionPercentage || parsed.b2bCommissionPercentage || "0",
+            );
+            const computedB2b =
+              rowB2bType === "percentage" && rowGrossDec.gt(0)
+                ? rowGrossDec.times(rowB2bPct).div(100)
+                : new Decimal(supplied?.b2bCommission || "0");
             return {
               dealId: deal.id,
               installmentNumber: idx + 1,
               label: supplied?.label || inst.label,
-              amount: supplied?.amount ? new Decimal(supplied.amount).toFixed(2) : inst.amount,
+              amount: payableDec.toFixed(2),
               grossPremium: rowGrossDec.toFixed(2),
-              netPremium: new Decimal(supplied?.netPremium || "0").gt(0)
-                ? new Decimal(supplied?.netPremium || "0").toFixed(2)
-                : (netShares[idx] ?? "0.00"),
+              netPremium: rowNetDec.toFixed(2),
               commissionPercentage: rowCommPctDec.toFixed(4),
               commission: rowGrossDec.times(rowCommPctDec).div(100).toFixed(2),
               marketingBudget: rowGrossDec.times(rowMktPctDec).div(100).toFixed(2),
+              marketingPercentage: rowMktPctDec.toFixed(4),
               loading: supplied?.loading ? new Decimal(supplied.loading).toFixed(2) : "0.00",
-              b2bCommission: supplied?.b2bCommission
-                ? new Decimal(supplied.b2bCommission).toFixed(2)
+              b2bCommission: computedB2b.toFixed(2),
+              b2bCommissionType: rowB2bType,
+              b2bCommissionPercentage: rowB2bPct.toFixed(4),
+              b2bTakerName: supplied?.b2bTakerName || parsed.b2bTakerName || null,
+              underwrittenAmount: supplied?.underwrittenAmount
+                ? new Decimal(supplied.underwrittenAmount).toFixed(2)
                 : "0.00",
               dueDate: supplied?.dueDate || inst.dueDate,
               paidDate: paidPeriod.paidDate,
@@ -1051,9 +1099,13 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
         throw new Error("Validation: Gross Premium must be greater than zero to mark a deal Won.");
       }
 
-      // The plan must collect exactly the premium being won. A plan left at an
-      // old (or net-based) figure is refused here rather than producing invoices
-      // and receivables that disagree with the instalments.
+      // The plan must collect exactly the net premium being won. A plan left
+      // at an old (or gross-based) figure is refused here rather than producing
+      // invoices and receivables that disagree with the instalments.
+      const effectiveNetRaw = parsed.netPremium ?? existing.netPremium ?? "0";
+      const effectiveNet = new Decimal(effectiveNetRaw).gt(0)
+        ? new Decimal(effectiveNetRaw)
+        : effectiveGross;
       const planRows = await db
         .select({ amount: dealInstallments.amount })
         .from(dealInstallments)
@@ -1061,11 +1113,11 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
       if (planRows.length > 0) {
         const planCheck = validatePlanTotal(
           planRows.map((r) => r.amount),
-          effectiveGross.toFixed(2),
+          effectiveNet.toFixed(2),
         );
         if (!planCheck.valid) {
           throw new Error(
-            `Validation: The instalment plan totals Rs ${planCheck.total} but this deal's Gross Premium is Rs ${effectiveGross.toFixed(2)} (difference Rs ${planCheck.difference}). Rebalance the plan before marking the deal Won.`,
+            `Validation: The instalment plan totals Rs ${planCheck.total} but this deal's Net Premium is Rs ${effectiveNet.toFixed(2)} (difference Rs ${planCheck.difference}). Rebalance the plan before marking the deal Won.`,
           );
         }
       }
@@ -1320,8 +1372,25 @@ const UpdateDealDetailsSchema = z.object({
   marketingBudgetPercentage: optionalMoneyField("Marketing Budget %"),
   loading: optionalMoneyField("Loading"),
   b2bCommission: optionalMoneyField("B2B Commission"),
+  b2bCommissionType: z.enum(["fixed", "percentage"]).optional().nullable(),
+  b2bCommissionPercentage: optionalMoneyField("B2B Commission %").optional(),
   b2bTakerName: z.string().trim().max(200).optional().nullable(),
+  underwrittenPremium: optionalMoneyField("Underwritten Premium").optional(),
   paymentDestination: z.enum(["company", "insurance_company"]).optional().nullable(),
+  paymentMode: z.string().trim().max(80).optional().nullable(),
+  paymentSchedule: z
+    .enum(["Monthly", "Quarterly", "Bi-Annually", "Annually", "Custom"])
+    .optional()
+    .nullable(),
+  paymentReceiveDate: z.string().optional().nullable(),
+  transactionReference: z.string().trim().max(200).optional().nullable(),
+  paymentRemarks: z.string().trim().max(1000).optional().nullable(),
+  taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
+  taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
+  lostReason: z.string().trim().max(500).optional().nullable(),
+  /** Set by the full Edit Deal form: installments are saved right after, so
+   *  don't reject a premium change against the old plan rows. */
+  replaceInstallments: z.boolean().optional(),
   notes: z.string().trim().max(2000).optional().nullable(),
 });
 
@@ -1379,19 +1448,21 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
         })
         .from(dealInstallments)
         .where(eq(dealInstallments.dealId, parsed.dealId));
-      if (planRows.length === 1) {
-        // Single-payment (Annual) deal: keep the single installment row in sync
-        // with the updated premium instead of blocking the edit.
-        singlePlanRowId = { id: planRows[0].id, paymentStatus: planRows[0].paymentStatus };
-      } else if (planRows.length > 1) {
-        const planCheck = validatePlanTotal(
-          planRows.map((r) => r.amount),
-          gross.toFixed(2),
-        );
-        if (!planCheck.valid) {
-          throw new Error(
-            `Validation: The instalment plan totals Rs ${planCheck.total} but the new Gross Premium is Rs ${gross.toFixed(2)} (difference Rs ${planCheck.difference}). Rebalance the instalment plan before changing the premium.`,
+      if (!parsed.replaceInstallments) {
+        if (planRows.length === 1) {
+          // Single-payment (Annual) deal: keep the single installment row in sync
+          // with the updated premium instead of blocking the edit.
+          singlePlanRowId = { id: planRows[0].id, paymentStatus: planRows[0].paymentStatus };
+        } else if (planRows.length > 1) {
+          const planCheck = validatePlanTotal(
+            planRows.map((r) => r.amount),
+            net.toFixed(2),
           );
+          if (!planCheck.valid) {
+            throw new Error(
+              `Validation: The instalment plan totals Rs ${planCheck.total} but the new Net Premium is Rs ${net.toFixed(2)} (difference Rs ${planCheck.difference}). Rebalance the instalment plan before changing the premium.`,
+            );
+          }
         }
       }
 
@@ -1401,9 +1472,9 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
         .where(eq(receivables.dealId, parsed.dealId))
         .limit(1);
       receivableRow = row;
-      if (row && new Decimal(row.paidAmount ?? "0").gt(gross)) {
+      if (row && new Decimal(row.paidAmount ?? "0").gt(net)) {
         throw new Error(
-          `Validation: Rs ${row.paidAmount} has already been received against this deal, so the Gross Premium cannot be set to Rs ${gross.toFixed(2)}. Settle the difference through Accounts first.`,
+          `Validation: Rs ${row.paidAmount} has already been received against this deal, so the Net Premium cannot be set to Rs ${net.toFixed(2)}. Settle the difference through Accounts first.`,
         );
       }
     }
@@ -1447,9 +1518,44 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
         marketingBudgetPercentage: mktPct.toFixed(4),
         loading: loading.toFixed(2),
         b2bCommission: b2bComm.toFixed(2),
-        b2bTakerName: parsed.b2bTakerName || null,
+        ...(canEditFinancials
+          ? {
+              b2bCommissionType: parsed.b2bCommissionType ?? existing.b2bCommissionType,
+              b2bCommissionPercentage: parsed.b2bCommissionPercentage
+                ? new Decimal(parsed.b2bCommissionPercentage).toFixed(4)
+                : existing.b2bCommissionPercentage,
+              underwrittenPremium: parsed.underwrittenPremium
+                ? new Decimal(parsed.underwrittenPremium).toFixed(2)
+                : existing.underwrittenPremium,
+            }
+          : {}),
+        b2bTakerName:
+          parsed.b2bTakerName !== undefined ? parsed.b2bTakerName || null : existing.b2bTakerName,
         paymentDestination: parsed.paymentDestination ?? existing.paymentDestination,
-        notes: parsed.notes || null,
+        paymentMode:
+          parsed.paymentMode !== undefined ? parsed.paymentMode || null : existing.paymentMode,
+        paymentSchedule:
+          parsed.paymentSchedule !== undefined
+            ? parsed.paymentSchedule || null
+            : existing.paymentSchedule,
+        paymentReceiveDate:
+          parsed.paymentReceiveDate !== undefined
+            ? parsed.paymentReceiveDate || null
+            : existing.paymentReceiveDate,
+        transactionReference:
+          parsed.transactionReference !== undefined
+            ? parsed.transactionReference || null
+            : existing.transactionReference,
+        paymentRemarks:
+          parsed.paymentRemarks !== undefined
+            ? parsed.paymentRemarks || null
+            : existing.paymentRemarks,
+        taggedMonth:
+          parsed.taggedMonth !== undefined ? parsed.taggedMonth : existing.taggedMonth,
+        taggedYear: parsed.taggedYear !== undefined ? parsed.taggedYear : existing.taggedYear,
+        lostReason:
+          parsed.lostReason !== undefined ? parsed.lostReason || null : existing.lostReason,
+        notes: parsed.notes !== undefined ? parsed.notes || null : existing.notes,
         updatedAt: new Date(),
       })
       .where(whereClause)
@@ -1459,10 +1565,10 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
       await db
         .update(dealInstallments)
         .set({
-          amount: gross.toFixed(2),
+          amount: net.toFixed(2),
           grossPremium: gross.toFixed(2),
           netPremium: net.toFixed(2),
-          ...(singlePlanRowId.paymentStatus === "paid" ? { paidAmount: gross.toFixed(2) } : {}),
+          ...(singlePlanRowId.paymentStatus === "paid" ? { paidAmount: net.toFixed(2) } : {}),
           updatedAt: new Date(),
         })
         .where(eq(dealInstallments.id, singlePlanRowId.id));
@@ -1610,6 +1716,16 @@ const SaveInstalmentRowSchema = z.object({
   label: z.string().trim().max(100).optional().nullable(),
   dueDate: z.string().optional().nullable(),
   amount: moneyField("Instalment Amount"),
+  grossPremium: optionalMoneyField("Instalment Gross Premium").optional(),
+  netPremium: optionalMoneyField("Instalment Net Premium").optional(),
+  underwrittenAmount: optionalMoneyField("Instalment Underwritten Amount").optional(),
+  commissionPercentage: optionalMoneyField("Instalment Commission %").optional(),
+  marketingBudgetPercentage: optionalMoneyField("Instalment Marketing %").optional(),
+  loading: optionalMoneyField("Instalment Loading").optional(),
+  b2bCommission: optionalMoneyField("Instalment B2B Commission").optional(),
+  b2bCommissionType: z.enum(["fixed", "percentage"]).optional().nullable(),
+  b2bCommissionPercentage: optionalMoneyField("Instalment B2B Commission %").optional(),
+  b2bTakerName: z.string().trim().max(200).optional().nullable(),
   paidDate: z.string().optional().nullable(),
   paidAmount: optionalMoneyField("Paid Amount").nullable(),
   paymentStatus: z.enum(["pending", "paid", "partial", "overdue", "due"]).default("due"),
@@ -1621,7 +1737,8 @@ const SaveInstalmentRowSchema = z.object({
   paymentReference: z.string().trim().max(120).optional().nullable(),
   receiptUrl: z.string().trim().max(500).optional().nullable(),
   paymentRemarks: z.string().trim().max(500).optional().nullable(),
-  // Accepted from older clients but ignored: tags always derive from paidDate.
+  // Explicit tag month/year (editable by the user); falls back to the paid
+  // date's month/year when not supplied.
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
 });
@@ -1656,20 +1773,23 @@ export async function saveDealInstallmentsAction(
       .where(eq(dealInstallments.dealId, parsed.dealId));
     const existingById = new Map(existingRows.map((r) => [r.id, r]));
 
-    // The plan collects the deal's Gross Premium — the same figure receivables
-    // and invoices are raised against. Saving a plan that does not add up to it
-    // used to quietly rewrite the premium (a 24,500 plan on an 820,000 deal), so
-    // the mismatch is now refused with the exact figures.
+    // Paid amount / payable is always net premium. The plan must add up to the
+    // deal's Net Premium; Gross Premium drives commission and tagged premium.
     const planAmounts = parsed.installments.map((row) => new Decimal(row.amount).toFixed(2));
     if (planAmounts.length > 0) {
-      const planCheck = validatePlanTotal(planAmounts, existingDeal.grossPremium ?? "0");
+      const expectedNet =
+        existingDeal.netPremium && new Decimal(existingDeal.netPremium).gt(0)
+          ? existingDeal.netPremium
+          : (existingDeal.grossPremium ?? "0");
+      const planCheck = validatePlanTotal(planAmounts, expectedNet);
       if (!planCheck.valid) {
         throw new Error(
-          `Validation: Instalments total Rs ${planCheck.total} but this deal's Gross Premium is Rs ${existingDeal.grossPremium ?? "0"} (difference Rs ${planCheck.difference}). Adjust the instalment amounts so the plan adds up to the gross premium.`,
+          `Validation: Instalments total Rs ${planCheck.total} but this deal's Net Premium is Rs ${expectedNet} (difference Rs ${planCheck.difference}). Adjust the instalment amounts so the plan adds up to the net premium.`,
         );
       }
     }
     const netShares = allocateNetPremium(planAmounts, existingDeal.netPremium ?? "0");
+    const grossShares = allocateProRata(planAmounts, existingDeal.grossPremium ?? "0");
 
     // Underwritten premium (Quarterly / Bi-Annually plans): a financial figure,
     // so Admin/Management only. Split evenly across the periods and stored both
@@ -1687,84 +1807,174 @@ export async function saveDealInstallmentsAction(
         ? splitEvenly(underwrittenDec.toFixed(2), planAmounts.length)
         : [];
 
+    const dealCommPct = new Decimal(existingDeal.commissionPercentage ?? "0");
+    const dealMktPct = new Decimal(existingDeal.marketingBudgetPercentage ?? "0");
+
+    const preparedRows = parsed.installments.map((row, idx) => {
+      const prev = row.id ? existingById.get(row.id) : undefined;
+      const amt = new Decimal(row.amount).toFixed(2);
+      // "Paid" is the instruction, the amount is its default (see
+      // resolvePaidAmount): the status dropdown sends 0, and saving that
+      // back used to turn a paid period into "due" until it was retyped.
+      const paidAmtDec = resolvePaidAmount({
+        amount: amt,
+        paidAmount: row.paidAmount,
+        paymentStatus: row.paymentStatus,
+      });
+      // One shared definition of paid/partial/due (src/lib/installments.ts).
+      const state = installmentPaymentState({
+        amount: amt,
+        paidAmount: paidAmtDec.toFixed(2),
+        paymentStatus: row.paymentStatus,
+      });
+      const isPaid = state === "paid";
+      const paidPeriod = resolveInstallmentPaidPeriod({
+        paidDate: row.paidDate,
+        isPaid,
+        installmentNumber: idx + 1,
+      });
+      const grossDec = row.grossPremium
+        ? new Decimal(row.grossPremium)
+        : newDecimalOrZero(grossShares[idx]);
+      const netDec = row.netPremium
+        ? new Decimal(row.netPremium)
+        : newDecimalOrZero(netShares[idx]);
+      const dealCommPct = new Decimal(existingDeal.commissionPercentage ?? "0");
+      const firstRowCommPct = parsed.installments
+        .map((r) => new Decimal(r.commissionPercentage ?? "0"))
+        .find((d) => d.gt(0));
+      const fallbackCommPct = firstRowCommPct ?? dealCommPct;
+
+      const dealMktPct = new Decimal(existingDeal.marketingBudgetPercentage ?? "0");
+      const firstRowMktPct = parsed.installments
+        .map((r) => new Decimal(r.marketingBudgetPercentage ?? "0"))
+        .find((d) => d.gt(0));
+      const fallbackMktPct = firstRowMktPct ?? dealMktPct;
+
+      const rawCommPct =
+        row.commissionPercentage !== undefined && row.commissionPercentage !== null
+          ? new Decimal(row.commissionPercentage)
+          : (prev?.commissionPercentage ? new Decimal(prev.commissionPercentage) : fallbackCommPct);
+      const commPctDec = rawCommPct.gt(0) ? rawCommPct : fallbackCommPct;
+
+      const rawMktPct =
+        row.marketingBudgetPercentage !== undefined && row.marketingBudgetPercentage !== null
+          ? new Decimal(row.marketingBudgetPercentage)
+          : (prev?.marketingPercentage ? new Decimal(prev.marketingPercentage) : fallbackMktPct);
+      const mktPctDec = rawMktPct.gt(0) ? rawMktPct : fallbackMktPct;
+      const b2bType = row.b2bCommissionType ?? prev?.b2bCommissionType ?? "fixed";
+      const b2bPctDec = row.b2bCommissionPercentage
+        ? new Decimal(row.b2bCommissionPercentage)
+        : prev?.b2bCommissionPercentage
+          ? new Decimal(prev.b2bCommissionPercentage)
+          : new Decimal(existingDeal.b2bCommissionPercentage ?? "0");
+      const b2bDec =
+        row.b2bCommission !== undefined && row.b2bCommission !== null
+          ? new Decimal(row.b2bCommission)
+          : b2bType === "percentage"
+            ? grossDec.times(b2bPctDec).div(100)
+            : newDecimalOrZero(prev?.b2bCommission);
+      const loadingDec =
+        row.loading !== undefined && row.loading !== null
+          ? new Decimal(row.loading)
+          : newDecimalOrZero(prev?.loading);
+      return {
+        dealId: parsed.dealId,
+        installmentNumber: idx + 1,
+        label: row.label || `Instalment ${idx + 1}`,
+        amount: amt,
+        grossPremium: grossDec.toFixed(2),
+        // Pro-rata share of the deal's net premium (never the paid amount).
+        netPremium: netDec.toFixed(2),
+        loading: loadingDec.toFixed(2),
+        commissionPercentage: commPctDec.toFixed(4),
+        commission: grossDec.times(commPctDec).div(100).toFixed(2),
+        marketingBudget: grossDec.times(mktPctDec).div(100).toFixed(2),
+        marketingPercentage: mktPctDec.toFixed(4),
+        b2bCommission: b2bDec.toFixed(2),
+        b2bCommissionType: b2bType,
+        b2bCommissionPercentage: b2bPctDec.toFixed(4),
+        b2bTakerName: row.b2bTakerName ?? prev?.b2bTakerName ?? existingDeal.b2bTakerName,
+        underwrittenAmount:
+          row.underwrittenAmount !== undefined && row.underwrittenAmount !== null
+            ? new Decimal(row.underwrittenAmount).toFixed(2)
+            : (underwrittenShares[idx] ?? prev?.underwrittenAmount ?? "0"),
+        paidAmount: paidAmtDec.toFixed(2),
+        paymentStatus: state,
+        collectionStatus: state,
+        dueDate: row.dueDate || null,
+        paidDate: paidPeriod.paidDate,
+        // `undefined` means "row did not carry the field" (e.g. an older
+        // client), whereas "" is the user clearing it.
+        paymentMode: mergeInstallmentEvidence(row.paymentMode, prev?.paymentMode),
+        transactionReference: mergeInstallmentEvidence(
+          row.transactionReference,
+          prev?.transactionReference,
+        ),
+        paymentReference: mergeInstallmentEvidence(
+          row.paymentReference,
+          prev?.paymentReference,
+        ),
+        receiptUrl: mergeInstallmentEvidence(row.receiptUrl, prev?.receiptUrl),
+        paymentRemarks: mergeInstallmentEvidence(row.paymentRemarks, prev?.paymentRemarks),
+        taggedMonth: row.taggedMonth ?? paidPeriod.taggedMonth,
+        taggedYear: row.taggedYear ?? paidPeriod.taggedYear,
+        createdBy: scope.profileId,
+      };
+    });
+
     await db.transaction(async (tx) => {
       await tx.delete(dealInstallments).where(eq(dealInstallments.dealId, parsed.dealId));
 
-      if (parsed.installments.length === 0) return;
+      if (preparedRows.length === 0) return;
 
-      await tx.insert(dealInstallments).values(
-        parsed.installments.map((row, idx) => {
-          const prev = row.id ? existingById.get(row.id) : undefined;
-          const amt = new Decimal(row.amount).toFixed(2);
-          // "Paid" is the instruction, the amount is its default (see
-          // resolvePaidAmount): the status dropdown sends 0, and saving that
-          // back used to turn a paid period into "due" until it was retyped.
-          const paidAmtDec = resolvePaidAmount({
-            amount: amt,
-            paidAmount: row.paidAmount,
-            paymentStatus: row.paymentStatus,
-          });
-          // One shared definition of paid/partial/due (src/lib/installments.ts).
-          const state = installmentPaymentState({
-            amount: amt,
-            paidAmount: paidAmtDec.toFixed(2),
-            paymentStatus: row.paymentStatus,
-          });
-          const isPaid = state === "paid";
-          const paidPeriod = resolveInstallmentPaidPeriod({
-            paidDate: row.paidDate,
-            isPaid,
-            installmentNumber: idx + 1,
-          });
-          return {
-            dealId: parsed.dealId,
-            installmentNumber: idx + 1,
-            label: row.label || `Instalment ${idx + 1}`,
-            amount: amt,
-            grossPremium: amt,
-            // Pro-rata share of the deal's net premium (never the paid amount).
-            netPremium: netShares[idx] ?? "0.00",
-            loading: prev?.loading ?? "0",
-            commission: prev?.commission ?? "0",
-            commissionPercentage: prev?.commissionPercentage ?? existingDeal.commissionPercentage,
-            marketingBudget: prev?.marketingBudget ?? "0",
-            marketingPercentage:
-              prev?.marketingPercentage ?? existingDeal.marketingBudgetPercentage,
-            b2bCommission: prev?.b2bCommission ?? "0",
-            b2bCommissionType: prev?.b2bCommissionType ?? "fixed",
-            b2bCommissionPercentage: prev?.b2bCommissionPercentage ?? "0",
-            b2bTakerName: prev?.b2bTakerName ?? existingDeal.b2bTakerName,
-            underwrittenAmount: underwrittenShares[idx] ?? prev?.underwrittenAmount ?? "0",
-            paidAmount: paidAmtDec.toFixed(2),
-            paymentStatus: state,
-            collectionStatus: state,
-            dueDate: row.dueDate || null,
-            paidDate: paidPeriod.paidDate,
-            // `undefined` means "row did not carry the field" (e.g. an older
-            // client), whereas "" is the user clearing it.
-            paymentMode: mergeInstallmentEvidence(row.paymentMode, prev?.paymentMode),
-            transactionReference: mergeInstallmentEvidence(
-              row.transactionReference,
-              prev?.transactionReference,
-            ),
-            paymentReference: mergeInstallmentEvidence(
-              row.paymentReference,
-              prev?.paymentReference,
-            ),
-            receiptUrl: mergeInstallmentEvidence(row.receiptUrl, prev?.receiptUrl),
-            paymentRemarks: mergeInstallmentEvidence(row.paymentRemarks, prev?.paymentRemarks),
-            taggedMonth: row.taggedMonth ?? paidPeriod.taggedMonth,
-            taggedYear: row.taggedYear ?? paidPeriod.taggedYear,
-            createdBy: scope.profileId,
-          };
-        }),
-      );
+      await tx.insert(dealInstallments).values(preparedRows);
     });
 
     if (underwrittenDec && parsed.installments.length > 0) {
       await db
         .update(deals)
         .set({ underwrittenPremium: underwrittenDec.toFixed(2), updatedAt: new Date() })
+        .where(eq(deals.id, parsed.dealId));
+    }
+
+    // Roll the saved plan up to the deal header so Gross/Net/commission always
+    // describe the same figures the installments carry. A uniform rate (e.g.
+    // 21% on every row) rolls up to exactly that rate.
+    if (preparedRows.length > 0) {
+      const totals = preparedRows.reduce(
+        (acc, r) => ({
+          gross: acc.gross.plus(r.grossPremium),
+          net: acc.net.plus(r.netPremium),
+          loading: acc.loading.plus(r.loading),
+          b2b: acc.b2b.plus(r.b2bCommission),
+          comm: acc.comm.plus(r.commission),
+          mkt: acc.mkt.plus(r.marketingBudget),
+        }),
+        {
+          gross: new Decimal(0),
+          net: new Decimal(0),
+          loading: new Decimal(0),
+          b2b: new Decimal(0),
+          comm: new Decimal(0),
+          mkt: new Decimal(0),
+        },
+      );
+      await db
+        .update(deals)
+        .set({
+          grossPremium: totals.gross.toFixed(2),
+          netPremium: totals.net.toFixed(2),
+          loading: totals.loading.toFixed(2),
+          b2bCommission: totals.b2b.toFixed(2),
+          commissionPercentage: totals.gross.gt(0)
+            ? totals.comm.div(totals.gross).times(100).toFixed(4)
+            : dealCommPct.toFixed(4),
+          marketingBudgetPercentage: totals.gross.gt(0)
+            ? totals.mkt.div(totals.gross).times(100).toFixed(4)
+            : dealMktPct.toFixed(4),
+          updatedAt: new Date(),
+        })
         .where(eq(deals.id, parsed.dealId));
     }
 

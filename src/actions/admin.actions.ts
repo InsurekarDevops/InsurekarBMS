@@ -673,6 +673,7 @@ export async function updateUserAction(input: {
         await tx.delete(userPermissions).where(eq(userPermissions.userId, parsed.userId));
         await tx.insert(permissionAuditLog).values({
           targetUserId: parsed.userId,
+          userAffected: parsed.userId,
           changedBy: session.profileId,
           changeType: "permissions_reset_on_role_change",
           details: { role: parsed.role },

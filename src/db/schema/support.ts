@@ -102,6 +102,7 @@ export const userPermissions = pgTable("user_permissions", {
 export const permissionAuditLog = pgTable("permission_audit_log", {
   id: uuid("id").primaryKey().defaultRandom(),
   targetUserId: uuid("target_user_id").notNull(),
+  userAffected: uuid("user_affected").notNull(),
   changedBy: uuid("changed_by"),
   changeType: text("change_type").notNull(),
   details: jsonb("details"),

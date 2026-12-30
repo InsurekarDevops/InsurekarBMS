@@ -78,6 +78,7 @@ export async function upsertUserPermissionAction(input: z.infer<typeof UpsertPer
 
       await tx.insert(permissionAuditLog).values({
         targetUserId: parsed.userId,
+        userAffected: parsed.userId,
         changedBy: session.profileId,
         changeType: "permission_updated",
         details: { permKey: parsed.permKey, level: parsed.level },

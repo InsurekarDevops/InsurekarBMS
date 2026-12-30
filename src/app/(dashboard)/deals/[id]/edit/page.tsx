@@ -4,6 +4,7 @@ import { db } from "@/db";
 import {
   appSettings,
   clients,
+  dealInstallments,
   dealStages,
   deals,
   insuranceCompanies,
@@ -46,6 +47,11 @@ export default async function EditDealPage({
   }
 
   // Load sequentially so Supavisor (transaction pooler) reuses one connection.
+  const installmentRows = await db
+    .select()
+    .from(dealInstallments)
+    .where(eq(dealInstallments.dealId, deal.id))
+    .orderBy(asc(dealInstallments.installmentNumber));
   const clientRows = await db.select().from(clients).where(isNull(clients.deletedAt)).orderBy(asc(clients.companyName));
   const companyRows = await db
     .select()
@@ -129,6 +135,7 @@ export default async function EditDealPage({
         loading: String(deal.loading ?? "0"),
         b2bCommissionType: deal.b2bCommissionType === "percentage" ? "percentage" : "fixed",
         b2bCommission: String(deal.b2bCommission ?? "0"),
+        b2bCommissionPercentage: String(deal.b2bCommissionPercentage ?? "0"),
         b2bTakerName: deal.b2bTakerName ?? "",
         paymentDestination:
           deal.paymentDestination === "insurance_company" ? "insurance_company" : "company",
@@ -136,9 +143,48 @@ export default async function EditDealPage({
         paymentReceiveDate: toDateInput(deal.paymentReceiveDate),
         transactionReference: deal.transactionReference ?? "",
         paymentRemarks: deal.paymentRemarks ?? "",
+        taggedMonth: deal.taggedMonth ?? null,
+        taggedYear: deal.taggedYear ?? null,
         lostReason: deal.lostReason ?? "",
         city: deal.city ?? "",
         notes: deal.notes ?? "",
+        installments: installmentRows.map((i) => ({
+          id: i.id,
+          label: i.label ?? undefined,
+          dueDate: toDateInput(i.dueDate) ?? "",
+          amount: String(i.amount ?? "0"),
+          grossPremium: String(i.grossPremium ?? "0"),
+          netPremium: String(i.netPremium ?? "0"),
+          underwrittenAmount: String(i.underwrittenAmount ?? "0"),
+          commissionPercentage: String(i.commissionPercentage ?? "0"),
+          marketingBudgetPercentage: String(i.marketingPercentage ?? "0"),
+          loading: String(i.loading ?? "0"),
+          b2bCommission: String(i.b2bCommission ?? "0"),
+          b2bCommissionType:
+            i.b2bCommissionType === "percentage" ? ("percentage" as const) : ("fixed" as const),
+          b2bCommissionPercentage: String(i.b2bCommissionPercentage ?? "0"),
+          b2bTakerName: i.b2bTakerName ?? "",
+          paidDate: toDateInput(i.paidDate) ?? "",
+          paidAmount: String(i.paidAmount ?? "0"),
+          paymentStatus:
+            i.paymentStatus === "paid"
+              ? ("paid" as const)
+              : i.paymentStatus === "partial"
+                ? ("partial" as const)
+                : i.paymentStatus === "overdue"
+                  ? ("overdue" as const)
+                  : ("due" as const),
+          paymentDestination:
+            i.paymentDestination === "insurance_company"
+              ? ("insurance_company" as const)
+              : ("company" as const),
+          paymentMode: i.paymentMode ?? "",
+          transactionReference: i.transactionReference ?? "",
+          paymentRemarks: i.paymentRemarks ?? "",
+          taggedMonth: i.taggedMonth ?? null,
+          taggedYear: i.taggedYear ?? null,
+          receiptUrl: i.receiptUrl ?? "",
+        })),
       }}
       clientOptions={clientRows.map((c) => ({
         value: c.id,
