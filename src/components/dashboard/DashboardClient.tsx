@@ -188,7 +188,7 @@ export function DashboardClient({
   const [filterMode, setFilterMode] = useState<FilterMode>(role === "do" ? "my_personal" : "all");
   const [selectedDoId, setSelectedDoId] = useState<string>("");
   const [periodMode, setPeriodMode] = useState<"month" | "quarter" | "year">("year");
-  const [selectedYear, setSelectedYear] = useState<string>("all");
+  const [selectedYear, setSelectedYear] = useState<string>(() => String(new Date().getFullYear()));
   const [showAllReminders, setShowAllReminders] = useState(false);
   const [isRefreshing, startRefresh] = useTransition();
   const [selectedMonth, setSelectedMonth] = useState<string>("all");
@@ -214,9 +214,10 @@ export function DashboardClient({
   }, [installments]);
 
   const yearOptions = useMemo<SearchableOption[]>(() => {
-    const years = new Set<string>();
+    const years = new Set<string>([String(new Date().getFullYear())]);
     for (const d of deals) {
       years.add(String(new Date(d.createdAt).getFullYear()));
+      if (d.taggedYear) years.add(String(d.taggedYear));
     }
     return [
       { value: "all", label: "All Years" },
@@ -1442,7 +1443,7 @@ export function DashboardClient({
                     const yr = t.periodMonth.slice(0, 4);
                     const mo = Number(t.periodMonth.slice(5, 7));
                     if (selectedYear !== "all" && yr !== selectedYear) continue;
-                    if (periodMode === "month" && selectedMonth !== "all" && mo !== Number(selectedMonth)) {
+                    if (periodMode === "month" && selectedMonth !== "all" && mo !== Number(selectedMonth) + 1) {
                       continue;
                     }
                     if (periodMode === "quarter" && selectedQuarter !== "all") {
