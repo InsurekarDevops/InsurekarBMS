@@ -64,7 +64,9 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
 
   const canSeeHistory = scope.role === "admin" || scope.role === "management";
 
-  const [stages, companies, types, sources] = await Promise.all([
+  // Run in small batches (<= 2 concurrent queries) so Supavisor transaction
+  // pooling never stalls or times out on a large parallel connection burst.
+  const [stages, companies] = await Promise.all([
     db
       .select({
         id: dealStages.id,
@@ -79,6 +81,8 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       .from(insuranceCompanies)
       .where(eq(insuranceCompanies.active, true))
       .orderBy(asc(insuranceCompanies.name)),
+  ]);
+  const [types, sources] = await Promise.all([
     db
       .select({ id: insuranceTypes.id, name: insuranceTypes.name })
       .from(insuranceTypes)
@@ -91,7 +95,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       .orderBy(asc(leadSources.name)),
   ]);
 
-  const [teamRows, profileRows, instRows, clientRow] = await Promise.all([
+  const [teamRows, profileRows] = await Promise.all([
     db.select({ id: teams.id, name: teams.name }).from(teams).orderBy(asc(teams.name)),
     db
       .select({
@@ -101,6 +105,8 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       })
       .from(profiles)
       .orderBy(asc(profiles.fullName)),
+  ]);
+  const [instRows, clientRow] = await Promise.all([
     db
       .select({
         id: dealInstallments.id,
@@ -145,7 +151,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       : Promise.resolve(null),
   ]);
 
-  const [historyRows, taskRows, ticketRows, documentRows] = await Promise.all([
+  const [historyRows, taskRows] = await Promise.all([
     canSeeHistory
       ? db
           .select({
@@ -173,6 +179,8 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       .from(tasks)
       .where(eq(tasks.dealId, deal.id))
       .orderBy(desc(tasks.createdAt)),
+  ]);
+  const [ticketRows, documentRows] = await Promise.all([
     db
       .select({
         id: tickets.id,
@@ -203,18 +211,7 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
   const canTrackPosting =
     scope.role === "admin" || scope.role === "management";
 
-  // These six reads are independent, so they run together instead of stacking
-  // six round-trips. The travel sub-reads depend on the posting id and follow.
-  const [
-    travelRowItems,
-    postingStatusRow,
-    policyItems,
-    invoiceItems,
-    remarkRows,
-    emailRows,
-    transferRows,
-    legacyTransferRows,
-  ] = await Promise.all([
+  const [travelRowItems, postingStatusRow] = await Promise.all([
     travelPostingRow
       ? db
           .select()
@@ -222,13 +219,13 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
           .where(eq(travelPostingRows.postingId, travelPostingRow.id))
           .orderBy(asc(travelPostingRows.createdAt))
       : Promise.resolve([] as (typeof travelPostingRows.$inferSelect)[]),
-    // Delivery tracking is Admin/Management only, so it is not even queried for
-    // anyone else (the table's policies are the second line of defence).
     travelPostingRow && canTrackPosting
       ? db.query.travelPostingDeliveryStatus.findFirst({
           where: eq(travelPostingDeliveryStatus.postingId, travelPostingRow.id),
         })
       : Promise.resolve(undefined),
+  ]);
+  const [policyItems, invoiceItems] = await Promise.all([
     db
       .select()
       .from(dealPolicies)
@@ -239,6 +236,8 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       .from(invoices)
       .where(eq(invoices.dealId, deal.id))
       .orderBy(desc(invoices.createdAt)),
+  ]);
+  const [remarkRows, emailRows] = await Promise.all([
     db
       .select()
       .from(dealStageRemarks)
@@ -250,6 +249,8 @@ export default async function DealDetailPage({ params }: { params: Promise<{ id:
       .where(eq(emailHistory.dealId, deal.id))
       .orderBy(desc(emailHistory.createdAt))
       .limit(50),
+  ]);
+  const [transferRows, legacyTransferRows] = await Promise.all([
     db
       .select()
       .from(travelTransfers)
