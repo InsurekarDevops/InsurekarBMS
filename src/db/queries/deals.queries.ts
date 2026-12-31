@@ -103,17 +103,49 @@ export function buildDealFilterWhere(filters: DealListFilters): SQL | undefined 
   if (filters.insuranceTypeId) parts.push(eq(deals.insuranceTypeId, filters.insuranceTypeId));
 
   if (filters.month) {
-    // Deal Date is the booking month the user picks at deal creation; older
-    // rows without one fall back to their creation date in Karachi (UTC+5).
+    // Tag Month is authoritative, matching Dashboard routing:
+    //   * deals with paid instalments match the instalment rows' tags
+    //     (falling back to the row paid date for legacy untagged rows);
+    //   * otherwise the deal header tag wins; only when no tag exists do we
+    //     fall back to payment/Won/booking/creation dates.
     const [year, month] = filters.month.split("-").map(Number);
     const nextMonth =
       month === 12
         ? `${year + 1}-01-01`
         : `${year}-${String(month + 1).padStart(2, "0")}-01`;
-    const dealMonth = sql`coalesce(${deals.paymentReceiveDate}, ${deals.wonDate}, ${deals.dealDate}, (${deals.createdAt} at time zone 'Asia/Karachi')::date)`;
+    const paidRowExists = sql`exists (
+      select 1 from public.deal_installments i
+      where i.deal_id = ${deals.id}
+        and i.deleted_at is null
+        and (i.payment_status = 'paid' or coalesce(i.paid_amount, 0) > 0)
+    )`;
+    const paidRowMatches = sql`exists (
+      select 1 from public.deal_installments i
+      where i.deal_id = ${deals.id}
+        and i.deleted_at is null
+        and (i.payment_status = 'paid' or coalesce(i.paid_amount, 0) > 0)
+        and (
+          (i.tagged_year = ${year} and i.tagged_month = ${month})
+          or (
+            (i.tagged_year is null or i.tagged_month is null)
+            and i.paid_date is not null
+            and extract(year from i.paid_date)::int = ${year}
+            and extract(month from i.paid_date)::int = ${month}
+          )
+        )
+    )`;
+    const headerTagMatches = sql`(${deals.taggedYear} = ${year} and ${deals.taggedMonth} = ${month})`;
+    const headerTagMissing = sql`(${deals.taggedYear} is null or ${deals.taggedMonth} is null)`;
+    const fallbackMonth = sql`coalesce(${deals.paymentReceiveDate}, ${deals.wonDate}, ${deals.dealDate}, (${deals.createdAt} at time zone 'Asia/Karachi')::date)`;
+    const fallbackMatches = sql`(${fallbackMonth} >= ${`${filters.month}-01`}::date and ${fallbackMonth} < ${nextMonth}::date)`;
     parts.push(
-      sql`${dealMonth} >= ${`${filters.month}-01`}::date`,
-      sql`${dealMonth} < ${nextMonth}::date`,
+      sql`(
+        (${paidRowExists} and ${paidRowMatches})
+        or (
+          not (${paidRowExists})
+          and (${headerTagMatches} or (${headerTagMissing} and ${fallbackMatches}))
+        )
+      )`,
     );
   }
 

@@ -59,7 +59,7 @@ import {
 import { uploadDocumentToR2 } from "@/lib/r2-client";
 import { fmtDate, fmtPKR } from "@/lib/format";
 import { isValidMoneyAmount, normalizeMoneyForSubmit } from "@/lib/money";
-import { formatTaggedPeriod } from "@/lib/tagged-period";
+import { deriveTaggedPeriod, formatStoredTaggedPeriod } from "@/lib/tagged-period";
 import { todayInKarachi } from "@/lib/notifications";
 import { calculateDealFinancials } from "@/lib/calc";
 import {
@@ -71,8 +71,15 @@ import type { UserRole } from "@/lib/rbac";
 /** Free-text payment modes; the accounting mapper matches on these keywords. */
 const PAYMENT_METHOD_OPTIONS = ["Bank Transfer", "IBFT", "Cheque", "Cash", "Online", "Other"];
 
-function formatRowTaggedMonth(paidDate: string, status: string): string {
-  return status === "paid" ? formatTaggedPeriod(paidDate) : "—";
+function formatRowTaggedMonth(row: {
+  paidDate?: string | null;
+  paymentStatus: string;
+  taggedMonth?: number | null;
+  taggedYear?: number | null;
+}): string {
+  return row.paymentStatus === "paid"
+    ? formatStoredTaggedPeriod(row.taggedMonth, row.taggedYear, row.paidDate)
+    : "—";
 }
 
 function toDec(val: string | number | null | undefined): Decimal {
@@ -136,6 +143,9 @@ interface DealInfo {
   paymentDestination?: "company" | "insurance_company" | null;
   paymentMode?: string | null;
   paymentReceiveDate?: string | null;
+  taggedMonth?: number | null;
+  taggedYear?: number | null;
+  taggedManually?: boolean;
   transactionReference?: string | null;
   paymentRemarks?: string | null;
   isWon?: boolean;
@@ -165,6 +175,7 @@ interface InstalmentRow {
   paymentStatus: string;
   taggedMonth: number | null;
   taggedYear: number | null;
+  taggedManually?: boolean;
   /** Collection evidence recorded with the instalment. */
   paymentMode: string | null;
   transactionReference: string | null;
@@ -178,6 +189,7 @@ interface EditableInstalment {
   label: string;
   taggedMonth?: number | null;
   taggedYear?: number | null;
+  taggedManually?: boolean;
   dueDate: string;
   amount: string;
   grossPremium: string;
@@ -377,6 +389,7 @@ export function DealDetailClient({
       label: i.label || `Instalment ${i.installmentNumber}`,
       taggedMonth: i.taggedMonth ?? null,
       taggedYear: i.taggedYear ?? null,
+      taggedManually: i.taggedManually ?? false,
       dueDate: i.dueDate ?? "",
       amount: String(Number(i.amount) > 0 ? i.amount : i.grossPremium || "0"),
       grossPremium: String(i.grossPremium ?? i.amount ?? "0"),
@@ -421,7 +434,11 @@ export function DealDetailClient({
       : "company") as "company" | "insurance_company",
     paymentMode: deal.paymentMode ?? "",
     paymentReceiveDate: deal.paymentReceiveDate ?? "",
-    tagMonth: (deal.paymentReceiveDate ?? "").slice(0, 7),
+    tagMonth:
+      deal.taggedYear && deal.taggedMonth
+        ? `${deal.taggedYear}-${String(deal.taggedMonth).padStart(2, "0")}`
+        : (deal.paymentReceiveDate ?? "").slice(0, 7),
+    tagMonthManual: Boolean(deal.taggedManually),
     transactionReference: deal.transactionReference ?? "",
     paymentRemarks: deal.paymentRemarks ?? "",
   });
@@ -437,6 +454,7 @@ export function DealDetailClient({
       paymentReceiveDate: payForm.paymentReceiveDate || null,
       taggedYear: payForm.tagMonth ? Number(payForm.tagMonth.slice(0, 4)) : null,
       taggedMonth: payForm.tagMonth ? Number(payForm.tagMonth.slice(5, 7)) : null,
+      taggedManually: Boolean(payForm.tagMonth) && payForm.tagMonthManual,
       transactionReference: payForm.transactionReference || null,
       paymentRemarks: payForm.paymentRemarks || null,
     });
@@ -572,6 +590,7 @@ export function DealDetailClient({
       paymentStatus: r.paymentStatus,
       taggedMonth: r.taggedMonth ?? null,
       taggedYear: r.taggedYear ?? null,
+      taggedManually: r.taggedManually ?? false,
       paymentMode: r.paymentMode.trim() || null,
       transactionReference: r.transactionReference.trim() || null,
       paymentReference: r.paymentReference.trim() || null,
@@ -804,7 +823,11 @@ export function DealDetailClient({
                     setPayForm((p) => ({
                       ...p,
                       paymentReceiveDate: next,
-                      tagMonth: next && next.length >= 7 ? next.slice(0, 7) : p.tagMonth,
+                      tagMonth: p.tagMonthManual
+                        ? p.tagMonth
+                        : next && next.length >= 7
+                          ? next.slice(0, 7)
+                          : p.tagMonth,
                     }));
                   }}
                 />
@@ -816,7 +839,13 @@ export function DealDetailClient({
                 <Input
                   type="month"
                   value={payForm.tagMonth}
-                  onChange={(e) => setPayForm((p) => ({ ...p, tagMonth: e.target.value }))}
+                  onChange={(e) =>
+                    setPayForm((p) => ({
+                      ...p,
+                      tagMonth: e.target.value,
+                      tagMonthManual: Boolean(e.target.value),
+                    }))
+                  }
                 />
               </div>
               <div className="space-y-1.5">
@@ -908,7 +937,11 @@ export function DealDetailClient({
               <InfoPair label="Payment Date" value={fmtDate(deal.paymentReceiveDate)} />
               <InfoPair
                 label="Tagged Month"
-                value={formatTaggedPeriod(deal.paymentReceiveDate)}
+                value={formatStoredTaggedPeriod(
+                  deal.taggedMonth,
+                  deal.taggedYear,
+                  deal.paymentReceiveDate,
+                )}
               />
               <InfoPair label="Transaction Reference" value={deal.transactionReference || "—"} />
               <InfoPair label="City" value={deal.city || "—"} />
@@ -1112,10 +1145,9 @@ export function DealDetailClient({
                                   ? {
                                       ...item,
                                       paidDate: d,
-                                      taggedYear:
-                                        d && d.length >= 7 ? Number(d.slice(0, 4)) : item.taggedYear,
-                                      taggedMonth:
-                                        d && d.length >= 7 ? Number(d.slice(5, 7)) : item.taggedMonth,
+                                      ...(item.taggedManually
+                                        ? {}
+                                        : deriveTaggedPeriod(d)),
                                     }
                                   : item,
                               ),
@@ -1124,7 +1156,7 @@ export function DealDetailClient({
                         />
                       </td>
                       <td className="py-3 px-3 text-muted-foreground whitespace-nowrap">
-                        {formatRowTaggedMonth(row.paidDate, row.paymentStatus)}
+                        {formatRowTaggedMonth(row)}
                       </td>
                       <td className="py-3 px-3 min-w-[160px]">
                         <MoneyInput
@@ -1309,9 +1341,14 @@ export function DealDetailClient({
                                     updateRowField(idx, {
                                       taggedYear: Number(v.slice(0, 4)),
                                       taggedMonth: Number(v.slice(5, 7)),
+                                      taggedManually: true,
                                     });
                                   } else {
-                                    updateRowField(idx, { taggedYear: null, taggedMonth: null });
+                                    updateRowField(idx, {
+                                      taggedYear: null,
+                                      taggedMonth: null,
+                                      taggedManually: false,
+                                    });
                                   }
                                 }}
                               />

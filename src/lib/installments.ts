@@ -185,6 +185,63 @@ export function resolveInstallmentPaidPeriod(input: {
 }
 
 /**
+ * Resolves the tag stored on an instalment row.
+ *
+ * A tag explicitly chosen by the user is authoritative and marked
+ * `taggedManually`; an untouched tag is derived from the paid date so it keeps
+ * following payment-date corrections. Unpaid/partial rows are never tagged.
+ */
+export function resolveInstallmentTag(input: {
+  isPaid: boolean;
+  /** Tag derived from the paid date (null when unpaid). */
+  derived: TaggedPeriod;
+  taggedMonth?: number | null;
+  taggedYear?: number | null;
+  taggedManually?: boolean | null;
+  /** Previously stored row tag, used when an older client omits the flag. */
+  previous?: {
+    taggedMonth?: number | null;
+    taggedYear?: number | null;
+    taggedManually?: boolean | null;
+  } | null;
+}): TaggedPeriod & { taggedManually: boolean } {
+  if (!input.isPaid) {
+    return { taggedMonth: null, taggedYear: null, taggedManually: false };
+  }
+  const hasExplicit =
+    input.taggedMonth !== undefined &&
+    input.taggedMonth !== null &&
+    input.taggedYear !== undefined &&
+    input.taggedYear !== null;
+  if (!hasExplicit) {
+    return { ...input.derived, taggedManually: false };
+  }
+
+  let manual: boolean;
+  if (typeof input.taggedManually === "boolean") {
+    manual = input.taggedManually;
+  } else if (input.previous?.taggedManually === true) {
+    manual = true;
+  } else {
+    // Older callers did not send the flag. Treat a submitted tag that differs
+    // from the paid-date month as an intentional manual override, but keep
+    // same-month tags auto-updating when the paid date changes.
+    manual =
+      input.taggedMonth !== input.derived.taggedMonth ||
+      input.taggedYear !== input.derived.taggedYear;
+  }
+
+  if (!manual) {
+    return { ...input.derived, taggedManually: false };
+  }
+  return {
+    taggedMonth: input.taggedMonth as number,
+    taggedYear: input.taggedYear as number,
+    taggedManually: true,
+  };
+}
+
+/**
  * The latest paid date in the plan (YYYY-MM-DD), used as the collection date
  * when the plan is settled automatically. Falls back to `null`.
  */

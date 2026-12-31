@@ -26,6 +26,12 @@ import {
   projectPaidInstallmentSlices,
 } from "@/lib/installments";
 import {
+  dealMatchesSelectedPeriod,
+  isAllDatesSelection,
+  matchesSelectedTagPeriod,
+  type TagPeriodSelection,
+} from "@/lib/tag-routing";
+import {
   DashboardCharts,
   type InsurerChartPoint,
   type MonthlyChartPoint,
@@ -264,45 +270,15 @@ export function DashboardClient({
     return { type: "all" };
   }, [role, selectedUserId, currentUserId]);
 
-  const matchesSelectedPeriod = useMemo(() => {
-    const isAllDates =
-      selectedYear === "all" &&
-      (periodMode === "quarter" ? selectedQuarter === "all" : selectedMonth === "all");
-
-    return (
-      taggedYear: number | null | undefined,
-      taggedMonth: number | null | undefined,
-      fallbackDateStr: string | null | undefined,
-    ): boolean => {
-      if (isAllDates) return true;
-      let y: number | null = taggedYear ?? null;
-      let m: number | null = taggedMonth ?? null; // 1..12
-      if (!y || !m) {
-        if (!fallbackDateStr) return false;
-        const iso = fallbackDateStr.slice(0, 10);
-        if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) {
-          y = y ?? Number(iso.slice(0, 4));
-          m = m ?? Number(iso.slice(5, 7));
-        } else {
-          const dt = new Date(fallbackDateStr);
-          if (Number.isNaN(dt.getTime())) return false;
-          y = y ?? dt.getFullYear();
-          m = m ?? dt.getMonth() + 1;
-        }
-      }
-      if (selectedYear !== "all" && String(y) !== selectedYear) {
-        return false;
-      }
-      if (periodMode === "quarter" && selectedQuarter !== "all") {
-        const q = Math.ceil(m / 3);
-        if (`Q${q}` !== selectedQuarter) return false;
-      } else if (periodMode !== "quarter" && selectedMonth !== "all") {
-        // selectedMonth is 0-indexed ("0" = Jan .. "11" = Dec)
-        if (String(m - 1) !== selectedMonth) return false;
-      }
-      return true;
-    };
-  }, [selectedYear, selectedMonth, periodMode, selectedQuarter]);
+  const periodSelection = useMemo<TagPeriodSelection>(
+    () => ({
+      periodMode: periodMode === "quarter" ? "quarter" : "month",
+      selectedYear,
+      selectedMonth,
+      selectedQuarter,
+    }),
+    [periodMode, selectedYear, selectedMonth, selectedQuarter],
+  );
 
   const filteredDeals = useMemo(() => {
     const instMap = new Map<string, FinancialInstallmentInput[]>();
@@ -317,51 +293,19 @@ export function DashboardClient({
       if (selectedStageId !== "all" && d.stageId !== selectedStageId) {
         return false;
       }
-      if (
-        selectedYear === "all" &&
-        (periodMode === "quarter" ? selectedQuarter === "all" : selectedMonth === "all")
-      ) {
+      if (isAllDatesSelection(periodSelection)) {
         return true;
       }
       const dealInsts = instMap.get(d.id) ?? [];
-      // For installment deals, only paid/partial installments count, and each
-      // installment is matched to its own tagged month/year (falling back to paidDate).
-      if (dealInsts.length > 0) {
-        const paidInsts = dealInsts.filter((i) => installmentCollected(i).gt(0));
-        if (paidInsts.length > 0) {
-          return paidInsts.some((i) =>
-            matchesSelectedPeriod(i.taggedYear, i.taggedMonth, i.paidDate),
-          );
-        }
-        // Unpaid installment deal: only show in createdAt period (tagged = 0)
-        return matchesSelectedPeriod(null, null, d.createdAt);
-      }
-      return matchesSelectedPeriod(
-        d.taggedYear,
-        d.taggedMonth,
-        d.paymentReceiveDate || d.createdAt,
-      );
+      return dealMatchesSelectedPeriod(periodSelection, d, dealInsts);
     });
-  }, [
-    deals,
-    installments,
-    productionScope,
-    selectedYear,
-    selectedMonth,
-    periodMode,
-    selectedQuarter,
-    selectedStageId,
-    matchesSelectedPeriod,
-  ]);
+  }, [deals, installments, productionScope, selectedStageId, periodSelection]);
 
   // When a year/month/quarter filter is active, attribute each paid instalment
   // ONLY to the period matching its `taggedYear`/`taggedMonth` (or `paidDate`).
   // Denominator rows remain so the plan ratio is exact (only paid share is tagged).
   const periodInstallmentsMap = useMemo(() => {
-    const isAllDates =
-      selectedYear === "all" &&
-      (periodMode === "quarter" ? selectedQuarter === "all" : selectedMonth === "all");
-    if (isAllDates) return installmentsMap;
+    if (isAllDatesSelection(periodSelection)) return installmentsMap;
 
     const scoped = new Map<string, FinancialInstallmentInput[]>();
     for (const [dealId, rows] of installmentsMap.entries()) {
@@ -369,14 +313,19 @@ export function DashboardClient({
         dealId,
         rows.map((inst) =>
           installmentCollected(inst).gt(0) &&
-          matchesSelectedPeriod(inst.taggedYear, inst.taggedMonth, inst.paidDate)
+          matchesSelectedTagPeriod(
+            periodSelection,
+            inst.taggedYear,
+            inst.taggedMonth,
+            inst.paidDate,
+          )
             ? inst
             : { ...inst, paidAmount: "0", paymentStatus: "due" },
         ),
       );
     }
     return scoped;
-  }, [installmentsMap, selectedYear, selectedMonth, periodMode, selectedQuarter, matchesSelectedPeriod]);
+  }, [installmentsMap, periodSelection]);
 
   const metrics = useMemo(
     () =>
@@ -739,7 +688,10 @@ export function DashboardClient({
               { header: "Created At", key: "createdAt", width: 14 },
             ]}
             rows={filteredDeals.flatMap((d) => {
-              const monthSrc = String(d.paymentReceiveDate || d.createdAt || "").slice(0, 10);
+              const monthSrc =
+                d.taggedYear && d.taggedMonth
+                  ? `${d.taggedYear}-${String(d.taggedMonth).padStart(2, "0")}-01`
+                  : String(d.paymentReceiveDate || d.createdAt || "").slice(0, 10);
               const monthMatch = monthSrc.match(/^(\d{4})-(\d{2})/);
               const dealMonth = monthMatch
                 ? new Date(Number(monthMatch[1]), Number(monthMatch[2]) - 1, 1).toLocaleString(

@@ -53,9 +53,10 @@ import {
   latestCollectionEvidence,
   planCollectedTotal,
   resolveInstallmentPaidPeriod,
+  resolveInstallmentTag,
   resolvePaidAmount,
 } from "@/lib/installments";
-import { normalizeTaggedDate } from "@/lib/tagged-period";
+import { deriveTaggedPeriod, normalizeTaggedDate } from "@/lib/tagged-period";
 import { getDealCorrectionField, isCorrectableDealField } from "@/lib/deal-correction";
 import { toDateInput } from "@/lib/format";
 import {
@@ -104,6 +105,7 @@ const CustomInstallmentSchema = z.object({
   paymentRemarks: z.string().trim().optional().nullable(),
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
+  taggedManually: z.boolean().optional().nullable(),
 });
 
 const TravelPolicySchema = z.object({
@@ -208,6 +210,7 @@ const CreateDealSchema = z.object({
   paymentRemarks: z.string().trim().optional().nullable(),
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
+  taggedManually: z.boolean().optional().nullable(),
 
   // Payment schedule (auto or custom)
   customInstallments: z.array(CustomInstallmentSchema).optional(),
@@ -581,6 +584,9 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
             paymentReceiveDate: parsed.paymentReceiveDate ?? null,
             taggedMonth: parsed.taggedMonth ?? null,
             taggedYear: parsed.taggedYear ?? null,
+            taggedManually:
+              parsed.taggedManually ??
+              (parsed.taggedMonth != null && parsed.taggedYear != null),
             transactionReference: parsed.transactionReference ?? null,
             paymentRemarks: parsed.paymentRemarks ?? null,
             wonDate: targetStage.isWon
@@ -623,6 +629,9 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
           const grossShares = allocateProRata(planAmounts, grossPremium.toFixed(2));
           const defaultCommPct = new Decimal(commissionPct.toFixed(4));
           const defaultMktPct = new Decimal(parsed.marketingBudgetPercentage || "0");
+          const headerTagManually =
+            parsed.taggedManually ??
+            (parsed.taggedMonth != null && parsed.taggedYear != null);
 
           const installmentValues = schedule.map((inst, idx) => {
             const supplied = parsed.customInstallments?.[idx];
@@ -653,6 +662,22 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               paidDate: paidDateInput,
               isPaid,
               installmentNumber: idx + 1,
+            });
+            const suppliedTagged =
+              supplied?.taggedMonth !== undefined && supplied?.taggedMonth !== null;
+            const rowTag = resolveInstallmentTag({
+              isPaid,
+              derived: {
+                taggedMonth: paidPeriod.taggedMonth,
+                taggedYear: paidPeriod.taggedYear,
+              },
+              taggedMonth: supplied?.taggedMonth ?? (schedule.length === 1 ? parsed.taggedMonth : null),
+              taggedYear: supplied?.taggedYear ?? (schedule.length === 1 ? parsed.taggedYear : null),
+              taggedManually: suppliedTagged
+                ? supplied?.taggedManually
+                : schedule.length === 1
+                  ? headerTagManually
+                  : false,
             });
             const rowAmount = supplied?.amount
               ? new Decimal(supplied.amount)
@@ -720,14 +745,9 @@ export async function createDealAction(input: z.input<typeof CreateDealSchema>) 
               paymentMode: supplied?.paymentMode || null,
               transactionReference: supplied?.transactionReference || null,
               paymentRemarks: supplied?.paymentRemarks || null,
-              taggedMonth:
-                supplied?.taggedMonth ??
-                (schedule.length === 1 ? parsed.taggedMonth : null) ??
-                paidPeriod.taggedMonth,
-              taggedYear:
-                supplied?.taggedYear ??
-                (schedule.length === 1 ? parsed.taggedYear : null) ??
-                paidPeriod.taggedYear,
+              taggedMonth: rowTag.taggedMonth,
+              taggedYear: rowTag.taggedYear,
+              taggedManually: rowTag.taggedManually,
             };
           });
 
@@ -1028,6 +1048,7 @@ const UpdateDealStageSchema = z.object({
   paymentRemarks: z.string().trim().optional().nullable(),
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
+  taggedManually: z.boolean().optional().nullable(),
   lostReason: z.string().trim().max(500).optional().nullable(),
   grossPremium: z
     .string()
@@ -1141,6 +1162,32 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
 
       patch.wonDate = wonDate;
       patch.paymentReceiveDate = wonDate;
+
+      // Tag month: an explicit choice survives a Won date change; otherwise
+      // the tag follows the Won/payment date.
+      const suppliedWonTag =
+        parsed.taggedMonth != null && parsed.taggedYear != null
+          ? {
+              taggedMonth: parsed.taggedMonth,
+              taggedYear: parsed.taggedYear,
+              taggedManually: parsed.taggedManually ?? true,
+            }
+          : null;
+      const derivedWonTag = deriveTaggedPeriod(wonDate);
+      if (suppliedWonTag) {
+        patch.taggedMonth = suppliedWonTag.taggedMonth;
+        patch.taggedYear = suppliedWonTag.taggedYear;
+        patch.taggedManually = suppliedWonTag.taggedManually;
+      } else if (existing.taggedManually && existing.taggedMonth && existing.taggedYear) {
+        patch.taggedMonth = existing.taggedMonth;
+        patch.taggedYear = existing.taggedYear;
+        patch.taggedManually = true;
+      } else {
+        patch.taggedMonth = derivedWonTag.taggedMonth;
+        patch.taggedYear = derivedWonTag.taggedYear;
+        patch.taggedManually = false;
+      }
+
       patch.paymentMode = mode;
       patch.paymentDestination =
         parsed.paymentDestination ?? existing.paymentDestination ?? "company";
@@ -1192,6 +1239,51 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
         .select()
         .from(dealInstallments)
         .where(eq(dealInstallments.dealId, parsed.dealId));
+
+      // Keep paid plan rows in step with the Won stage. An explicit Won tag
+      // propagates to every fully paid row; otherwise a row's manual tag wins
+      // and its auto tag follows its paid date. Unpaid rows never carry a tag.
+      for (const row of planRows) {
+        const isPaid = row.paymentStatus === "paid";
+        if (!isPaid) {
+          if (row.taggedMonth != null || row.taggedYear != null || row.taggedManually) {
+            await db
+              .update(dealInstallments)
+              .set({
+                taggedMonth: null,
+                taggedYear: null,
+                taggedManually: false,
+                updatedAt: new Date(),
+              })
+              .where(eq(dealInstallments.id, row.id));
+          }
+          continue;
+        }
+        if (suppliedWonTag) {
+          await db
+            .update(dealInstallments)
+            .set({
+              taggedMonth: suppliedWonTag.taggedMonth,
+              taggedYear: suppliedWonTag.taggedYear,
+              taggedManually: suppliedWonTag.taggedManually,
+              updatedAt: new Date(),
+            })
+            .where(eq(dealInstallments.id, row.id));
+        } else if (row.taggedManually && row.taggedMonth && row.taggedYear) {
+          // preserve the explicit row tag
+        } else {
+          const nextTag = deriveTaggedPeriod(toDateInput(row.paidDate) || wonDate);
+          await db
+            .update(dealInstallments)
+            .set({
+              taggedMonth: nextTag.taggedMonth,
+              taggedYear: nextTag.taggedYear,
+              taggedManually: false,
+              updatedAt: new Date(),
+            })
+            .where(eq(dealInstallments.id, row.id));
+        }
+      }
       const planCollected = planCollectedTotal(planRows);
       if (planCollected.gt(0)) {
         const settlement = await postPlanCollectionToReceivable({
@@ -1404,6 +1496,7 @@ const UpdateDealDetailsSchema = z.object({
   paymentRemarks: z.string().trim().max(1000).optional().nullable(),
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
+  taggedManually: z.boolean().optional().nullable(),
   lostReason: z.string().trim().max(500).optional().nullable(),
   /** Set by the full Edit Deal form: installments are saved right after, so
    *  don't reject a premium change against the old plan rows. */
@@ -1496,6 +1589,44 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
       }
     }
 
+    // Tag month consistency: the deal header edit must also reach the
+    // installment rows that the Dashboard actually routes by. Explicit manual
+    // tags win; otherwise the tag follows the paid/Won date.
+    const receiveDateChanged =
+      parsed.paymentReceiveDate !== undefined &&
+      (parsed.paymentReceiveDate || null) !==
+        (toDateInput(existing.paymentReceiveDate) || null);
+    const effectiveReceiveDate =
+      parsed.paymentReceiveDate !== undefined
+        ? parsed.paymentReceiveDate || null
+        : toDateInput(existing.paymentReceiveDate) || null;
+    let nextTaggedMonth =
+      parsed.taggedMonth !== undefined ? parsed.taggedMonth : existing.taggedMonth;
+    let nextTaggedYear =
+      parsed.taggedYear !== undefined ? parsed.taggedYear : existing.taggedYear;
+    let hasCompleteHeaderTag = nextTaggedMonth != null && nextTaggedYear != null;
+    const requestedTagChanged =
+      nextTaggedMonth !== existing.taggedMonth || nextTaggedYear !== existing.taggedYear;
+    let nextTaggedManually = !hasCompleteHeaderTag
+      ? false
+      : parsed.taggedManually !== undefined
+        ? Boolean(parsed.taggedManually)
+        : requestedTagChanged
+          ? true
+          : Boolean(existing.taggedManually);
+    if (!nextTaggedManually && receiveDateChanged) {
+      // A non-manual header tag always mirrors the payment/Won date.
+      const derived = deriveTaggedPeriod(effectiveReceiveDate);
+      nextTaggedMonth = derived.taggedMonth;
+      nextTaggedYear = derived.taggedYear;
+      hasCompleteHeaderTag = nextTaggedMonth != null && nextTaggedYear != null;
+    }
+    const headerTagChanged =
+      nextTaggedMonth !== existing.taggedMonth ||
+      nextTaggedYear !== existing.taggedYear ||
+      (parsed.taggedManually !== undefined &&
+        Boolean(parsed.taggedManually) !== Boolean(existing.taggedManually));
+
     // Commission/marketing tax, total income, income % and tagged premium are
     // PostgreSQL GENERATED ALWAYS columns. Writing to them raises
     // "column ... can only be updated to DEFAULT", so let the database
@@ -1567,9 +1698,9 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
           parsed.paymentRemarks !== undefined
             ? parsed.paymentRemarks || null
             : existing.paymentRemarks,
-        taggedMonth:
-          parsed.taggedMonth !== undefined ? parsed.taggedMonth : existing.taggedMonth,
-        taggedYear: parsed.taggedYear !== undefined ? parsed.taggedYear : existing.taggedYear,
+        taggedMonth: nextTaggedMonth,
+        taggedYear: nextTaggedYear,
+        taggedManually: nextTaggedManually,
         lostReason:
           parsed.lostReason !== undefined ? parsed.lostReason || null : existing.lostReason,
         notes: parsed.notes !== undefined ? parsed.notes || null : existing.notes,
@@ -1589,6 +1720,64 @@ export async function updateDealDetailsAction(input: z.infer<typeof UpdateDealDe
           updatedAt: new Date(),
         })
         .where(eq(dealInstallments.id, singlePlanRowId.id));
+    }
+
+    if (headerTagChanged || receiveDateChanged) {
+      const planRows = await db
+        .select({
+          id: dealInstallments.id,
+          paymentStatus: dealInstallments.paymentStatus,
+          paidDate: dealInstallments.paidDate,
+          taggedMonth: dealInstallments.taggedMonth,
+          taggedYear: dealInstallments.taggedYear,
+          taggedManually: dealInstallments.taggedManually,
+        })
+        .from(dealInstallments)
+        .where(eq(dealInstallments.dealId, parsed.dealId));
+
+      for (const row of planRows) {
+        const isPaid = row.paymentStatus === "paid";
+        const singleRow = planRows.length === 1;
+        const nextPaidDate =
+          singleRow && isPaid && receiveDateChanged
+            ? parsed.paymentReceiveDate || null
+            : toDateInput(row.paidDate) || null;
+        if (headerTagChanged && isPaid && hasCompleteHeaderTag && nextTaggedManually) {
+          await db
+            .update(dealInstallments)
+            .set({
+              taggedMonth: nextTaggedMonth,
+              taggedYear: nextTaggedYear,
+              taggedManually: true,
+              ...(singleRow ? { paidDate: nextPaidDate } : {}),
+              updatedAt: new Date(),
+            })
+            .where(eq(dealInstallments.id, row.id));
+        } else if (!headerTagChanged && row.taggedManually) {
+          // Only the date changed; an explicit row tag stays authoritative.
+          await db
+            .update(dealInstallments)
+            .set({
+              ...(singleRow && isPaid ? { paidDate: nextPaidDate } : {}),
+              updatedAt: new Date(),
+            })
+            .where(eq(dealInstallments.id, row.id));
+        } else {
+          const derived = isPaid
+            ? deriveTaggedPeriod(nextPaidDate)
+            : { taggedMonth: null, taggedYear: null };
+          await db
+            .update(dealInstallments)
+            .set({
+              taggedMonth: derived.taggedMonth,
+              taggedYear: derived.taggedYear,
+              taggedManually: false,
+              ...(singleRow ? { paidDate: isPaid ? nextPaidDate : row.paidDate } : {}),
+              updatedAt: new Date(),
+            })
+            .where(eq(dealInstallments.id, row.id));
+        }
+      }
     }
 
     // Keep the deal's receivable in step with the corrected premium. Invoices
@@ -1758,6 +1947,7 @@ const SaveInstalmentRowSchema = z.object({
   // date's month/year when not supplied.
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
+  taggedManually: z.boolean().optional().nullable(),
 });
 
 const SaveDealInstallmentsSchema = z.object({
@@ -1850,6 +2040,23 @@ export async function saveDealInstallmentsAction(
         isPaid,
         installmentNumber: idx + 1,
       });
+      const rowTag = resolveInstallmentTag({
+        isPaid,
+        derived: {
+          taggedMonth: paidPeriod.taggedMonth,
+          taggedYear: paidPeriod.taggedYear,
+        },
+        taggedMonth: row.taggedMonth,
+        taggedYear: row.taggedYear,
+        taggedManually: row.taggedManually,
+        previous: prev
+          ? {
+              taggedMonth: prev.taggedMonth,
+              taggedYear: prev.taggedYear,
+              taggedManually: prev.taggedManually,
+            }
+          : null,
+      });
       const grossDec = row.grossPremium
         ? new Decimal(row.grossPremium)
         : newDecimalOrZero(grossShares[idx]);
@@ -1934,8 +2141,9 @@ export async function saveDealInstallmentsAction(
         ),
         receiptUrl: mergeInstallmentEvidence(row.receiptUrl, prev?.receiptUrl),
         paymentRemarks: mergeInstallmentEvidence(row.paymentRemarks, prev?.paymentRemarks),
-        taggedMonth: row.taggedMonth ?? paidPeriod.taggedMonth,
-        taggedYear: row.taggedYear ?? paidPeriod.taggedYear,
+        taggedMonth: rowTag.taggedMonth,
+        taggedYear: rowTag.taggedYear,
+        taggedManually: rowTag.taggedManually,
         createdBy: scope.profileId,
       };
     });
@@ -2004,6 +2212,37 @@ export async function saveDealInstallmentsAction(
       .select()
       .from(dealInstallments)
       .where(eq(dealInstallments.dealId, parsed.dealId));
+
+    // Keep the deal header tag representative of the installment rows so the
+    // Detail page and any header-level consumer never show a stale month.
+    if (savedPlan.length === 1) {
+      const only = savedPlan[0];
+      await db
+        .update(deals)
+        .set({
+          taggedMonth: only.taggedMonth,
+          taggedYear: only.taggedYear,
+          taggedManually: only.taggedManually,
+          updatedAt: new Date(),
+        })
+        .where(eq(deals.id, parsed.dealId));
+    } else if (savedPlan.length > 1) {
+      const latestPaid = savedPlan
+        .filter((r) => r.paymentStatus === "paid" && r.taggedMonth && r.taggedYear)
+        .sort((a, b) => b.installmentNumber - a.installmentNumber)[0];
+      if (latestPaid) {
+        await db
+          .update(deals)
+          .set({
+            taggedMonth: latestPaid.taggedMonth,
+            taggedYear: latestPaid.taggedYear,
+            taggedManually: latestPaid.taggedManually,
+            updatedAt: new Date(),
+          })
+          .where(eq(deals.id, parsed.dealId));
+      }
+    }
+
     const fullyPaid = isPlanFullyPaid(savedPlan);
     // Stage changes and the accounting ledger are Admin/Management territory
     // (`updateDealStageAction` already blocks a Won stage for everyone else), so
@@ -2163,6 +2402,8 @@ export async function saveDealInstallmentsAction(
 
     revalidatePath(`/deals/${parsed.dealId}`);
     revalidatePath("/deals");
+    revalidatePath("/dashboard");
+    revalidateTag("dashboard", { expire: 0 });
     revalidatePath("/accounts/installments");
     return { saved: true, count: parsed.installments.length, won, message };
   });
@@ -2363,6 +2604,7 @@ const EditDealPaymentSchema = z.object({
     .or(z.literal("")),
   taggedMonth: z.number().int().min(1).max(12).optional().nullable(),
   taggedYear: z.number().int().min(2000).max(2100).optional().nullable(),
+  taggedManually: z.boolean().optional().nullable(),
   transactionReference: z.string().trim().max(160).optional().nullable(),
   paymentRemarks: z.string().trim().max(500).optional().nullable(),
 });
@@ -2387,6 +2629,7 @@ export async function editDealPaymentDetailsAction(
         paymentReceiveDate: true,
         taggedMonth: true,
         taggedYear: true,
+        taggedManually: true,
         transactionReference: true,
         paymentRemarks: true,
       },
@@ -2394,6 +2637,24 @@ export async function editDealPaymentDetailsAction(
     if (!existing) throw new Error("Not found: Deal does not exist.");
 
     const nextReceiveDate = parsed.paymentReceiveDate || null;
+    const nextTaggedMonth =
+      parsed.taggedMonth !== undefined ? parsed.taggedMonth : existing.taggedMonth;
+    const nextTaggedYear =
+      parsed.taggedYear !== undefined ? parsed.taggedYear : existing.taggedYear;
+    const hasCompleteTag = nextTaggedMonth != null && nextTaggedYear != null;
+    const dateChanged = (nextReceiveDate ?? null) !== (existing.paymentReceiveDate ?? null);
+    const tagChanged =
+      nextTaggedMonth !== existing.taggedMonth ||
+      nextTaggedYear !== existing.taggedYear ||
+      (parsed.taggedManually !== undefined &&
+        Boolean(parsed.taggedManually) !== Boolean(existing.taggedManually));
+    const nextTaggedManually = !hasCompleteTag
+      ? false
+      : parsed.taggedManually !== undefined
+        ? Boolean(parsed.taggedManually)
+        : tagChanged
+          ? true
+          : Boolean(existing.taggedManually);
 
     await db.transaction(async (tx) => {
       await tx
@@ -2402,13 +2663,67 @@ export async function editDealPaymentDetailsAction(
           paymentDestination: parsed.paymentDestination,
           paymentMode: parsed.paymentMode || null,
           paymentReceiveDate: nextReceiveDate,
-          taggedMonth: parsed.taggedMonth ?? null,
-          taggedYear: parsed.taggedYear ?? null,
+          taggedMonth: nextTaggedMonth,
+          taggedYear: nextTaggedYear,
+          taggedManually: nextTaggedManually,
           transactionReference: parsed.transactionReference || null,
           paymentRemarks: parsed.paymentRemarks || null,
           updatedAt: new Date(),
         })
         .where(eq(deals.id, parsed.dealId));
+
+      // Single-payment deals keep one instalment row; mirror the header tag and
+      // paid date so the Dashboard and Deal Detail agree with the dialog.
+      if (tagChanged || dateChanged) {
+        const planRows = await tx
+          .select({
+            id: dealInstallments.id,
+            paymentStatus: dealInstallments.paymentStatus,
+            paidDate: dealInstallments.paidDate,
+            taggedMonth: dealInstallments.taggedMonth,
+            taggedYear: dealInstallments.taggedYear,
+            taggedManually: dealInstallments.taggedManually,
+          })
+          .from(dealInstallments)
+          .where(eq(dealInstallments.dealId, parsed.dealId));
+        if (planRows.length === 1) {
+          const only = planRows[0];
+          const isPaid = only.paymentStatus === "paid";
+          const nextPaidDate = dateChanged && isPaid ? nextReceiveDate : only.paidDate;
+          if (hasCompleteTag && nextTaggedManually && isPaid) {
+            await tx
+              .update(dealInstallments)
+              .set({
+                taggedMonth: nextTaggedMonth,
+                taggedYear: nextTaggedYear,
+                taggedManually: true,
+                paidDate: nextPaidDate,
+                updatedAt: new Date(),
+              })
+              .where(eq(dealInstallments.id, only.id));
+          } else if (!only.taggedManually || tagChanged) {
+            const derived = isPaid
+              ? deriveTaggedPeriod(toDateInput(nextPaidDate))
+              : { taggedMonth: null, taggedYear: null };
+            await tx
+              .update(dealInstallments)
+              .set({
+                taggedMonth: derived.taggedMonth,
+                taggedYear: derived.taggedYear,
+                taggedManually: false,
+                ...(isPaid ? { paidDate: nextPaidDate } : {}),
+                updatedAt: new Date(),
+              })
+              .where(eq(dealInstallments.id, only.id));
+          } else if (isPaid && dateChanged) {
+            // Explicit row tag survives a paid-date correction.
+            await tx
+              .update(dealInstallments)
+              .set({ paidDate: nextPaidDate, updatedAt: new Date() })
+              .where(eq(dealInstallments.id, only.id));
+          }
+        }
+      }
 
       await tx.insert(accountsAuditLog).values({
         entityType: "deal_payment",
@@ -2422,6 +2737,7 @@ export async function editDealPaymentDetailsAction(
           paymentReceiveDate: existing.paymentReceiveDate,
           taggedMonth: existing.taggedMonth,
           taggedYear: existing.taggedYear,
+          taggedManually: existing.taggedManually,
           transactionReference: existing.transactionReference,
           paymentRemarks: existing.paymentRemarks,
         },
@@ -2430,8 +2746,9 @@ export async function editDealPaymentDetailsAction(
           paymentDestination: parsed.paymentDestination,
           paymentMode: parsed.paymentMode || null,
           paymentReceiveDate: nextReceiveDate,
-          taggedMonth: parsed.taggedMonth ?? null,
-          taggedYear: parsed.taggedYear ?? null,
+          taggedMonth: nextTaggedMonth,
+          taggedYear: nextTaggedYear,
+          taggedManually: nextTaggedManually,
           transactionReference: parsed.transactionReference || null,
           paymentRemarks: parsed.paymentRemarks || null,
         },

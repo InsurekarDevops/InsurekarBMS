@@ -145,6 +145,7 @@ export default async function EditDealPage({
         paymentRemarks: deal.paymentRemarks ?? "",
         taggedMonth: deal.taggedMonth ?? null,
         taggedYear: deal.taggedYear ?? null,
+        taggedManually: deal.taggedManually,
         lostReason: deal.lostReason ?? "",
         city: deal.city ?? "",
         notes: deal.notes ?? "",
@@ -183,6 +184,7 @@ export default async function EditDealPage({
           paymentRemarks: i.paymentRemarks ?? "",
           taggedMonth: i.taggedMonth ?? null,
           taggedYear: i.taggedYear ?? null,
+          taggedManually: i.taggedManually,
           receiptUrl: i.receiptUrl ?? "",
         })),
       }}

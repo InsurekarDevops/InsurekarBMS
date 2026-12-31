@@ -21,7 +21,7 @@ import { fmtPKR, sanitizeMoneyInput } from "@/lib/format";
 import { normalizeMoneyForSubmit, parseMoneyAmount } from "@/lib/money";
 import { todayInKarachi } from "@/lib/notifications";
 import { planCollectedTotal, planDueTotal, planOutstandingTotal } from "@/lib/installments";
-import { formatTaggedPeriod } from "@/lib/tagged-period";
+import { deriveTaggedPeriod, formatTaggedPeriod } from "@/lib/tagged-period";
 
 export type PaymentScheduleType = "Monthly" | "Quarterly" | "Bi-Annually" | "Annually" | "Custom";
 
@@ -36,6 +36,8 @@ export interface CustomInstallment {
   paymentStatus?: "due" | "paid" | "partial" | "overdue";
   taggedMonth?: number | null;
   taggedYear?: number | null;
+  /** True when the user explicitly chose the Tag Month for this row. */
+  taggedManually?: boolean;
   grossPremium?: string;
   netPremium?: string;
   commissionPercentage?: string;
@@ -132,8 +134,24 @@ function buildAutoRows(
   });
 }
 
-function formatRowTaggedMonth(paidDate?: string, status?: string): string {
-  return status === "paid" ? formatTaggedPeriod(paidDate, "-") : "-";
+function formatRowTaggedMonth(
+  row: Pick<CustomInstallment, "paidDate" | "paymentStatus" | "taggedMonth" | "taggedYear">,
+): string {
+  if (row.paymentStatus !== "paid") return "-";
+  if (row.taggedMonth && row.taggedYear) {
+    return formatTaggedPeriod(`${row.taggedYear}-${String(row.taggedMonth).padStart(2, "0")}-01`, "-");
+  }
+  return formatTaggedPeriod(row.paidDate, "-");
+}
+
+function rowTagValue(
+  row: Pick<CustomInstallment, "paidDate" | "paymentStatus" | "taggedMonth" | "taggedYear">,
+): string {
+  if (row.paymentStatus !== "paid") return "";
+  if (row.taggedMonth && row.taggedYear) {
+    return `${row.taggedYear}-${String(row.taggedMonth).padStart(2, "0")}`;
+  }
+  return (row.paidDate || "").slice(0, 7);
 }
 
 export function PaymentScheduleBuilder({
@@ -240,17 +258,71 @@ export function PaymentScheduleBuilder({
     if (!row) return;
     if (nextStatus === "paid") {
       const paidAmt = parseFloat(row.paidAmount || "0") > 0 ? row.paidAmount : row.amount;
+      const derived = deriveTaggedPeriod(row.paidDate);
+      const tagPatch = row.taggedManually
+        ? {}
+        : { taggedMonth: derived.taggedMonth, taggedYear: derived.taggedYear };
       handleUpdateRow(index, {
         paymentStatus: "paid",
         paidAmount: paidAmt || "0",
+        ...tagPatch,
       });
     } else {
       handleUpdateRow(index, {
         paymentStatus: "due",
         paidDate: "",
         paidAmount: "0",
+        taggedMonth: null,
+        taggedYear: null,
+        taggedManually: false,
       });
     }
+  };
+
+  const handlePaidDateChange = (index: number, nextDate: string) => {
+    const row = customInstallments[index];
+    if (!row) return;
+    const nextStatus = nextDate ? "paid" : row.paymentStatus;
+    if (row.taggedManually) {
+      handleUpdateRow(index, {
+        paidDate: nextDate,
+        paymentStatus: nextStatus,
+        paidAmount:
+          nextDate && !(parseFloat(row.paidAmount || "0") > 0) ? row.amount : row.paidAmount,
+      });
+      return;
+    }
+    const derived = nextDate && nextStatus === "paid"
+      ? deriveTaggedPeriod(nextDate)
+      : { taggedMonth: null, taggedYear: null };
+    handleUpdateRow(index, {
+      paidDate: nextDate,
+      paymentStatus: nextStatus,
+      paidAmount:
+        nextDate && !(parseFloat(row.paidAmount || "0") > 0) ? row.amount : row.paidAmount,
+      taggedMonth: derived.taggedMonth,
+      taggedYear: derived.taggedYear,
+      taggedManually: false,
+    });
+  };
+
+  const handleTagMonthChange = (index: number, value: string) => {
+    const row = customInstallments[index];
+    if (!row) return;
+    if (value && value.length >= 7) {
+      handleUpdateRow(index, {
+        taggedMonth: Number(value.slice(5, 7)),
+        taggedYear: Number(value.slice(0, 4)),
+        taggedManually: true,
+      });
+      return;
+    }
+    const derived = deriveTaggedPeriod(row.paidDate);
+    handleUpdateRow(index, {
+      taggedMonth: derived.taggedMonth,
+      taggedYear: derived.taggedYear,
+      taggedManually: false,
+    });
   };
 
   const summary = React.useMemo(() => {
@@ -476,22 +548,20 @@ export function PaymentScheduleBuilder({
                       <td className="p-2 min-w-[140px]">
                         <DateField
                           value={row.paidDate || ""}
-                          onChange={(v) =>
-                            handleUpdateRow(idx, {
-                              paidDate: v,
-                              paymentStatus: v ? "paid" : row.paymentStatus,
-                              paidAmount:
-                                v && !(parseFloat(row.paidAmount || "0") > 0)
-                                  ? row.amount
-                                  : row.paidAmount,
-                            })
-                          }
+                          onChange={(v) => handlePaidDateChange(idx, v)}
                           disabled={disabled}
                           placeholder="Paid date"
                         />
                       </td>
-                      <td className="p-2 whitespace-nowrap text-muted-foreground">
-                        {formatRowTaggedMonth(row.paidDate, row.paymentStatus)}
+                      <td className="p-2 min-w-[130px]">
+                        <Input
+                          type="month"
+                          className="h-8 text-xs"
+                          value={rowTagValue(row)}
+                          onChange={(e) => handleTagMonthChange(idx, e.target.value)}
+                          disabled={disabled || row.paymentStatus !== "paid"}
+                          aria-label={`Tag Month for ${row.label || `Instalment ${idx + 1}`}`}
+                        />
                       </td>
                       <td className="p-2 min-w-[115px]">
                         <Input
@@ -500,10 +570,22 @@ export function PaymentScheduleBuilder({
                           onChange={(e) => {
                             const clean = sanitizeMoneyInput(e.target.value);
                             const num = parseFloat(clean) || 0;
+                            const nextStatus = num > 0 ? "paid" : "due";
+                            const tagPatch =
+                              num <= 0
+                                ? {
+                                    taggedMonth: null,
+                                    taggedYear: null,
+                                    taggedManually: false,
+                                  }
+                                : row.taggedManually || row.paymentStatus === "paid"
+                                  ? {}
+                                  : deriveTaggedPeriod(row.paidDate);
                             handleUpdateRow(idx, {
                               paidAmount: clean,
-                              paymentStatus: num > 0 ? "paid" : "due",
+                              paymentStatus: nextStatus,
                               paidDate: num > 0 ? row.paidDate || "" : "",
+                              ...tagPatch,
                             });
                           }}
                           disabled={disabled}
@@ -687,14 +769,19 @@ export function PaymentScheduleBuilder({
                                         v && !(parseFloat(row.paidAmount || "0") > 0)
                                           ? row.grossPremium || row.amount
                                           : row.paidAmount,
+                                      ...(row.taggedManually
+                                        ? {}
+                                        : {
+                                            ...deriveTaggedPeriod(v),
+                                            taggedManually: false,
+                                          }),
                                     })
                                   }
                                   disabled={disabled}
                                   placeholder="Receive date"
                                 />
                                 <p className="text-[10px] text-muted-foreground">
-                                  Tagged Month:{" "}
-                                  {formatRowTaggedMonth(row.paidDate, row.paymentStatus)}
+                                  Tagged Month: {formatRowTaggedMonth(row)}
                                 </p>
                               </div>
                               <div className="space-y-1">

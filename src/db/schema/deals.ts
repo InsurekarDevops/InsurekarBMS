@@ -78,6 +78,8 @@ export const deals = pgTable(
     taggedPremium: numeric("tagged_premium", { precision: 14, scale: 2 }),
     taggedMonth: integer("tagged_month"),
     taggedYear: integer("tagged_year"),
+    /** True when a user explicitly chose the tag month (not derived from a date). */
+    taggedManually: boolean("tagged_manually").notNull().default(false),
 
     commissionPercentage: numeric("commission_percentage", {
       precision: 7,
@@ -211,6 +213,8 @@ export const dealInstallments = pgTable(
     transactionReference: text("transaction_reference"),
     taggedMonth: integer("tagged_month"),
     taggedYear: integer("tagged_year"),
+    /** True when a user explicitly chose the tag month (not derived from paid_date). */
+    taggedManually: boolean("tagged_manually").notNull().default(false),
     collectionStatus: text("collection_status").notNull().default("due"),
     paymentDestination: text("payment_destination").notNull().default("company"),
     paymentReference: text("payment_reference"),

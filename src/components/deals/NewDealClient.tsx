@@ -89,6 +89,7 @@ export interface EditDealInitialData {
   paymentRemarks?: string;
   taggedMonth?: number | null;
   taggedYear?: number | null;
+  taggedManually?: boolean;
   lostReason?: string;
   city: string;
   notes: string;
@@ -116,6 +117,7 @@ export interface EditDealInitialData {
     paymentRemarks?: string;
     taggedMonth?: number | null;
     taggedYear?: number | null;
+    taggedManually?: boolean;
     receiptUrl?: string;
   }>;
 }
@@ -237,6 +239,9 @@ export function NewDealClient({
       ? `${editDeal.taggedYear}-${String(editDeal.taggedMonth).padStart(2, "0")}`
       : "",
   );
+  const [taggedMonthManual, setTaggedMonthManual] = useState(
+    Boolean(editDeal?.taggedManually),
+  );
   const [transactionRef, setTransactionRef] = useState(editDeal?.transactionReference ?? "");
   const [paymentRemarks, setPaymentRemarks] = useState(editDeal?.paymentRemarks ?? "");
   const [b2bTakerName, setB2bTakerName] = useState(editDeal?.b2bTakerName ?? "");
@@ -276,6 +281,7 @@ export function NewDealClient({
       paymentRemarks: i.paymentRemarks ?? "",
       taggedMonth: i.taggedMonth ?? null,
       taggedYear: i.taggedYear ?? null,
+      taggedManually: i.taggedManually ?? false,
       receiptUrl: i.receiptUrl ?? "",
     })),
   );
@@ -465,6 +471,7 @@ export function NewDealClient({
           paymentReceiveDate: paymentReceiveDate || null,
           taggedMonth: taggedMonthInput ? Number(taggedMonthInput.slice(5, 7)) : null,
           taggedYear: taggedMonthInput ? Number(taggedMonthInput.slice(0, 4)) : null,
+          taggedManually: Boolean(taggedMonthInput) && taggedMonthManual,
           transactionReference: transactionRef.trim() || null,
           paymentRemarks: paymentRemarks.trim() || null,
           paymentDestination,
@@ -526,6 +533,7 @@ export function NewDealClient({
               receiptUrl,
               taggedMonth: row.taggedMonth ?? null,
               taggedYear: row.taggedYear ?? null,
+              taggedManually: row.taggedManually ?? false,
             });
           }
           const saveRes = await saveDealInstallmentsAction({
@@ -706,6 +714,7 @@ export function NewDealClient({
                   : undefined,
                 taggedMonth: rest.taggedMonth ?? null,
                 taggedYear: rest.taggedYear ?? null,
+                taggedManually: rest.taggedManually ?? false,
                 paymentStatus: paymentStatus === "paid" ? ("paid" as const) : ("due" as const),
               }),
             )
@@ -739,6 +748,7 @@ export function NewDealClient({
       paymentReceiveDate: paymentReceiveDate || null,
       taggedMonth: taggedMonthInput ? Number(taggedMonthInput.slice(5, 7)) : null,
       taggedYear: taggedMonthInput ? Number(taggedMonthInput.slice(0, 4)) : null,
+      taggedManually: Boolean(taggedMonthInput) && taggedMonthManual,
       transactionReference: transactionRef || null,
       paymentRemarks: paymentRemarks || null,
       b2bTakerName: b2bTakerName.trim() || null,
@@ -1456,7 +1466,10 @@ export function NewDealClient({
                       id="travelTaggedMonthInput"
                       type="month"
                       value={taggedMonthInput}
-                      onChange={(e) => setTaggedMonthInput(e.target.value)}
+                      onChange={(e) => {
+                        setTaggedMonthInput(e.target.value);
+                        setTaggedMonthManual(Boolean(e.target.value));
+                      }}
                     />
                     <p className="text-xs text-muted-foreground">
                       Travel posting tags in this month ({taggedMonthInput || formatTaggedPeriod(paymentReceiveDate)})
@@ -1578,7 +1591,7 @@ export function NewDealClient({
                     onChange={(e) => {
                       const next = e.target.value;
                       setPaymentReceiveDate(next);
-                      if (next && next.length >= 7) {
+                      if (!taggedMonthManual && next && next.length >= 7) {
                         setTaggedMonthInput(next.slice(0, 7));
                       }
                     }}
@@ -1590,7 +1603,10 @@ export function NewDealClient({
                     id="taggedMonthInput"
                     type="month"
                     value={taggedMonthInput}
-                    onChange={(e) => setTaggedMonthInput(e.target.value)}
+                    onChange={(e) => {
+                      setTaggedMonthInput(e.target.value);
+                      setTaggedMonthManual(Boolean(e.target.value));
+                    }}
                   />
                   <p className="text-xs text-muted-foreground">
                     Deal tags in this month ({taggedMonthInput || formatTaggedPeriod(paymentReceiveDate)})

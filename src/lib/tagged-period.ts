@@ -54,6 +54,42 @@ export function deriveTaggedPeriod(
   return { taggedMonth: month, taggedYear: year };
 }
 
+/** Formats an explicit tagged month/year pair, or an empty placeholder. */
+export function formatTaggedMonthYear(
+  taggedMonth: number | null | undefined,
+  taggedYear: number | null | undefined,
+  empty = "—",
+): string {
+  if (
+    !taggedMonth ||
+    !taggedYear ||
+    taggedMonth < 1 ||
+    taggedMonth > 12 ||
+    taggedYear < 2000 ||
+    taggedYear > 2100
+  ) {
+    return empty;
+  }
+  return `${MONTH_LABELS[taggedMonth - 1]} ${taggedYear}`;
+}
+
+/**
+ * Formats the stored tagged month/year when present, falling back to the
+ * payment date for legacy rows that have no stored tag. Never re-derives a
+ * month from the date while an explicit tag exists.
+ */
+export function formatStoredTaggedPeriod(
+  taggedMonth: number | null | undefined,
+  taggedYear: number | null | undefined,
+  fallbackDate: string | null | undefined,
+  empty = "—",
+): string {
+  if (taggedMonth && taggedYear) {
+    return formatTaggedMonthYear(taggedMonth, taggedYear, empty);
+  }
+  return formatTaggedPeriod(fallbackDate, empty);
+}
+
 /** Formats the month/year label for a payment date, or an empty placeholder. */
 export function formatTaggedPeriod(
   paidDate: string | null | undefined,
