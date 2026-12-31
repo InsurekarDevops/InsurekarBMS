@@ -1573,9 +1573,11 @@ export function NewDealClient({
                   <SearchableSelect
                     options={[
                       { value: "bank_transfer", label: "Bank Transfer" },
+                      { value: "ibft", label: "IBFT" },
                       { value: "cheque", label: "Cheque" },
                       { value: "cash", label: "Cash" },
                       { value: "online", label: "Online / Card" },
+                      { value: "other", label: "Other" },
                     ]}
                     value={paymentMethod}
                     onValueChange={setPaymentMethod}

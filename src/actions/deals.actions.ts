@@ -1240,6 +1240,17 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
         .from(dealInstallments)
         .where(eq(dealInstallments.dealId, parsed.dealId));
 
+      const suppliedWonTag =
+        parsed.taggedMonth && parsed.taggedYear
+          ? {
+              taggedMonth: parsed.taggedMonth,
+              taggedYear: parsed.taggedYear,
+              taggedManually: true,
+            }
+          : null;
+      const fallbackWonDate =
+        toDateInput(updated?.wonDate) || toDateInput(updated?.paymentReceiveDate) || null;
+
       // Keep paid plan rows in step with the Won stage. An explicit Won tag
       // propagates to every fully paid row; otherwise a row's manual tag wins
       // and its auto tag follows its paid date. Unpaid rows never carry a tag.
@@ -1272,7 +1283,7 @@ export async function updateDealStageAction(input: z.infer<typeof UpdateDealStag
         } else if (row.taggedManually && row.taggedMonth && row.taggedYear) {
           // preserve the explicit row tag
         } else {
-          const nextTag = deriveTaggedPeriod(toDateInput(row.paidDate) || wonDate);
+          const nextTag = deriveTaggedPeriod(toDateInput(row.paidDate) || fallbackWonDate);
           await db
             .update(dealInstallments)
             .set({

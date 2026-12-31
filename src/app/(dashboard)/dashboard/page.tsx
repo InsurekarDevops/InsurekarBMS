@@ -31,9 +31,15 @@ import {
 } from "@/components/dashboard/DashboardClient";
 import {
   buildUserProductionScopes,
-  computeAchievement,
-  type AchievementDeal,
 } from "@/lib/services/target-achievement.service";
+import { matchesProductionScope } from "@/lib/services/production-attribution.service";
+import { type FinancialInstallmentInput } from "@/lib/services/financial-metrics.service";
+import { installmentCollected, planCollectedRatio } from "@/lib/installments";
+import {
+  dealMatchesSelectedPeriod,
+  matchesSelectedTagPeriod,
+  type TagPeriodSelection,
+} from "@/lib/tag-routing";
 import { computePendingTarget } from "@/lib/services/yearly-target.service";
 
 export const dynamic = "force-dynamic";
@@ -316,9 +322,9 @@ export default async function DashboardPage() {
     sublabel: p.email,
   }));
 
-  // Pending target popup for the signed-in employee. Achievement uses the same
-  // production scopes as the Targets screen (a Team Lead counts every branch
-  // they lead plus their own production), and dates are bucketed in PKT.
+  // Pending target popup for the signed-in employee. Uses the exact same
+  // Tagged Business + taggedMonth/taggedYear routing as the Dashboard Target
+  // Strip and Won cards so popup figures always match the Dashboard.
   let targetAlert: DashboardTargetAlert | null = null;
   const monthlyTargetValue = currentTargetRow ? String(currentTargetRow.targetAmount) : null;
   if (monthlyTargetValue && Number(monthlyTargetValue) > 0) {
@@ -329,18 +335,54 @@ export default async function DashboardPage() {
     const scopes = buildUserProductionScopes(scope.role, scope.profileId, scopedTeamIds);
     const currentYearKey = todayKey.slice(0, 4);
     const currentMonthKey = todayKey.slice(0, 7);
-    const toAch = (d: (typeof serializedDeals)[number]): AchievementDeal => ({
-      assignedDoId: d.assignedDoId,
-      teamLeadId: d.teamLeadId,
-      teamId: d.teamId,
-      grossPremium: d.grossPremium,
-      isWon: d.isWon && Boolean(d.stageId && wonSet.has(d.stageId)),
+    const currentMonthIdx = String(Number(todayKey.slice(5, 7)) - 1);
+
+    const instByDeal = new Map<string, FinancialInstallmentInput[]>();
+    for (const row of instRows) {
+      const list = instByDeal.get(row.dealId) ?? [];
+      list.push({
+        dealId: row.dealId,
+        amount: row.amount,
+        grossPremium: row.grossPremium,
+        netPremium: row.netPremium,
+        paidAmount: row.paidAmount,
+        paymentStatus: row.paymentStatus,
+        paidDate: toDateInput(row.paidDate) || null,
+        taggedMonth: row.taggedMonth ?? null,
+        taggedYear: row.taggedYear ?? null,
+      });
+      instByDeal.set(row.dealId, list);
+    }
+
+    const wonDealRows = serializedDeals.filter(
+      (d) => d.isWon && Boolean(d.stageId && wonSet.has(d.stageId)),
+    );
+
+    const computeTaggedAchievement = (period: TagPeriodSelection): string => {
+      let total = new Decimal(0);
+      for (const d of wonDealRows) {
+        if (!scopes.some((s) => matchesProductionScope(d, s))) continue;
+        const dealInsts = instByDeal.get(d.id) ?? [];
+        if (!dealMatchesSelectedPeriod(period, d, dealInsts)) continue;
+        const scopedInsts = dealInsts.map((inst) =>
+          installmentCollected(inst).gt(0) &&
+          matchesSelectedTagPeriod(period, inst.taggedYear, inst.taggedMonth, inst.paidDate)
+            ? inst
+            : { ...inst, paidAmount: "0", paymentStatus: "due" },
+        );
+        total = total.plus(
+          new Decimal(d.taggedPremium ?? 0).times(planCollectedRatio(scopedInsts)),
+        );
+      }
+      return total.toFixed(2);
+    };
+
+    const monthlyAchieved = computeTaggedAchievement({
+      periodMode: "month",
+      selectedYear: currentYearKey,
+      selectedMonth: currentMonthIdx,
+      selectedQuarter: "all",
     });
-    const wonDealRows = serializedDeals.filter((d) => d.isWon);
-    const monthDeals = wonDealRows
-      .filter((d) => todayInKarachi(new Date(d.createdAt)).slice(0, 7) === currentMonthKey)
-      .map(toAch);
-    const monthlyAchieved = computeAchievement(monthDeals, scopes).amount;
     const monthlyPending = computePendingTarget(monthlyTargetValue, monthlyAchieved);
 
     const yearlyTargetValue =
@@ -352,10 +394,12 @@ export default async function DashboardPage() {
     let yearlyPending: string | null = null;
     let yearlyPercent: number | null = null;
     if (yearlyTargetValue && String(yearlyTargetYear) === currentYearKey) {
-      const yearDeals = wonDealRows
-        .filter((d) => todayInKarachi(new Date(d.createdAt)).slice(0, 4) === currentYearKey)
-        .map(toAch);
-      yearlyAchieved = computeAchievement(yearDeals, scopes).amount;
+      yearlyAchieved = computeTaggedAchievement({
+        periodMode: "month",
+        selectedYear: currentYearKey,
+        selectedMonth: "all",
+        selectedQuarter: "all",
+      });
       const pending = computePendingTarget(yearlyTargetValue, yearlyAchieved);
       yearlyPending = pending.pending;
       yearlyPercent = pending.percent;

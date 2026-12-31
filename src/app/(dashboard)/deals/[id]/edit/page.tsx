@@ -100,6 +100,24 @@ export default async function EditDealPage({
       ? (matrixSetting.value as Record<string, Record<string, string>>)
       : {};
 
+  const normalizePaymentMode = (raw: string | null | undefined): string => {
+    const v = (raw ?? "").trim().toLowerCase().replace(/[\s/-]+/g, "_");
+    if (!v) return "";
+    if (v === "bank_transfer" || v === "bank" || v === "wire") return "bank_transfer";
+    if (v === "ibft") return "ibft";
+    if (v === "cheque" || v === "check") return "cheque";
+    if (v === "cash") return "cash";
+    if (v === "online" || v === "online_card" || v === "online_transfer" || v === "card") return "online";
+    if (v === "other") return "other";
+    return v;
+  };
+  const firstPaidInst = installmentRows.find((i) => i.paidDate || i.paymentMode);
+  const effectivePaymentMode = normalizePaymentMode(deal.paymentMode || firstPaidInst?.paymentMode);
+  const effectivePaymentReceiveDate =
+    toDateInput(deal.paymentReceiveDate) ||
+    toDateInput(firstPaidInst?.paidDate) ||
+    toDateInput(deal.wonDate);
+
   return (
     <NewDealClient
       role={scope.role}
@@ -139,8 +157,8 @@ export default async function EditDealPage({
         b2bTakerName: deal.b2bTakerName ?? "",
         paymentDestination:
           deal.paymentDestination === "insurance_company" ? "insurance_company" : "company",
-        paymentMode: deal.paymentMode ?? "",
-        paymentReceiveDate: toDateInput(deal.paymentReceiveDate),
+        paymentMode: effectivePaymentMode,
+        paymentReceiveDate: effectivePaymentReceiveDate,
         transactionReference: deal.transactionReference ?? "",
         paymentRemarks: deal.paymentRemarks ?? "",
         taggedMonth: deal.taggedMonth ?? null,
