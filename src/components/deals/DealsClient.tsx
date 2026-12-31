@@ -34,7 +34,17 @@ import {
   SortableHead,
   type SortDirection,
 } from "@/components/shared/TableControls";
-import { Download, Eye, Plus } from "lucide-react";
+import { Download, Eye, FileSpreadsheet, Plane, Plus } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 
 import { todayInKarachi } from "@/lib/notifications";
 import { FULL_DEAL_EXPORT_COLUMNS, mapDealToFullExportRow } from "@/lib/full-deal-export";
@@ -100,8 +110,23 @@ export interface DealListItem {
 
 type SortKey = "clientName" | "grossPremium" | "taggedPremium" | "createdAt";
 
+export interface ConsolidatedTravelPostingItem {
+  id: string;
+  dealId: string;
+  dealNumber: string;
+  clientName: string;
+  insurerName: string;
+  stageName: string;
+  totalPolicyAmount: string;
+  totalPostingAmount: string;
+  policyCount: number;
+  transferCount: number;
+  createdAt: string;
+}
+
 interface DealsClientProps {
   deals: DealListItem[];
+  travelPostings?: ConsolidatedTravelPostingItem[];
   /** Rows matching the current filters across the whole scope (not this page). */
   totalCount?: number;
   /** Current toolbar state, parsed from the URL by the server component. */
@@ -119,6 +144,7 @@ interface DealsClientProps {
 
 export function DealsClient({
   deals,
+  travelPostings = [],
   totalCount,
   initialFilters,
   sort = "createdAt",
@@ -136,6 +162,55 @@ export function DealsClient({
   const [isFiltering, startFilterTransition] = useTransition();
   const [deleteTargets, setDeleteTargets] = useState<DealListItem[] | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [activeTab, setActiveTab] = useState<"deals" | "travel">("deals");
+  const [travelSearch, setTravelSearch] = useState("");
+  const [workbookOpen, setWorkbookOpen] = useState(false);
+  const [workbookMode, setWorkbookMode] = useState<"all" | "month" | "range">("all");
+  const [workbookMonth, setWorkbookMonth] = useState(() => todayInKarachi().slice(0, 7));
+  const [workbookFrom, setWorkbookFrom] = useState("");
+  const [workbookTo, setWorkbookTo] = useState("");
+  const [exportingWorkbook, setExportingWorkbook] = useState(false);
+
+  const filteredTravelPostings = travelPostings.filter((p) => {
+    const q = travelSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      p.dealNumber.toLowerCase().includes(q) ||
+      p.clientName.toLowerCase().includes(q) ||
+      p.insurerName.toLowerCase().includes(q) ||
+      p.stageName.toLowerCase().includes(q)
+    );
+  });
+
+  const handleDownloadWorkbook = async () => {
+    setExportingWorkbook(true);
+    try {
+      const qs = new URLSearchParams({ mode: workbookMode });
+      if (workbookMode === "month" && workbookMonth) qs.set("month", workbookMonth);
+      if (workbookMode === "range") {
+        if (workbookFrom) qs.set("from", workbookFrom);
+        if (workbookTo) qs.set("to", workbookTo);
+      }
+      const res = await fetch(`/api/deals/export-workbook?${qs.toString()}`);
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || "Failed to export workbook");
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `insurekar-deals-workbook-${workbookMode === "month" ? workbookMonth : workbookMode}.xlsx`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setWorkbookOpen(false);
+      toast.success("8-sheet Deals workbook exported.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Failed to export workbook");
+    } finally {
+      setExportingWorkbook(false);
+    }
+  };
 
   const filters: DealListFilters =
     initialFilters ?? {
@@ -283,7 +358,14 @@ export function DealsClient({
                 : `${totalCount ?? deals.length} deals in your scope.`}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setWorkbookOpen(true)}
+            >
+              <FileSpreadsheet className="w-4 h-4 mr-1.5" /> Full Workbook
+            </Button>
             <TableExportButton
               title="Deals"
               filename="deals-export"
@@ -298,6 +380,104 @@ export function DealsClient({
             </Link>
           </div>
         </div>
+
+        <div className="flex items-center gap-2 border-b border-border pb-2">
+          <Button
+            type="button"
+            variant={activeTab === "deals" ? "default" : "ghost"}
+            size="sm"
+            onClick={() => setActiveTab("deals")}
+          >
+            All Deals ({totalCount ?? deals.length})
+          </Button>
+          <Button
+            type="button"
+            variant={activeTab === "travel" ? "default" : "ghost"}
+            size="sm"
+            onClick={() => setActiveTab("travel")}
+          >
+            <Plane className="w-3.5 h-3.5 mr-1.5" />
+            Travel Postings ({travelPostings.length})
+          </Button>
+        </div>
+
+        {activeTab === "travel" ? (
+          <div className="space-y-4">
+            <div className="max-w-md">
+              <SearchInput
+                value={travelSearch}
+                onChange={setTravelSearch}
+                placeholder="Search travel postings by deal #, client, insurer, or stage..."
+              />
+            </div>
+            <Card>
+              <CardContent className="p-0 overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Deal #</TableHead>
+                      <TableHead>Client</TableHead>
+                      <TableHead>Insurer</TableHead>
+                      <TableHead>Stage</TableHead>
+                      <TableHead className="text-right">Policies</TableHead>
+                      <TableHead className="text-right">Total Policy Amt</TableHead>
+                      <TableHead className="text-right">Transfers</TableHead>
+                      <TableHead className="text-right">Total Posting Amt</TableHead>
+                      <TableHead>Created</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {filteredTravelPostings.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={10} className="text-center py-8 text-muted-foreground">
+                          No travel postings found.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      filteredTravelPostings.map((p) => (
+                        <TableRow key={p.id}>
+                          <TableCell className="font-medium whitespace-nowrap">
+                            <Link
+                              href={`/deals/${p.dealId}`}
+                              className="text-primary hover:underline"
+                            >
+                              {p.dealNumber}
+                            </Link>
+                          </TableCell>
+                          <TableCell>{p.clientName}</TableCell>
+                          <TableCell>{p.insurerName}</TableCell>
+                          <TableCell>
+                            <StatusBadge status={p.stageName} />
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">{p.policyCount}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {fmtPKR(Number(p.totalPolicyAmount))}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">{p.transferCount}</TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {fmtPKR(Number(p.totalPostingAmount))}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap text-muted-foreground">
+                            {fmtDate(p.createdAt)}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Link href={`/deals/${p.dealId}`}>
+                              <Button variant="ghost" size="sm">
+                                <Eye className="w-4 h-4 mr-1" /> Open
+                              </Button>
+                            </Link>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </div>
+        ) : (
+          <>
 
         <div className="flex flex-col lg:flex-row lg:items-center gap-3">
           <SearchInput
@@ -528,6 +708,86 @@ export function DealsClient({
             Delete Selected
           </Button>
         </BulkActionBar>
+          </>
+        )}
+
+        <Dialog open={workbookOpen} onOpenChange={setWorkbookOpen}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Export 8-Sheet Deals Workbook</DialogTitle>
+              <DialogDescription>
+                Exports Deals, Clients, Installments, Bulk Policies, Travel Postings, Travel
+                Policies, Travel Transfers, and Documents in one Excel file.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-2">
+              <div className="flex gap-2">
+                {(["all", "month", "range"] as const).map((m) => (
+                  <Button
+                    key={m}
+                    type="button"
+                    size="sm"
+                    variant={workbookMode === m ? "default" : "outline"}
+                    onClick={() => setWorkbookMode(m)}
+                  >
+                    {m === "all" ? "All Dates" : m === "month" ? "Month Wise" : "Date Range"}
+                  </Button>
+                ))}
+              </div>
+              {workbookMode === "month" && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="wb-month">Select Month</Label>
+                  <Input
+                    id="wb-month"
+                    type="month"
+                    value={workbookMonth}
+                    onChange={(e) => setWorkbookMonth(e.target.value)}
+                  />
+                </div>
+              )}
+              {workbookMode === "range" && (
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="wb-from">From</Label>
+                    <Input
+                      id="wb-from"
+                      type="date"
+                      value={workbookFrom}
+                      onChange={(e) => setWorkbookFrom(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="wb-to">To</Label>
+                    <Input
+                      id="wb-to"
+                      type="date"
+                      value={workbookTo}
+                      onChange={(e) => setWorkbookTo(e.target.value)}
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setWorkbookOpen(false)}
+                disabled={exportingWorkbook}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={handleDownloadWorkbook}
+                disabled={exportingWorkbook}
+              >
+                <Download className="w-4 h-4 mr-1.5" />
+                {exportingWorkbook ? "Exporting..." : "Download .xlsx"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <ConfirmDialog
           open={deleteTargets !== null}
